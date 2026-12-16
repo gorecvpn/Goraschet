@@ -5,9 +5,12 @@ export function BarChart({ data, series }: { data: { label: string; values: numb
   const max = Math.max(1, ...data.flatMap((d) => d.values));
   return (
     <div>
+      {/* На узком экране 12 месяцев с подписями не помещаются: диаграмма прокручивается
+          внутри карточки, а не растягивает страницу шире экрана. */}
+      <div className="-mx-4 -mt-8 overflow-x-auto px-4 pt-8 sm:-mx-5 sm:px-5">
       <div className="flex h-44 items-end gap-1.5 sm:gap-2">
         {data.map((d, i) => (
-          <div key={i} className="group relative flex h-full flex-1 flex-col justify-end">
+          <div key={i} className="group relative flex h-full min-w-9 flex-1 flex-col justify-end">
             <div className="flex h-full items-end justify-center gap-0.5">
               {d.values.map((v, j) => (
                 <div
@@ -23,6 +26,7 @@ export function BarChart({ data, series }: { data: { label: string; values: numb
             <div className="mt-1 truncate text-center text-[10px] text-slate-400">{d.label}</div>
           </div>
         ))}
+      </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-3 text-xs">
         {series.map((s) => (

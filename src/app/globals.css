@@ -26,6 +26,11 @@
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 
 html { -webkit-tap-highlight-color: transparent; }
+/* Элемент сетки по умолчанию имеет min-width: auto и не сжимается уже своего содержимого,
+   поэтому широкая таблица (даже в обёртке overflow-x-auto) растягивала колонку и всю страницу
+   шире экрана телефона — значения уезжали за край, нижнее меню обрезалось.
+   min-width: 0 разрешает колонке сжаться до ширины экрана, таблица прокручивается внутри карточки. */
+.grid > * { min-width: 0; }
 body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; }
 ::selection { @apply bg-brand-200 text-brand-900; }
 

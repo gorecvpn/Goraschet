@@ -28,7 +28,7 @@ export default async function ExportPage({ searchParams }: { searchParams: Promi
       <Card title="Перенос договоров из тетради или Excel">
         <p className="muted mb-3 text-sm">Заполните шаблон (CSV, разделитель «;») и загрузите. Для каждого договора создаётся график, уже внесённые деньги учитываются как «оплачено до переноса» — остатки сойдутся с вашими записями. Клиенты с тем же телефоном не дублируются.</p>
         <form action={importContracts} className="flex flex-wrap items-center gap-2">
-          <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
+          <input type="file" name="file" accept=".csv,text/csv" required className="max-w-full text-sm" />
           <SubmitButton>Импортировать</SubmitButton>
           <a href="/api/export/import-template" className="btn-sec">Скачать шаблон</a>
         </form>

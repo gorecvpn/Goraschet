@@ -73,7 +73,7 @@ export default async function DebtorsPage({ searchParams }: { searchParams: Prom
           </Table>
         )}
         {tab === "overdue" && (
-          <form className="no-print mt-3 flex items-center gap-2 text-sm"><input type="hidden" name="tab" value="overdue" /><span className="muted">Просрочка от</span><input name="min" type="number" min={0} defaultValue={minDays} className="input w-24" /><span className="muted">дней</span><button className="btn-sec btn-sm">Фильтр</button></form>
+          <form className="no-print mt-3 flex flex-wrap items-center gap-2 text-sm"><input type="hidden" name="tab" value="overdue" /><span className="muted">Просрочка от</span><input name="min" type="number" min={0} defaultValue={minDays} className="input w-24" /><span className="muted">дней</span><button className="btn-sec btn-sm">Фильтр</button></form>
         )}
       </Card>
     </div>
