@@ -833,7 +833,7 @@ menu() {
       5) cmd_start || true ;;
       6) cmd_update || true ;;
       7) backup_now >/dev/null || true ;;
-      8) list_backups >/dev/null || true ;;
+      8) list_backups || true ;;
       9) restore_backup || true ;;
       10) cmd_env || true ;;
       11) cmd_url || true ;;
@@ -887,7 +887,7 @@ dispatch() {
     start) require_root; cmd_start ;;
     update) require_root; cmd_update ;;
     backup) require_root; backup_now >/dev/null ;;
-    backups) require_root; list_backups >/dev/null || true ;;
+    backups) require_root; list_backups || true ;;
     restore) require_root; restore_backup "${1:-}" ;;
     env) require_root; cmd_env ;;
     url) cmd_url ;;
