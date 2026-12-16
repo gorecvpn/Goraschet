@@ -1,0 +1,210 @@
+"use server";
+import { redirect } from "next/navigation";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { act } from "@/lib/action";
+import { audit } from "@/lib/audit";
+import { str, opt, money, optMoney, percent, int, date, bool, optDate } from "@/lib/form";
+import { calcContract, generateSchedule, overdueInfo, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
+import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance } from "@/lib/access";
+import { recalcContract } from "@/lib/contracts";
+import { checkBlacklist } from "@/lib/blacklist";
+import { getPlan, assertLimit } from "@/lib/plans";
+import { addPayment, deletePayment, payoff, rescheduleItem } from "@/lib/payments";
+import { emitEvent } from "@/lib/webhooks";
+import { requireUser } from "@/lib/auth";
+import { renderTemplate, waLink } from "@/lib/normalize";
+import { formatRub } from "@/lib/money";
+import { formatDate, todayDate } from "@/lib/dates";
+import { normalizePhone } from "@/lib/normalize";
+
+function guarantorsFrom(fd: FormData) {
+  const out: { fullName: string; phone: string; relation: string | null; passport: string | null }[] = [];
+  for (const i of [1, 2]) {
+    const name = opt(fd, "g" + i + "_name");
+    const phone = opt(fd, "g" + i + "_phone");
+    if (name && phone) out.push({ fullName: name, phone: normalizePhone(phone), relation: opt(fd, "g" + i + "_relation"), passport: opt(fd, "g" + i + "_passport") });
+  }
+  return out;
+}
+
+export async function createContract(fd: FormData) {
+  const back = "/contracts/new?" + new URLSearchParams({ clientId: opt(fd, "clientId") ?? "", applicationId: opt(fd, "applicationId") ?? "" }).toString();
+  return act(back, async (u) => {
+    const client = await prisma.client.findFirst({ where: { id: str(fd, "clientId"), ...clientScope(u) } });
+    if (!client) throw new Error("Клиент не найден");
+    const activeCount = await prisma.contract.count({ where: { orgId: u.orgId, status: "ACTIVE" } });
+    assertLimit(activeCount, getPlan(u.org.plan).contracts, "активных договоров");
+    if (u.org.blacklistEnabled && !bool(fd, "ackBlacklist")) {
+      const hits = (await checkBlacklist(u.orgId, client.phone, client.passport)).filter((h) => !h.own);
+      if (hits.length) throw new Error("Клиент в общем чёрном списке (" + hits.length + "). Отметьте «Понимаю риск», чтобы всё равно оформить договор.");
+    }
+    const price = money(fd, "price");
+    const downPayment = money(fd, "downPayment");
+    const termMonths = int(fd, "termMonths");
+    const tariffId = opt(fd, "tariffId");
+    const tariff = tariffId ? await prisma.tariff.findFirst({ where: { id: tariffId, orgId: u.orgId } }) : null;
+    let markupBp = percent(fd, "markupPercent");
+    let period = (opt(fd, "period") ?? "TERM") as MarkupPeriodT;
+    let base = (opt(fd, "base") ?? "REMAINDER") as MarkupBaseT;
+    let markupOverride = optMoney(fd, "markupManual");
+    if (tariff) {
+      if (termMonths < tariff.minMonths || termMonths > tariff.maxMonths) throw new Error("Срок не подходит под тариф «" + tariff.name + "»");
+      if (!tariff.allowOverride || (markupBp === tariff.markupBp && markupOverride == null)) {
+        markupBp = tariff.markupBp; period = tariff.period; base = tariff.base;
+        if (!tariff.allowOverride) markupOverride = null;
+      }
+    }
+    const roundTo = int(fd, "roundTo", u.org.roundTo);
+    const mode = opt(fd, "mode") === "EQUAL" ? "EQUAL" : "LAST";
+    const calc = calcContract({ price, downPayment, termMonths, markupBp, period, base, markupOverride, roundTo, mode });
+    const startDate = date(fd, "startDate");
+    const firstDueDate = date(fd, "firstDueDate");
+    if (firstDueDate < startDate) throw new Error("Первый платёж не может быть раньше даты договора");
+    const schedule = generateSchedule(calc.financed, termMonths, firstDueDate, roundTo);
+    if (mode === "EQUAL" || schedule.reduce((s, x) => s + x.amount, 0) !== calc.financed) {
+      // суммы графика уже посчитаны calcContract — берём их
+      calc.amounts.forEach((a, i) => (schedule[i].amount = a));
+    }
+    const purchasePrice = canSeeFinance(u) ? money(fd, "purchasePrice") : 0;
+    const cashboxId = opt(fd, "cashboxId");
+    if (downPayment > 0) {
+      if (!cashboxId) throw new Error("Выберите кассу для первого взноса");
+      if (!(await prisma.cashbox.findFirst({ where: { id: cashboxId, ...cashboxScope(u) } }))) throw new Error("Касса недоступна");
+    }
+    const migrated = money(fd, "migratedPaid");
+    if (migrated < 0 || migrated > calc.financed) throw new Error("Сумма «оплачено ранее» больше суммы рассрочки");
+    const investorId = canSeeFinance(u) ? opt(fd, "investorId") : null;
+    const purchaseFromCash = canSeeFinance(u) && bool(fd, "purchaseFromCash") && purchasePrice > 0;
+    const purchaseCashboxId = opt(fd, "purchaseCashboxId") ?? cashboxId;
+    const applicationId = opt(fd, "applicationId");
+    const items = (() => { try { return JSON.parse(opt(fd, "items") ?? "[]"); } catch { return []; } })();
+
+    const contract = await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.update({ where: { id: u.orgId }, data: { nextContractNumber: { increment: 1 } } });
+      const number = org.nextContractNumber - 1;
+      const c = await tx.contract.create({
+        data: {
+          orgId: u.orgId, number, clientId: client.id, managerId: opt(fd, "managerId") ?? (u.role === "OWNER" ? client.managerId ?? u.id : u.id),
+          investorId, tariffId: tariff?.id ?? null, markupPeriod: period, markupBase: base,
+          productName: str(fd, "productName"), productDetails: opt(fd, "productDetails"), items,
+          purchasePrice, price, downPayment, markupBp, markup: calc.markup, total: calc.total, termMonths,
+          startDate, firstDueDate, notes: opt(fd, "notes"), guarantors: guarantorsFrom(fd),
+          schedule: { create: schedule.map((s) => ({ index: s.index, dueDate: s.dueDate, amount: s.amount })) },
+        },
+      });
+      if (downPayment > 0) {
+        const pay = await tx.payment.create({ data: { orgId: u.orgId, contractId: c.id, cashboxId, userId: u.id, kind: "DOWN_PAYMENT", amount: downPayment, date: startDate } });
+        await tx.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: cashboxId!, type: "PAYMENT", amount: downPayment, date: startDate, paymentId: pay.id, userId: u.id, note: "Первый взнос №" + number + " — " + client.fullName } });
+      }
+      if (migrated > 0) {
+        await tx.payment.create({ data: { orgId: u.orgId, contractId: c.id, userId: u.id, kind: "MIGRATED", amount: migrated, date: startDate, note: "Оплачено до переноса в программу" } });
+      }
+      if (purchaseFromCash && purchaseCashboxId) {
+        await tx.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: purchaseCashboxId, type: "PURCHASE", amount: -purchasePrice, date: startDate, userId: u.id, note: "Закупка товара по договору №" + number, investorId } });
+      }
+      await recalcContract(tx, c.id);
+      if (applicationId) {
+        await tx.application.updateMany({ where: { id: applicationId, orgId: u.orgId }, data: { status: "CONTRACTED", contractId: c.id, decidedAt: new Date() } });
+      }
+      await audit(u, "contract.create", "contract", c.id, { number, client: client.fullName, total: calc.total }, tx);
+      return c;
+    });
+    if (applicationId) {
+      const app = await prisma.application.findUnique({ where: { id: applicationId } });
+      if (app) await emitEvent(u.orgId, "application.contracted", { application_id: app.id, external_id: app.externalId, contract: { id: contract.id, number: contract.number } });
+    }
+    return "/contracts/" + contract.id;
+  }, { roles: ["OWNER", "MANAGER"], ok: "Договор оформлен, график создан" });
+}
+
+export async function updateContractInfo(id: string, fd: FormData) {
+  return act("/contracts/" + id, async (u) => {
+    const c = await prisma.contract.findFirstOrThrow({ where: { id, ...contractScope(u) } });
+    const data: Prisma.ContractUpdateInput = { productDetails: opt(fd, "productDetails"), notes: opt(fd, "notes"), guarantors: guarantorsFrom(fd) };
+    if (u.role === "OWNER") {
+      const managerId = opt(fd, "managerId");
+      const investorId = opt(fd, "investorId");
+      data.manager = managerId ? { connect: { id: managerId } } : { disconnect: true };
+      data.investor = investorId ? { connect: { id: investorId } } : { disconnect: true };
+      if (opt(fd, "purchasePrice") != null) data.purchasePrice = money(fd, "purchasePrice");
+    }
+    await prisma.contract.update({ where: { id: c.id }, data });
+    await audit(u, "contract.update", "contract", c.id, { number: c.number });
+  }, { roles: ["OWNER", "MANAGER"] });
+}
+
+export async function addPaymentAction(fd: FormData) {
+  const contractId = str(fd, "contractId");
+  const back = opt(fd, "back") ?? "/contracts/" + contractId;
+  return act(back, async (u) => {
+    const p = await addPayment(u, { contractId, amount: money(fd, "amount"), cashboxId: str(fd, "cashboxId"), date: date(fd, "date"), note: opt(fd, "note") });
+    return "/contracts/" + contractId + "?receipt=" + p.id;
+  }, { ok: "Оплата принята" });
+}
+
+export async function deletePaymentAction(paymentId: string, contractId: string) {
+  return act("/contracts/" + contractId, async (u) => {
+    await deletePayment(u, paymentId);
+  }, { ok: "Оплата удалена, график пересчитан" });
+}
+
+export async function payoffAction(contractId: string, fd: FormData) {
+  return act("/contracts/" + contractId, async (u) => {
+    await payoff(u, { contractId, discount: money(fd, "discount"), cashboxId: opt(fd, "cashboxId"), date: date(fd, "date") });
+  }, { ok: "Договор закрыт досрочно" });
+}
+
+export async function moveDueAction(contractId: string, itemId: string, fd: FormData) {
+  return act("/contracts/" + contractId, async (u) => {
+    await rescheduleItem(u, contractId, itemId, date(fd, "newDate"));
+  }, { roles: ["OWNER", "MANAGER"], ok: "Дата платежа перенесена" });
+}
+
+export async function cancelContract(contractId: string, fd: FormData) {
+  return act("/contracts/" + contractId, async (u) => {
+    if (!canDelete(u)) throw new Error("Нет права отменять договоры");
+    const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, ...contractScope(u) } });
+    if (c.status === "CANCELLED") throw new Error("Договор уже отменён");
+    await prisma.contract.update({ where: { id: c.id }, data: { status: "CANCELLED", closedAt: new Date(), notes: [c.notes, "Отменён: " + (opt(fd, "reason") ?? "без причины")].filter(Boolean).join("\n") } });
+    await audit(u, "contract.cancel", "contract", c.id, { number: c.number, reason: opt(fd, "reason") });
+    const app = await prisma.application.findFirst({ where: { contractId: c.id } });
+    if (app) {
+      await prisma.application.update({ where: { id: app.id }, data: { status: "APPROVED", contractId: null, reasonCode: "contract_deleted" } });
+      await emitEvent(u.orgId, "application.status_changed", { application_id: app.id, external_id: app.externalId, from: "contracted", to: "approved", reason_code: "contract_deleted" });
+    }
+  }, { ok: "Договор отменён" });
+}
+
+export async function addContact(contractId: string, fd: FormData) {
+  return act("/contracts/" + contractId + "#work", async (u) => {
+    const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, ...contractScope(u) } });
+    const type = (opt(fd, "type") ?? "NOTE") as "CALL" | "MESSAGE" | "VISIT" | "PROMISE" | "NOTE";
+    const promiseDate = optDate(fd, "promiseDate");
+    if (type === "PROMISE" && !promiseDate) throw new Error("Укажите дату обещанной оплаты");
+    const log = await prisma.contactLog.create({ data: { orgId: u.orgId, contractId: c.id, userId: u.id, type, text: opt(fd, "text"), promiseDate, promiseAmount: optMoney(fd, "promiseAmount") } });
+    await audit(u, "contact.create", "contract", c.id, { number: c.number, type, id: log.id });
+  }, { ok: "Записано" });
+}
+
+/** Ручное напоминание: фиксируем в журнале и открываем WhatsApp со сформированным текстом. */
+export async function remindNow(contractId: string) {
+  const u = await requireUser();
+  const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, ...contractScope(u) }, include: { client: true, schedule: true } });
+  const today = todayDate();
+  const info = overdueInfo(c.schedule, today);
+  const vars = {
+    client: c.client.fullName.split(" ").slice(1).join(" ") || c.client.fullName,
+    contract: u.org.contractPrefix + c.number,
+    amount: formatRub(info.nextDue?.amount ?? 0),
+    date: info.nextDue ? formatDate(info.nextDue.dueDate) : "",
+    overdue: formatRub(info.overdueAmount),
+    company: u.org.name,
+    requisites: u.org.requisites[u.org.requisitesIndex % Math.max(1, u.org.requisites.length)] ?? "",
+  };
+  const text = renderTemplate(info.overdueAmount > 0 ? u.org.templateOverdue : u.org.templateBefore, vars);
+  const link = waLink(c.client.phone, text);
+  await prisma.reminder.create({ data: { orgId: u.orgId, contractId: c.id, kind: "MANUAL", status: "LINK", phone: c.client.phone, text, link, forDate: today } });
+  await audit(u, "reminder.send", "contract", c.id, { number: c.number, manual: true });
+  redirect(link);
+}

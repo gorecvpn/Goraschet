@@ -1,0 +1,595 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  CASHIER
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  BLOCKED
+}
+
+enum ContractStatus {
+  ACTIVE
+  CLOSED
+  CANCELLED
+}
+
+enum PaymentKind {
+  DOWN_PAYMENT
+  REGULAR
+  EARLY_PAYOFF
+  MIGRATED
+}
+
+enum CashTxType {
+  PAYMENT
+  EXPENSE
+  TRANSFER_IN
+  TRANSFER_OUT
+  DEPOSIT
+  WITHDRAWAL
+  PURCHASE
+  INVESTOR_IN
+  INVESTOR_OUT
+  CORRECTION
+}
+
+enum ContactType {
+  CALL
+  MESSAGE
+  VISIT
+  PROMISE
+  NOTE
+}
+
+enum MarkupPeriod {
+  MONTH
+  TERM
+}
+
+enum MarkupBase {
+  REMAINDER
+  PRICE
+}
+
+enum ApplicationStatus {
+  NEW
+  IN_REVIEW
+  NEEDS_INFO
+  APPROVED
+  REJECTED
+  CANCELLED
+  CONTRACTED
+}
+
+enum ApplicationSource {
+  MANUAL
+  FORM
+  API
+}
+
+enum SalaryType {
+  SALARY
+  BONUS
+}
+
+enum ReminderKind {
+  BEFORE_DUE
+  DUE_TODAY
+  OVERDUE
+  MANUAL
+}
+
+enum ReminderStatus {
+  LINK
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model Organization {
+  id                       String             @id @default(cuid())
+  name                     String
+  phone                    String?
+  email                    String?
+  createdAt                DateTime           @default(now())
+  subscriptionStatus       SubscriptionStatus @default(TRIAL)
+  trialEndsAt              DateTime
+  paidUntil                DateTime?
+  plan                     String             @default("start")
+  /// Округление платежей графика, в копейках (100 = до рубля)
+  roundTo                  Int                @default(100)
+  remindersEnabled         Boolean            @default(true)
+  reminderBeforeDays       Int                @default(1)
+  overdueReminderEveryDays Int                @default(7)
+  templateBefore           String             @default("Здравствуйте, {client}! Напоминаем: {date} платёж по договору №{contract} — {amount}. {company}")
+  templateDue              String             @default("Здравствуйте, {client}! Сегодня день платежа по договору №{contract} — {amount}. {company}")
+  templateOverdue          String             @default("Здравствуйте, {client}! По договору №{contract} есть неоплаченная сумма {overdue}. Пожалуйста, свяжитесь с нами. {company}")
+  nextContractNumber       Int                @default(1)
+  /// Код организации для витрины /apply/<код>
+  code                     String             @unique
+  contractPrefix           String             @default("Д-")
+  /// Подключение к общему чёрному списку (согласие получать согласия клиентов)
+  blacklistEnabled         Boolean            @default(false)
+  /// Шаблон договора для печати; пусто — встроенный
+  contractTemplate         String?
+  /// Реквизиты для оплаты; в напоминаниях подставляются по очереди (ротация)
+  requisites               String[]           @default([])
+  requisitesIndex          Int                @default(0)
+  reminderHourFrom         Int                @default(10)
+  reminderHourTo           Int                @default(18)
+  storefrontEnabled        Boolean            @default(false)
+  storefrontTitle          String?
+  storefrontText           String?
+  storefrontColor          String             @default("#0f766e")
+  /// Минимальный доход к платежу для автоскоринга, в сотых долях (200 = в 2 раза)
+  scoringMinIncomeRatio    Int                @default(200)
+
+  products          Product[]
+  applications      Application[]
+  apiKeys           ApiKey[]
+  webhooks          Webhook[]
+  salaries          SalaryAccrual[]
+  expenseCategories ExpenseCategory[]
+
+  users     User[]
+  clients   Client[]
+  contracts Contract[]
+  payments  Payment[]
+  cashboxes Cashbox[]
+  cashTxs   CashTransaction[]
+  tariffs   Tariff[]
+  investors Investor[]
+  contacts  ContactLog[]
+  reminders Reminder[]
+  blacklist BlacklistEntry[]
+  auditLogs AuditLog[]
+}
+
+model User {
+  id            String       @id @default(cuid())
+  orgId         String
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name          String
+  email         String       @unique
+  phone         String?
+  passwordHash  String
+  role          Role         @default(MANAGER)
+  isSuperAdmin  Boolean      @default(false)
+  /// Менеджер видит всех клиентов, а не только своих
+  seeAllClients Boolean      @default(false)
+  /// Может удалять клиентов, оплаты и отменять договоры
+  canDelete     Boolean      @default(false)
+  /// Оклад в месяц, копейки (для начисления зарплаты)
+  monthlySalary Int          @default(0)
+  active        Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+
+  sessions  Session[]
+  clients   Client[]          @relation("ClientManager")
+  contracts Contract[]        @relation("ContractManager")
+  payments  Payment[]
+  cashboxes Cashbox[]
+  cashTxs   CashTransaction[]
+  contacts  ContactLog[]
+  auditLogs AuditLog[]
+  salaries  SalaryAccrual[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model Client {
+  id             String       @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  fullName       String
+  phone          String
+  phone2         String?
+  passport       String?
+  passportIssued String?
+  birthDate      DateTime?    @db.Date
+  address        String?
+  workplace      String?
+  guarantor      String?
+  notes          String?
+  managerId      String?
+  manager        User?        @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
+  publicToken    String       @unique @default(uuid())
+  createdAt      DateTime     @default(now())
+
+  contracts Contract[]
+
+  @@index([orgId, phone])
+}
+
+model Tariff {
+  id            String        @id @default(cuid())
+  orgId         String
+  org           Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name          String
+  minMonths     Int
+  maxMonths     Int
+  /// Наценка в сотых долях процента (2500 = 25%) — за весь срок, фиксируется при оформлении
+  markupBp      Int
+  period        MarkupPeriod  @default(TERM)
+  base          MarkupBase    @default(REMAINDER)
+  /// Минимальная доля первого взноса, сотые доли процента (0 = любой)
+  minDownBp     Int           @default(0)
+  isDefault     Boolean       @default(false)
+  /// Разрешить менять наценку вручную при оформлении
+  allowOverride Boolean       @default(true)
+  active        Boolean       @default(true)
+  applications  Application[]
+  contracts     Contract[]
+}
+
+model Product {
+  id            String       @id @default(cuid())
+  orgId         String
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  sku           String?
+  purchasePrice Int          @default(0)
+  price         Int
+  stock         Int?
+  inStorefront  Boolean      @default(true)
+  active        Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+}
+
+model Application {
+  id                String            @id @default(cuid())
+  orgId             String
+  org               Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  source            ApplicationSource @default(MANUAL)
+  status            ApplicationStatus @default(NEW)
+  externalId        String?
+  apiKeyId          String?
+  apiKey            ApiKey?           @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  fullName          String
+  phone             String
+  passport          String?
+  monthlyIncome     Int?
+  address           String?
+  workplace         String?
+  /// Позиции: [{ name, quantity, price, externalId? }]
+  items             Json              @default("[]")
+  /// Поручители: [{ fullName, phone, relation?, passport?, monthlyIncome? }]
+  guarantors        Json              @default("[]")
+  productName       String
+  price             Int
+  downPayment       Int               @default(0)
+  termMonths        Int
+  tariffId          String?
+  tariff            Tariff?           @relation(fields: [tariffId], references: [id], onDelete: SetNull)
+  markupBp          Int               @default(0)
+  markup            Int               @default(0)
+  monthly           Int               @default(0)
+  score             Int?
+  scoreNotes        String[]          @default([])
+  note              String?
+  reasonCode        String?
+  meta              Json?
+  contractId        String?           @unique
+  contract          Contract?         @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  decidedAt         DateTime?
+  approvalExpiresAt DateTime?
+  createdAt         DateTime          @default(now())
+
+  @@unique([apiKeyId, externalId])
+  @@index([orgId, status])
+}
+
+model ApiKey {
+  id           String              @id @default(cuid())
+  orgId        String
+  org          Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  prefix       String
+  keyHash      String              @unique
+  scopes       String[]
+  allowedIps   String[]            @default([])
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime            @default(now())
+  applications Application[]
+  idempotency  IdempotencyRecord[]
+}
+
+model IdempotencyRecord {
+  id        String   @id @default(cuid())
+  apiKeyId  String
+  apiKey    ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  key       String
+  bodyHash  String
+  status    Int
+  response  Json
+  createdAt DateTime @default(now())
+
+  @@unique([apiKeyId, key])
+}
+
+model Webhook {
+  id         String            @id @default(cuid())
+  orgId      String
+  org        Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  url        String
+  secret     String
+  basicUser  String?
+  basicPass  String?
+  active     Boolean           @default(true)
+  createdAt  DateTime          @default(now())
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id            String    @id @default(cuid())
+  webhookId     String
+  webhook       Webhook   @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  event         String
+  payload       Json
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  responseCode  Int?
+  error         String?
+  nextAttemptAt DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  deliveredAt   DateTime?
+
+  @@index([status, nextAttemptAt])
+}
+
+model SalaryAccrual {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       SalaryType   @default(SALARY)
+  /// Первый день месяца, за который начислено
+  period     DateTime     @db.Date
+  daysWorked Int?
+  amount     Int
+  note       String?
+  paidTxId   String?
+  paidAt     DateTime?
+  createdAt  DateTime     @default(now())
+}
+
+model ExpenseCategory {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name  String
+
+  @@unique([orgId, name])
+}
+
+model Investor {
+  id            String       @id @default(cuid())
+  orgId         String
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name          String
+  phone         String?
+  /// Доля прибыли инвестора в сотых долях процента (5000 = 50%)
+  profitShareBp Int
+  notes         String?
+  publicToken   String       @unique @default(uuid())
+  createdAt     DateTime     @default(now())
+
+  contracts Contract[]
+  cashTxs   CashTransaction[]
+}
+
+model Contract {
+  id             String         @id @default(cuid())
+  orgId          String
+  org            Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  number         Int
+  clientId       String
+  client         Client         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  managerId      String?
+  manager        User?          @relation("ContractManager", fields: [managerId], references: [id], onDelete: SetNull)
+  investorId     String?
+  investor       Investor?      @relation(fields: [investorId], references: [id], onDelete: SetNull)
+  tariffId       String?
+  tariff         Tariff?        @relation(fields: [tariffId], references: [id], onDelete: SetNull)
+  markupPeriod   MarkupPeriod   @default(TERM)
+  markupBase     MarkupBase     @default(REMAINDER)
+  /// Поручители: [{ fullName, phone, relation?, passport? }]
+  guarantors     Json           @default("[]")
+  /// Позиции: [{ name, quantity, price }]
+  items          Json           @default("[]")
+  productName    String
+  productDetails String?
+  /// Закупочная цена (видит только владелец), копейки
+  purchasePrice  Int            @default(0)
+  /// Цена товара без наценки, копейки
+  price          Int
+  downPayment    Int            @default(0)
+  markupBp       Int            @default(0)
+  /// Наценка, зафиксированная при оформлении, копейки
+  markup         Int
+  /// Итоговая сумма договора = price + markup
+  total          Int
+  termMonths     Int
+  startDate      DateTime       @db.Date
+  firstDueDate   DateTime       @db.Date
+  status         ContractStatus @default(ACTIVE)
+  /// Скидка при досрочном погашении (ибра — добровольное решение продавца)
+  payoffDiscount Int            @default(0)
+  closedAt       DateTime?
+  notes          String?
+  createdAt      DateTime       @default(now())
+
+  schedule    ScheduleItem[]
+  payments    Payment[]
+  contacts    ContactLog[]
+  reminders   Reminder[]
+  application Application?
+
+  @@unique([orgId, number])
+  @@index([orgId, status])
+}
+
+model ScheduleItem {
+  id         String    @id @default(cuid())
+  contractId String
+  contract   Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  index      Int
+  dueDate    DateTime  @db.Date
+  amount     Int
+  paidAmount Int       @default(0)
+  paidAt     DateTime? @db.Date
+
+  @@unique([contractId, index])
+  @@index([dueDate])
+}
+
+model Payment {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contractId String
+  contract   Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  cashboxId  String?
+  cashbox    Cashbox?     @relation(fields: [cashboxId], references: [id], onDelete: SetNull)
+  userId     String?
+  user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  kind       PaymentKind  @default(REGULAR)
+  amount     Int
+  date       DateTime     @db.Date
+  note       String?
+  createdAt  DateTime     @default(now())
+
+  cashTx CashTransaction?
+
+  @@index([orgId, date])
+}
+
+model Cashbox {
+  id                String       @id @default(cuid())
+  orgId             String
+  org               Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name              String
+  /// Ответственный кассир: кассир видит только свои кассы
+  responsibleUserId String?
+  responsible       User?        @relation(fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  archived          Boolean      @default(false)
+  createdAt         DateTime     @default(now())
+
+  payments Payment[]
+  txs      CashTransaction[]
+}
+
+model CashTransaction {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  cashboxId  String
+  cashbox    Cashbox      @relation(fields: [cashboxId], references: [id], onDelete: Cascade)
+  type       CashTxType
+  /// Со знаком: приход > 0, расход < 0, копейки
+  amount     Int
+  date       DateTime     @db.Date
+  category   String?
+  note       String?
+  paymentId  String?      @unique
+  payment    Payment?     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  investorId String?
+  investor   Investor?    @relation(fields: [investorId], references: [id], onDelete: SetNull)
+  transferId String?
+  userId     String?
+  user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime     @default(now())
+
+  @@index([orgId, date])
+}
+
+model ContactLog {
+  id            String       @id @default(cuid())
+  orgId         String
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contractId    String
+  contract      Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  type          ContactType
+  text          String?
+  promiseDate   DateTime?    @db.Date
+  promiseAmount Int?
+  createdAt     DateTime     @default(now())
+}
+
+model Reminder {
+  id         String         @id @default(cuid())
+  orgId      String
+  org        Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contractId String
+  contract   Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind       ReminderKind
+  status     ReminderStatus
+  phone      String
+  text       String
+  link       String?
+  error      String?
+  /// Дата, к которой относится напоминание (для защиты от повторов)
+  forDate    DateTime       @db.Date
+  createdAt  DateTime       @default(now())
+
+  @@index([contractId, kind, forDate])
+}
+
+/// Общий чёрный список — виден всем организациям
+model BlacklistEntry {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  fullName  String?
+  phone     String?
+  passport  String?
+  reason    String
+  amountDue Int?
+  consent   Boolean      @default(false)
+  createdAt DateTime     @default(now())
+
+  @@index([phone])
+  @@index([passport])
+}
+
+model AuditLog {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  createdAt DateTime     @default(now())
+
+  @@index([orgId, createdAt])
+}

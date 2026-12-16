@@ -1,0 +1,58 @@
+import { prisma } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { PageHeader, Card, Money, Stat, Table } from "@/components/ui";
+import { BarChart } from "@/components/BarChart";
+import { todayDate, startOfMonth, endOfMonth, parseDate, toISODate } from "@/lib/dates";
+import { profitFromPayments, expensesIn, monthlySeries, investorBalance, monthLabel } from "@/lib/stats";
+
+export const metadata = { title: "Прибыль" };
+
+export default async function ProfitPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+  const sp = await searchParams;
+  const u = await requireUser(["OWNER"]);
+  const today = todayDate();
+  const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : toISODate(today).slice(0, 7);
+  const from = parseDate(month + "-01"), to = endOfMonth(from);
+  const [contracts, txs, investors, boxes] = await Promise.all([
+    prisma.contract.findMany({ where: { orgId: u.orgId, status: { not: "CANCELLED" } }, include: { schedule: true, payments: true, investor: true } }),
+    prisma.cashTransaction.findMany({ where: { orgId: u.orgId }, select: { type: true, amount: true, date: true, investorId: true, category: true, cashboxId: true } }),
+    prisma.investor.findMany({ where: { orgId: u.orgId } }),
+    prisma.cashbox.findMany({ where: { orgId: u.orgId, archived: false } }),
+  ]);
+  const p = profitFromPayments(contracts, from, to);
+  const exp = expensesIn(txs, from, to);
+  const net = p.margin - p.investorShare - exp;
+  const byCat = new Map<string, number>();
+  for (const t of txs) if (t.type === "EXPENSE" && t.date >= from && t.date <= to) byCat.set(t.category ?? "Без категории", (byCat.get(t.category ?? "Без категории") ?? 0) - t.amount);
+  const boxIds = new Set(boxes.map((b) => b.id));
+  const cash = txs.filter((t) => boxIds.has(t.cashboxId)).reduce((s, t) => s + t.amount, 0);
+  const owed = investors.reduce((s, i) => s + Math.max(0, investorBalance(i, contracts, txs).balance), 0);
+  const withdrawnMonth = txs.filter((t) => t.type === "WITHDRAWAL" && t.date >= from && t.date <= to).reduce((s, t) => s - t.amount, 0);
+  const series = monthlySeries(contracts, txs, startOfMonth(today) > from ? to : today, 12);
+  return (
+    <div>
+      <PageHeader title="Прибыль" subtitle="Маржа из полученных оплат минус доля инвесторов и расходы" actions={<form className="flex gap-2"><input type="month" name="month" defaultValue={month} className="input" /><button className="btn-sec">Показать</button></form>} />
+      <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label={"Чистая прибыль за " + monthLabel(month)} value={<Money v={net} />} tone={net >= 0 ? "good" : "bad"} />
+        <Stat label="Маржа из оплат" value={<Money v={p.margin} />} hint={"из собранных " + (p.collected / 100).toLocaleString("ru-RU") + " ₽"} />
+        <Stat label="Доля инвесторов" value={<Money v={p.investorShare} />} />
+        <Stat label="Расходы" value={<Money v={exp} />} tone={exp ? "warn" : "default"} />
+        <Stat label="Можно забрать сейчас" value={<Money v={Math.max(0, cash - owed)} />} hint="деньги в кассах минус баланс инвесторов" />
+        <Stat label="В кассах" value={<Money v={cash} />} />
+        <Stat label="Должны инвесторам" value={<Money v={owed} />} />
+        <Stat label="Изъято за месяц" value={<Money v={withdrawnMonth} />} />
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <Card title="Прибыль по месяцам" className="lg:col-span-2">
+          <BarChart data={series.map((s) => ({ label: monthLabel(s.key), values: [s.margin, s.net] }))} series={[{ name: "Маржа", color: "#14b8a6" }, { name: "Чистая прибыль", color: "#6366f1" }]} />
+        </Card>
+        <Card title="Расходы по категориям">
+          {byCat.size === 0 ? <p className="muted text-sm">Расходов нет</p> : (
+            <Table><tbody>{[...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => <tr key={k}><td>{k}</td><td className="text-right"><Money v={v} /></td></tr>)}</tbody></Table>
+          )}
+        </Card>
+      </div>
+      <p className="muted mt-4 text-xs">Маржа считается пропорционально каждой поступившей оплате: доля (сумма договора − закупка) в сумме договора. Если закупка не указана — используется наценка.</p>
+    </div>
+  );
+}

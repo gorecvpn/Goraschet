@@ -1,0 +1,85 @@
+# Горасчёт: приложение + PostgreSQL + ежедневный бэкап + планировщик напоминаний.
+# Запуск: cp .env.example .env  (заполните пароли и секреты), затем docker compose up -d --build
+# Демо-данные (по желанию): docker compose --profile seed run --rm seed
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: goraschet
+      POSTGRES_USER: goraschet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Укажите POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goraschet -d goraschet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://goraschet:${POSTGRES_PASSWORD}@db:5432/goraschet?schema=public
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Раз в 15 минут: напоминания WhatsApp, повтор вебхуков, очистка сессий.
+  cron:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?Укажите CRON_SECRET в .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        sleep 60
+        while true; do
+          curl -fsS -X POST -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron/reminders || echo "cron: ошибка запроса"
+          echo
+          sleep 900
+        done
+    depends_on:
+      - app
+
+  # Ежедневная копия базы в ./backups, хранится 14 дней.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/goraschet-$$(date +%Y%m%d-%H%M).sql.gz
+          pg_dump -h db -U goraschet goraschet | gzip > "$$f" && echo "backup: $$f"
+          find /backups -name 'goraschet-*.sql.gz' -mtime +14 -delete
+          sleep 86400
+        done
+    depends_on:
+      db:
+        condition: service_healthy
+
+  seed:
+    profiles: ["seed"]
+    build:
+      context: .
+      target: builder
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://goraschet:${POSTGRES_PASSWORD}@db:5432/goraschet?schema=public
+    command: ["npx", "tsx", "prisma/seed.ts"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
