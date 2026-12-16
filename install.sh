@@ -622,8 +622,16 @@ do_install() {
 }
 
 install_command() {
-  [[ -f "$APP_DIR/install.sh" ]] || die "В репозитории нет install.sh"
-  install -m 755 "$APP_DIR/install.sh" "$COMMAND_PATH"
+  # Команда управления — копия install.sh из склонированного репозитория.
+  # Ничего не скачиваем: при запуске через bash <(curl …) исходник скрипта повторно не прочитать.
+  if [[ -f "$APP_DIR/install.sh" ]]; then
+    install -m 755 "$APP_DIR/install.sh" "$COMMAND_PATH"
+  elif [[ -f "${BASH_SOURCE[0]}" && -r "${BASH_SOURCE[0]}" ]]; then
+    install -m 755 "${BASH_SOURCE[0]}" "$APP_DIR/install.sh"
+    install -m 755 "$APP_DIR/install.sh" "$COMMAND_PATH"
+  else
+    die "В $APP_DIR нет install.sh — обновите репозиторий (git pull) и запустите установку снова."
+  fi
 }
 
 # ───────────────────────────── управление ─────────────────────────────
