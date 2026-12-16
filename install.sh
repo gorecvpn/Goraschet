@@ -285,10 +285,6 @@ EOF
 write_caddy() {
   mkdir -p "$CADDY_DIR"
   cat >"$CADDY_DIR/Caddyfile" <<'EOF'
-{
-	email {$CADDY_EMAIL}
-}
-
 {$GORASCHET_DOMAIN} {
 	encode zstd gzip
 	reverse_proxy app:3000
@@ -311,7 +307,6 @@ services:
       - "443:443/udp"
     environment:
       GORASCHET_DOMAIN: ${GORASCHET_DOMAIN:-localhost}
-      CADDY_EMAIL: ${CADDY_EMAIL:-}
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -554,7 +549,7 @@ do_install() {
       printf 'GREENAPI_URL=https://api.green-api.com\nGREENAPI_ID_INSTANCE=\nGREENAPI_TOKEN=\n'
       printf 'WHATSAPP_WEBHOOK_URL=\nWHATSAPP_WEBHOOK_TOKEN=\n'
       printf 'SEED_PASSWORD=\n'
-      if [[ "$https_mode" == caddy ]]; then printf 'GORASCHET_DOMAIN=%s\nCADDY_EMAIL=%s\n' "$domain" "$email"; fi
+      if [[ "$https_mode" == caddy ]]; then printf 'GORASCHET_DOMAIN=%s\n' "$domain"; fi
     } >"$ENV_FILE"
     umask 022
     unset pg_pass cron_secret
