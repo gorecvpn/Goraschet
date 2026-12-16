@@ -162,6 +162,16 @@ port_owner() {
 
 port_in_use() { [[ -n "$(port_owner "$1")" ]]; }
 
+# Если порт держит docker-proxy, определяем веб-сервер по образу контейнера
+web_server_kind() {
+  local owners="$1" img
+  if [[ "$owners" == *docker-proxy* ]] && command -v docker >/dev/null 2>&1; then
+    img="$(docker ps --format '{{.Image}} {{.Ports}}' 2>/dev/null | grep -E ':(80|443)->' | awk '{print $1}' | tr '\n' ' ' || true)"
+    owners="$owners $img"
+  fi
+  printf '%s' "$owners"
+}
+
 public_ip() {
   local ip=''
   ip="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
@@ -367,7 +377,9 @@ setup_firewall() {
 print_external_snippet() {
   local domain="$1" port="$2" owner80="$3" owner443="$4" snippet
   printf '\n%sСуществующий веб-сервер не трогаю.%s Порт 80: %s, порт 443: %s.\n' "$C_BOLD" "$C_RESET" "${owner80:-свободен}" "${owner443:-свободен}"
-  if [[ "$owner80$owner443" == *nginx* ]]; then
+  local kind
+  kind="$(web_server_kind "$owner80 $owner443")"
+  if [[ "$kind" == *nginx* ]]; then
     snippet="server {
     listen 80;
     server_name $domain;
@@ -385,7 +397,7 @@ print_external_snippet() {
     snippet="$domain {
     reverse_proxy 127.0.0.1:$port
 }"
-    if [[ "$owner80$owner443" == *caddy* ]]; then
+    if [[ "$kind" == *caddy* ]]; then
       printf 'Добавьте в ваш Caddyfile этот блок и перезагрузите Caddy (systemctl reload caddy или caddy reload):\n\n'
     else
       printf 'Настройте проксирование %s → http://127.0.0.1:%s в вашем веб-сервере. Пример для Caddy:\n\n' "$domain" "$port"
