@@ -7,7 +7,15 @@ export function NavLink({ href, children, className = "nav-link", exact = false 
   const path = usePathname();
   const active = exact ? path === href : path === href || path.startsWith(href + "/");
   return (
-    <Link href={href} className={className} aria-current={active ? "page" : undefined}>
+    <Link
+      href={href}
+      className={className}
+      aria-current={active ? "page" : undefined}
+      onClick={(e) => {
+        // На всякий случай закрываем родительское <details>-меню при переходе.
+        e.currentTarget.closest("details")?.removeAttribute("open");
+      }}
+    >
       {children}
     </Link>
   );
