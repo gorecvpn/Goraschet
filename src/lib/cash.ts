@@ -9,4 +9,5 @@ export const CASH_TX_LABEL = {
   INVESTOR_IN: "Вклад инвестора",
   INVESTOR_OUT: "Выплата инвестору",
   CORRECTION: "Корректировка",
+  SUPPLIER_PAYMENT: "Оплата поставщику",
 } as const;

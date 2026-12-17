@@ -7,13 +7,15 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { CopyButton } from "@/components/CopyButton";
-import { investorBalance, collected } from "@/lib/stats";
-import { formatBp, realizedProfit, shareOf } from "@/lib/money";
+import { collected } from "@/lib/stats";
+import { formatBp } from "@/lib/money";
+import { summarizeInvestor, PPM } from "@/lib/investors";
+import { loadInvestorBooks } from "@/lib/funding";
 import { formatDate, todayDate, toISODate } from "@/lib/dates";
 import { CONTRACT_STATUS_LABEL } from "@/lib/contracts";
 import { appUrl } from "@/lib/url";
 import { formatPhone } from "@/lib/normalize";
-import { updateInvestor, investorTx, deleteInvestorTx } from "../actions";
+import { updateInvestor, investorTx, deleteInvestorTx, payoutInvestor } from "../actions";
 
 export default async function InvestorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   const { id } = await params;
@@ -21,19 +23,21 @@ export default async function InvestorPage({ params, searchParams }: { params: P
   const u = await requireUser(["OWNER"]);
   const inv = await prisma.investor.findFirst({ where: { id, orgId: u.orgId } });
   if (!inv) notFound();
-  const [contracts, txs, boxes] = await Promise.all([
-    prisma.contract.findMany({ where: { orgId: u.orgId, investorId: inv.id }, include: { schedule: true, payments: true, client: true }, orderBy: { number: "desc" } }),
+  const [books, txs, boxes] = await Promise.all([
+    loadInvestorBooks(u.orgId),
     prisma.cashTransaction.findMany({ where: { orgId: u.orgId, investorId: inv.id }, include: { cashbox: true }, orderBy: { date: "desc" } }),
     prisma.cashbox.findMany({ where: { orgId: u.orgId, archived: false } }),
   ]);
-  const b = investorBalance(inv, contracts, txs);
+  const b = summarizeInvestor(inv, books.contracts, books.txs);
+  const byId = new Map(books.contracts.map((c) => [c.id, c]));
+  const contracts = b.positions.map((p) => ({ p, c: byId.get(p.contractId)! })).sort((x, y) => y.c.number - x.c.number);
   const link = appUrl("/i/" + inv.publicToken);
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
       <PageHeader
         title={inv.name}
-        subtitle={(inv.phone ? formatPhone(inv.phone) + " · " : "") + "доля прибыли " + formatBp(inv.profitShareBp)}
+        subtitle={(inv.phone ? formatPhone(inv.phone) + " · " : "") + "доля прибыли " + formatBp(inv.profitShareBp) + (inv.paused ? " · на паузе" : "") + (inv.archived ? " · в архиве" : "")}
         actions={
           <>
             <Modal trigger="Вклад / выплата" title="Движение денег инвестора">
@@ -51,6 +55,13 @@ export default async function InvestorPage({ params, searchParams }: { params: P
                 <input name="name" defaultValue={inv.name} required className="input" />
                 <input name="phone" defaultValue={inv.phone ?? ""} className="input" />
                 <label className="block"><span className="label">Доля прибыли, %</span><input name="share" defaultValue={String(inv.profitShareBp / 100)} className="input" /></label>
+                <p className="muted text-xs">Новая доля действует для новых договоров; в уже распределённых договорах сохраняется доля на момент распределения.</p>
+                <div className="grid grid-cols-2 gap-2"><input name="email" type="email" defaultValue={inv.email ?? ""} placeholder="E-mail" className="input" /><input name="passport" defaultValue={inv.passport ?? ""} placeholder="Паспорт" className="input" /></div>
+                <input name="address" defaultValue={inv.address ?? ""} placeholder="Адрес" className="input" />
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="autoReinvestProfit" defaultChecked={inv.autoReinvestProfit} /> Прибыль оставлять в обороте</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="autoReinvestReturns" defaultChecked={inv.autoReinvestReturns} /> Вернувшийся капитал снова в договоры</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="paused" defaultChecked={inv.paused} /> Пауза: не участвует в новых договорах</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="archived" defaultChecked={inv.archived} /> В архиве</label>
                 <textarea name="notes" defaultValue={inv.notes ?? ""} className="input" />
                 <SubmitButton>Сохранить</SubmitButton>
               </form>
@@ -63,21 +74,36 @@ export default async function InvestorPage({ params, searchParams }: { params: P
         <Stat label="Начислено прибыли" value={<Money v={b.accrued} />} tone="good" />
         <Stat label="Выплачено" value={<Money v={b.paidOut} />} />
         <Stat label="Баланс инвестора" value={<Money v={b.balance} />} hint="вклад + прибыль − выплаты" />
+        <Stat label="Работает в договорах" value={<Money v={b.inDeals} />} />
+        <Stat label="Свободно" value={<Money v={Math.max(0, b.free)} />} hint={"можно вложить: " + (b.available / 100).toLocaleString("ru-RU") + " ₽"} />
+        <Stat label="Доходность" value={b.invested ? formatBp(b.yieldBp) : "—"} hint="прибыль к вкладу за всё время" />
+        <Stat label="К выплате" value={<Money v={b.payable} />} tone={b.payable ? "warn" : "default"} hint={inv.autoReinvestProfit ? "прибыль реинвестируется" : "прибыль, ещё не выплаченная"} />
       </div>
+      {b.payable > 0 && boxes.length > 0 && (
+        <form action={payoutInvestor.bind(null, inv.id)} className="card mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <input type="hidden" name="back" value={"/investors/" + inv.id} />
+          <span className="font-medium">Выплатить</span>
+          <input name="amount" inputMode="decimal" defaultValue={String(b.payable / 100)} className="input w-32" />
+          <select name="cashboxId" className="input w-auto">{boxes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          <input name="date" type="date" defaultValue={toISODate(todayDate())} className="input w-auto" />
+          <SubmitButton className="btn btn-sm">Записать выплату</SubmitButton>
+        </form>
+      )}
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card title="Договоры на его деньги" className="lg:col-span-2">
-          {contracts.length === 0 ? <Empty>Назначьте инвестора в договоре</Empty> : (
+          {contracts.length === 0 ? <Empty>Его деньги пока не вложены ни в один договор</Empty> : (
             <Table>
-              <thead><tr><th>№</th><th>Клиент</th><th>Сумма</th><th>Собрано</th><th>Его прибыль</th><th>Статус</th></tr></thead>
-              <tbody>{contracts.map((c) => {
+              <thead><tr><th>№</th><th>Клиент</th><th>Вложено</th><th className="hidden sm:table-cell">Доля</th><th>Собрано</th><th>Его прибыль</th><th>Статус</th></tr></thead>
+              <tbody>{contracts.map(({ c, p }) => {
                 const col = collected(c);
                 return (
                   <tr key={c.id}>
                     <td><Link className="link" href={"/contracts/" + c.id}>{u.org.contractPrefix}{c.number}</Link></td>
                     <td>{c.client.fullName}</td>
-                    <td><Money v={c.total} /></td>
+                    <td><Money v={p.capital} /><div className="muted text-xs">в работе <Money v={p.inDeal} /></div></td>
+                    <td className="hidden sm:table-cell">{(p.sharePpm / (PPM / 100)).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}% · {formatBp(p.profitShareBp)}</td>
                     <td><Money v={col} /></td>
-                    <td><Money v={shareOf(realizedProfit(c, col), inv.profitShareBp)} className="text-emerald-600 dark:text-emerald-400" /></td>
+                    <td><Money v={p.profit} className="text-emerald-600 dark:text-emerald-400" /></td>
                     <td><Badge>{CONTRACT_STATUS_LABEL[c.status]}</Badge></td>
                   </tr>
                 );

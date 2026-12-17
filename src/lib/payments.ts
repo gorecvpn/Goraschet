@@ -3,7 +3,7 @@ import type { CurrentUser } from "./auth";
 import { contractScope, cashboxScope, canDelete } from "./access";
 import { recalcContract } from "./contracts";
 import { audit } from "./audit";
-import { overdueInfo, earlyPayoff, moveDue } from "./money";
+import { overdueInfo, earlyPayoff, moveDue, shiftUnpaid, setPayDay, type MovableItem } from "./money";
 import { todayDate } from "./dates";
 
 async function getCashbox(u: CurrentUser, cashboxId: string) {
@@ -80,5 +80,41 @@ export async function rescheduleItem(u: CurrentUser, contractId: string, itemId:
     await tx.scheduleItem.createMany({ data: moved.map((m, i) => ({ contractId: c.id, index: i + 1, dueDate: m.dueDate, amount: m.amount })) });
     await recalcContract(tx, c.id);
     await audit(u, "contract.update", "contract", c.id, { number: c.number, move: { from: old.dueDate.toISOString().slice(0, 10), to: newDate.toISOString().slice(0, 10), amount: old.amount - old.paidAmount } }, tx);
+  });
+}
+
+async function replaceSchedule(u: CurrentUser, c: { id: string; number: number }, items: MovableItem[], details: Record<string, string | number>) {
+  await prisma.$transaction(async (tx) => {
+    await tx.scheduleItem.deleteMany({ where: { contractId: c.id } });
+    await tx.scheduleItem.createMany({ data: items.map((m, i) => ({ contractId: c.id, index: i + 1, dueDate: m.dueDate, amount: m.amount })) });
+    await recalcContract(tx, c.id);
+    await audit(u, "contract.update", "contract", c.id, { number: c.number, ...details }, tx);
+  });
+}
+
+/** Отсрочить весь неоплаченный остаток графика (без доплат). */
+export async function postponeSchedule(u: CurrentUser, contractId: string, by: { months?: number; days?: number }) {
+  const c = await getActiveContract(u, contractId);
+  const items = [...c.schedule].sort((a, b) => a.index - b.index);
+  await replaceSchedule(u, c, shiftUnpaid(items, by), { postpone: by.months ? by.months + " мес." : by.days + " дн." });
+}
+
+/** Сменить день оплаты будущих платежей. */
+export async function changePayDay(u: CurrentUser, contractId: string, day: number) {
+  const c = await getActiveContract(u, contractId);
+  const items = [...c.schedule].sort((a, b) => a.index - b.index);
+  await replaceSchedule(u, c, setPayDay(items, day, todayDate()), { payDay: day });
+}
+
+/** Простить остаток долга (добровольная уступка продавца, только владелец). Договор закрывается без оплаты. */
+export async function forgiveRest(u: CurrentUser, contractId: string, date: Date, reason: string | null) {
+  if (u.role !== "OWNER") throw new Error("Простить долг может только владелец");
+  const c = await getActiveContract(u, contractId);
+  const remaining = overdueInfo(c.schedule, todayDate()).remaining;
+  if (remaining <= 0) throw new Error("Долга нет");
+  await prisma.$transaction(async (tx) => {
+    await tx.contract.update({ where: { id: c.id }, data: { payoffDiscount: remaining, closedAt: date, notes: [c.notes, "Остаток прощён" + (reason ? ": " + reason : "")].filter(Boolean).join("\n") } });
+    await recalcContract(tx, c.id);
+    await audit(u, "contract.payoff", "contract", c.id, { number: c.number, forgiven: remaining, reason }, tx);
   });
 }

@@ -4,6 +4,7 @@ import { PageHeader, Card, Money, Stat, Table } from "@/components/ui";
 import { BarChart } from "@/components/BarChart";
 import { todayDate, startOfMonth, endOfMonth, parseDate, toISODate } from "@/lib/dates";
 import { profitFromPayments, expensesIn, monthlySeries, investorBalance, monthLabel } from "@/lib/stats";
+import { totalSupplierDebt } from "@/lib/suppliers";
 
 export const metadata = { title: "Прибыль" };
 
@@ -14,7 +15,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
   const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : toISODate(today).slice(0, 7);
   const from = parseDate(month + "-01"), to = endOfMonth(from);
   const [contracts, txs, investors, boxes] = await Promise.all([
-    prisma.contract.findMany({ where: { orgId: u.orgId, status: { not: "CANCELLED" } }, include: { schedule: true, payments: true, investor: true } }),
+    prisma.contract.findMany({ where: { orgId: u.orgId, status: { not: "CANCELLED" } }, include: { schedule: true, payments: true, investor: true, fundings: true } }),
     prisma.cashTransaction.findMany({ where: { orgId: u.orgId }, select: { type: true, amount: true, date: true, investorId: true, category: true, cashboxId: true } }),
     prisma.investor.findMany({ where: { orgId: u.orgId } }),
     prisma.cashbox.findMany({ where: { orgId: u.orgId, archived: false } }),
@@ -26,7 +27,11 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
   for (const t of txs) if (t.type === "EXPENSE" && t.date >= from && t.date <= to) byCat.set(t.category ?? "Без категории", (byCat.get(t.category ?? "Без категории") ?? 0) - t.amount);
   const boxIds = new Set(boxes.map((b) => b.id));
   const cash = txs.filter((t) => boxIds.has(t.cashboxId)).reduce((s, t) => s + t.amount, 0);
-  const owed = investors.reduce((s, i) => s + Math.max(0, investorBalance(i, contracts, txs).balance), 0);
+  const invSum = investors.map((i) => investorBalance(i, contracts, txs));
+  const owed = invSum.reduce((s, b) => s + Math.max(0, b.balance), 0);
+  // в кассах лежит только свободная часть денег инвесторов; то, что в договорах, ещё у клиентов
+  const owedCash = invSum.reduce((s, b) => s + Math.max(0, b.free), 0);
+  const supplierDebt = await totalSupplierDebt(u.orgId);
   const withdrawnMonth = txs.filter((t) => t.type === "WITHDRAWAL" && t.date >= from && t.date <= to).reduce((s, t) => s - t.amount, 0);
   const series = monthlySeries(contracts, txs, startOfMonth(today) > from ? to : today, 12);
   return (
@@ -37,9 +42,10 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
         <Stat label="Маржа из оплат" value={<Money v={p.margin} />} hint={"из собранных " + (p.collected / 100).toLocaleString("ru-RU") + " ₽"} />
         <Stat label="Доля инвесторов" value={<Money v={p.investorShare} />} />
         <Stat label="Расходы" value={<Money v={exp} />} tone={exp ? "warn" : "default"} />
-        <Stat label="Можно забрать сейчас" value={<Money v={Math.max(0, cash - owed)} />} hint="деньги в кассах минус баланс инвесторов" />
+        <Stat label="Можно забрать сейчас" value={<Money v={Math.max(0, cash - owedCash - supplierDebt)} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" />
         <Stat label="В кассах" value={<Money v={cash} />} />
-        <Stat label="Должны инвесторам" value={<Money v={owed} />} />
+        <Stat label="Капитал инвесторов" value={<Money v={owed} />} hint={"из них в кассах " + (owedCash / 100).toLocaleString("ru-RU") + " ₽"} />
+        {supplierDebt > 0 && <Stat label="Долг поставщикам" value={<Money v={supplierDebt} />} tone="warn" href="/suppliers" />}
         <Stat label="Изъято за месяц" value={<Money v={withdrawnMonth} />} />
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-3">

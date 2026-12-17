@@ -1,6 +1,6 @@
 // Вся денежная логика — в целых копейках. Процентов и штрафов нет:
 // наценка фиксируется при оформлении договора и потом не меняется (мурабаха).
-import { addMonths, diffDays } from "./dates";
+import { addMonths, addDays, diffDays } from "./dates";
 
 export function formatRub(kopecks: number | null | undefined): string {
   const k = kopecks ?? 0;
@@ -59,6 +59,8 @@ export interface ContractCalcInput {
   roundTo?: number;
   /** LAST — разницу забирает последний платёж; EQUAL — все платежи равные, наценка подстраивается */
   mode?: RoundingMode;
+  /** Гибкий срок: платежи каждые N дней; termMonths тогда — число платежей. Ставка «в месяц» считается по фактической длине срока (дни / 30). */
+  intervalDays?: number | null;
 }
 
 export interface ContractCalc {
@@ -87,7 +89,7 @@ export function calcContract(i: ContractCalcInput): ContractCalc {
     const bp = i.markupBp ?? 0;
     if (bp < 0) throw new Error("Наценка не может быть отрицательной");
     const baseAmount = (i.base ?? "REMAINDER") === "PRICE" ? i.price : i.price - i.downPayment;
-    const mult = (i.period ?? "TERM") === "MONTH" ? i.termMonths : 1;
+    const mult = (i.period ?? "TERM") === "MONTH" ? termInMonths(i.termMonths, i.intervalDays) : 1;
     markup = roundToStep((baseAmount * bp * mult) / 10000, 100);
   }
   if (i.mode === "EQUAL" && i.markupOverride == null) {
@@ -105,6 +107,19 @@ export function calcContract(i: ContractCalcInput): ContractCalc {
     lastPayment: amounts[amounts.length - 1] ?? 0,
     markupOfPriceBp: Math.round((markup * 10000) / i.price),
   };
+}
+
+/** Длина срока в месяцах: обычный — число месяцев, гибкий — дни / 30 (с точностью до сотых). */
+export function termInMonths(count: number, intervalDays?: number | null): number {
+  if (!intervalDays) return count;
+  return Math.round(((count * intervalDays) / 30) * 100) / 100;
+}
+
+/** Проверка гибкого срока: шаг 1–90 дней, до 365 платежей. */
+export function validateInterval(count: number, intervalDays: number | null | undefined) {
+  if (intervalDays == null) return;
+  if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 90) throw new Error("Шаг платежей — от 1 до 90 дней");
+  if (!Number.isInteger(count) || count < 1 || count > 365) throw new Error("Платежей — от 1 до 365");
 }
 
 export interface TariffLike { id: string; minMonths: number; maxMonths: number; minDownBp: number; isDefault: boolean; active: boolean }
@@ -131,11 +146,11 @@ export function splitAmounts(total: number, n: number, roundTo = 100): number[] 
 
 export interface ScheduleDraftItem { index: number; dueDate: Date; amount: number }
 
-export function generateSchedule(financed: number, termMonths: number, firstDueDate: Date, roundTo = 100): ScheduleDraftItem[] {
+export function generateSchedule(financed: number, termMonths: number, firstDueDate: Date, roundTo = 100, intervalDays?: number | null): ScheduleDraftItem[] {
   const anchor = firstDueDate.getUTCDate();
   return splitAmounts(financed, termMonths, roundTo).map((amount, idx) => ({
     index: idx + 1,
-    dueDate: addMonths(firstDueDate, idx, anchor),
+    dueDate: intervalDays ? addDays(firstDueDate, idx * intervalDays) : addMonths(firstDueDate, idx, anchor),
     amount,
   }));
 }
@@ -246,6 +261,37 @@ export function moveDue(items: MovableItem[], idx: number, newDate: Date): Movab
   } else {
     out[idx] = { ...it, dueDate: newDate };
   }
+  return out.sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime());
+}
+
+/** Делит частично оплаченный платёж: оплаченная часть остаётся на старой дате, остаток получает новую. */
+function moveLeft(it: MovableItem, newDate: Date): MovableItem[] {
+  const left = it.amount - it.paidAmount;
+  if (left <= 0) return [it];
+  if (it.paidAmount > 0) return [{ ...it, amount: it.paidAmount }, { dueDate: newDate, amount: left, paidAmount: 0 }];
+  return [{ ...it, dueDate: newDate }];
+}
+
+/**
+ * Отсрочка графика: все неоплаченные платежи сдвигаются на N месяцев или дней.
+ * Сумма договора не меняется — никаких доплат за отсрочку.
+ */
+export function shiftUnpaid(items: MovableItem[], by: { months?: number; days?: number }): MovableItem[] {
+  const m = by.months ?? 0, dd = by.days ?? 0;
+  if (!Number.isInteger(m) || !Number.isInteger(dd) || m < 0 || dd < 0 || (m === 0 && dd === 0) || m > 24 || dd > 365) throw new Error("Отсрочка — от 1 дня до 365 дней или от 1 до 24 месяцев");
+  const out = items.flatMap((it) => moveLeft(it, m ? addMonths(it.dueDate, m, it.dueDate.getUTCDate()) : addDays(it.dueDate, dd)));
+  return out.sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime());
+}
+
+/** Новый день оплаты для будущих платежей (просроченные остаются как есть). День 1–28, чтобы был в каждом месяце. */
+export function setPayDay(items: MovableItem[], day: number, today: Date): MovableItem[] {
+  if (!Number.isInteger(day) || day < 1 || day > 28) throw new Error("День оплаты — от 1 до 28");
+  const out = items.flatMap((it) => {
+    if (it.amount - it.paidAmount <= 0 || it.dueDate.getTime() < today.getTime()) return [it];
+    let nd = new Date(Date.UTC(it.dueDate.getUTCFullYear(), it.dueDate.getUTCMonth(), day));
+    if (nd.getTime() < today.getTime()) nd = addMonths(nd, 1, day);
+    return moveLeft(it, nd);
+  });
   return out.sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime());
 }
 

@@ -5,15 +5,18 @@ import { Card, Money, Badge, Progress, Table } from "@/components/ui";
 import { todayDate, formatDate } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
+import { formatDateTime } from "@/lib/dates";
+import { sendClientMessage } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Мой график платежей", robots: { index: false } };
 
-export default async function ClientCabinet({ params }: { params: Promise<{ token: string }> }) {
+export default async function ClientCabinet({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ sent?: string; err?: string }> }) {
   const { token } = await params;
+  const sp = await searchParams;
   const client = await prisma.client.findUnique({
     where: { publicToken: token },
-    include: { org: true, contracts: { where: { status: { not: "CANCELLED" } }, include: { schedule: { orderBy: { index: "asc" } }, payments: { orderBy: { date: "desc" } } }, orderBy: { createdAt: "desc" } } },
+    include: { org: true, messages: { orderBy: { createdAt: "desc" }, take: 20 }, contracts: { where: { status: { not: "CANCELLED" } }, include: { schedule: { orderBy: { index: "asc" } }, payments: { orderBy: { date: "desc" } } }, orderBy: { createdAt: "desc" } } },
   });
   if (!client) notFound();
   const today = todayDate();
@@ -52,6 +55,22 @@ export default async function ClientCabinet({ params }: { params: Promise<{ toke
           );
         })}
       </div>
+      <Card title="Написать нам" className="mt-4 scroll-mt-4" actions={<span id="msg" />}>
+        {client.messages.length > 0 && (
+          <ul className="mb-3 max-h-72 space-y-2 overflow-y-auto">{[...client.messages].reverse().map((m) => (
+            <li key={m.id} className={"max-w-[85%] rounded-2xl px-3 py-2 text-sm " + (m.fromClient ? "ml-auto bg-brand-600 text-white" : "bg-slate-100 dark:bg-slate-800")}>
+              <div className="whitespace-pre-wrap">{m.text}</div>
+              <div className={"mt-0.5 text-[11px] " + (m.fromClient ? "text-white/70" : "muted")}>{formatDateTime(m.createdAt)}{m.fromClient ? "" : " · " + client.org.name}</div>
+            </li>
+          ))}</ul>
+        )}
+        {sp.sent && <p className="mb-2 text-sm text-emerald-600">Сообщение отправлено — ответ появится здесь.</p>}
+        {sp.err && <p className="mb-2 text-sm text-rose-600">{sp.err}</p>}
+        <form action={sendClientMessage.bind(null, token)} className="space-y-2">
+          <textarea name="text" required maxLength={1000} rows={3} placeholder="Вопрос по оплате, перенос платежа, другое" className="input" />
+          <button className="btn">Отправить</button>
+        </form>
+      </Card>
       {req && <Card title="Реквизиты для оплаты" className="mt-4"><p className="whitespace-pre-wrap text-sm">{req}</p></Card>}
       {client.org.phone && <p className="muted mt-4 text-center text-sm">Вопросы: <a className="link" href={"tel:+" + client.org.phone}>+{client.org.phone}</a></p>}
     </PublicShell>

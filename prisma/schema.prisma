@@ -12,6 +12,8 @@ enum Role {
   OWNER
   MANAGER
   CASHIER
+  /// Взыскатель: работает с должниками, оплаты не принимает
+  COLLECTOR
 }
 
 enum SubscriptionStatus {
@@ -45,6 +47,8 @@ enum CashTxType {
   INVESTOR_IN
   INVESTOR_OUT
   CORRECTION
+  /// Оплата поставщику (погашение долга за товар)
+  SUPPLIER_PAYMENT
 }
 
 enum ContactType {
@@ -137,8 +141,19 @@ model Organization {
   storefrontColor          String             @default("#0f766e")
   /// Минимальный доход к платежу для автоскоринга, в сотых долях (200 = в 2 раза)
   scoringMinIncomeRatio    Int                @default(200)
+  /// Как деньги инвесторов попадают в договоры: CONTRACT — инвестор выбирается в договоре, POOL — автоматически пропорционально свободному капиталу
+  investorMode             String             @default("CONTRACT")
+  /// Доля инвестора от прибыли по умолчанию для новых инвесторов, сотые доли процента
+  investorDefaultShareBp   Int                @default(7000)
+  /// Показывать инвесторам задержки оплат клиентов в их кабинете
+  investorShowOverdue      Boolean            @default(true)
+  /// Скрыть чек-лист запуска на главной
+  onboardingHidden         Boolean            @default(false)
 
   products          Product[]
+  suppliers         Supplier[]
+  stages            ContractStage[]
+  clientMessages    ClientMessage[]
   applications      Application[]
   apiKeys           ApiKey[]
   webhooks          Webhook[]
@@ -218,6 +233,7 @@ model Client {
   createdAt      DateTime     @default(now())
 
   contracts Contract[]
+  messages  ClientMessage[]
 
   @@index([orgId, phone])
 }
@@ -368,6 +384,8 @@ model SalaryAccrual {
   userId     String
   user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   type       SalaryType   @default(SALARY)
+  /// Утверждено владельцем (черновик → утверждено → оплачено)
+  approvedAt DateTime?
   /// Первый день месяца, за который начислено
   period     DateTime     @db.Date
   daysWorked Int?
@@ -388,19 +406,95 @@ model ExpenseCategory {
 }
 
 model Investor {
-  id            String       @id @default(cuid())
-  orgId         String
-  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  name          String
-  phone         String?
+  id                  String       @id @default(cuid())
+  orgId               String
+  org                 Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name                String
+  phone               String?
   /// Доля прибыли инвестора в сотых долях процента (5000 = 50%)
-  profitShareBp Int
-  notes         String?
-  publicToken   String       @unique @default(uuid())
-  createdAt     DateTime     @default(now())
+  profitShareBp       Int
+  notes               String?
+  email               String?
+  passport            String?
+  address             String?
+  /// Не участвует в распределении новых договоров
+  paused              Boolean      @default(false)
+  /// Прибыль остаётся в обороте (иначе — в очередь «К выплате»)
+  autoReinvestProfit  Boolean      @default(false)
+  /// Вернувшийся капитал снова идёт в новые договоры (иначе — «К выплате»)
+  autoReinvestReturns Boolean      @default(true)
+  archived            Boolean      @default(false)
+  publicToken         String       @unique @default(uuid())
+  createdAt           DateTime     @default(now())
 
   contracts Contract[]
   cashTxs   CashTransaction[]
+  fundings  ContractFunding[]
+}
+
+/// Доля инвестора в договоре: сколько его капитала вложено в товар
+model ContractFunding {
+  id            String   @id @default(cuid())
+  contractId    String
+  contract      Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  investorId    String
+  investor      Investor @relation(fields: [investorId], references: [id], onDelete: Cascade)
+  /// Капитал инвестора в договоре, копейки
+  amount        Int
+  /// Доля договора, миллионные доли (1 000 000 = весь договор)
+  sharePpm      Int
+  /// Доля инвестора от прибыли на момент распределения, сотые доли процента
+  profitShareBp Int
+  createdAt     DateTime @default(now())
+
+  @@unique([contractId, investorId])
+  @@index([investorId])
+}
+
+model Supplier {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name      String
+  phone     String?
+  notes     String?
+  archived  Boolean      @default(false)
+  createdAt DateTime     @default(now())
+
+  contracts Contract[]
+  cashTxs   CashTransaction[]
+
+  @@index([orgId])
+}
+
+/// Стадии договоров для доски (канбан)
+model ContractStage {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name      String
+  position  Int          @default(0)
+  color     String       @default("#0f766e")
+  contracts Contract[]
+
+  @@index([orgId, position])
+}
+
+/// Обращения клиентов из личного кабинета и ответы сотрудников
+model ClientMessage {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId   String
+  client     Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  fromClient Boolean      @default(true)
+  text       String
+  userId     String?
+  readAt     DateTime?
+  createdAt  DateTime     @default(now())
+
+  @@index([orgId, readAt])
+  @@index([clientId, createdAt])
 }
 
 model Contract {
@@ -414,6 +508,12 @@ model Contract {
   manager        User?          @relation("ContractManager", fields: [managerId], references: [id], onDelete: SetNull)
   investorId     String?
   investor       Investor?      @relation(fields: [investorId], references: [id], onDelete: SetNull)
+  supplierId     String?
+  supplier       Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  stageId        String?
+  stage          ContractStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  /// Гибкий срок: платежи каждые N дней (termMonths — тогда число платежей); пусто — ежемесячно
+  intervalDays   Int?
   tariffId       String?
   tariff         Tariff?        @relation(fields: [tariffId], references: [id], onDelete: SetNull)
   markupPeriod   MarkupPeriod   @default(TERM)
@@ -449,6 +549,7 @@ model Contract {
   contacts    ContactLog[]
   reminders   Reminder[]
   application Application?
+  fundings    ContractFunding[]
 
   @@unique([orgId, number])
   @@index([orgId, status])
@@ -520,6 +621,8 @@ model CashTransaction {
   payment    Payment?     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   investorId String?
   investor   Investor?    @relation(fields: [investorId], references: [id], onDelete: SetNull)
+  supplierId String?
+  supplier   Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   transferId String?
   userId     String?
   user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)

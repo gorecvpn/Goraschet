@@ -14,7 +14,11 @@ import { realizedProfit, formatBp } from "@/lib/money";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
 import { formatPhone } from "@/lib/normalize";
 import { appUrl } from "@/lib/url";
-import { addPaymentAction, deletePaymentAction, payoffAction, moveDueAction, cancelContract, addContact, remindNow, updateContractInfo } from "../actions";
+import { addPaymentAction, deletePaymentAction, payoffAction, moveDueAction, cancelContract, addContact, remindNow, updateContractInfo, fundContractAction, moveStageAction } from "../actions";
+import { positionOf, PPM } from "@/lib/investors";
+import { canTakePayments } from "@/lib/access";
+import { PayAmount } from "@/components/PayAmount";
+import { scheduleChangeAction, forgiveAction } from "../actions";
 
 const CONTACT_LABEL = { CALL: "Звонок", MESSAGE: "Сообщение", VISIT: "Встреча", PROMISE: "Обещание оплатить", NOTE: "Заметка" } as const;
 
@@ -25,7 +29,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const c = await prisma.contract.findFirst({
     where: { id, ...contractScope(u) },
     include: {
-      client: true, manager: true, investor: true, tariff: true,
+      client: true, manager: true, investor: true, tariff: true, supplier: true, stage: true,
+      fundings: { include: { investor: true } },
       schedule: { orderBy: { index: "asc" } },
       payments: { orderBy: [{ date: "desc" }, { createdAt: "desc" }], include: { cashbox: true, user: true } },
       contacts: { orderBy: { createdAt: "desc" }, include: { user: true } },
@@ -33,11 +38,14 @@ export default async function ContractPage({ params, searchParams }: { params: P
     },
   });
   if (!c) notFound();
-  const [cashboxes, investors, managers] = await Promise.all([
+  const [cashboxes, investors, managers, suppliers, stages] = await Promise.all([
     prisma.cashbox.findMany({ where: cashboxScope(u) }),
     u.role === "OWNER" ? prisma.investor.findMany({ where: { orgId: u.orgId } }) : [],
     u.role === "OWNER" ? prisma.user.findMany({ where: { orgId: u.orgId, active: true, role: { in: ["OWNER", "MANAGER"] } } }) : [],
+    u.role === "OWNER" ? prisma.supplier.findMany({ where: { orgId: u.orgId, OR: [{ archived: false }, { id: c.supplierId ?? "" }] }, orderBy: { name: "asc" } }) : [],
+    prisma.contractStage.findMany({ where: { orgId: u.orgId }, orderBy: { position: "asc" } }),
   ]);
+  const contractProfit = realizedProfit(c, contractState(c, todayDate()).collected);
   const today = todayDate();
   const s = contractState(c, today);
   const finance = canSeeFinance(u);
@@ -77,7 +85,24 @@ export default async function ContractPage({ params, searchParams }: { params: P
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title="График платежей">
+          <Card title="График платежей" actions={active && s.remaining > 0 && canManageContracts(u) ? (
+            <Modal trigger="Изменить график" title="Изменить график" triggerClass="btn-sec btn-sm">
+              <div className="space-y-4">
+                <p className="muted text-sm">Сумма договора и наценка не меняются — никаких доплат за отсрочку или перенос.</p>
+                <form action={scheduleChangeAction.bind(null, c.id)} className="space-y-2">
+                  <input type="hidden" name="op" value="postpone" />
+                  <div className="font-medium">Отсрочить все неоплаченные платежи</div>
+                  <div className="flex gap-2"><input name="n" type="number" min={1} max={365} defaultValue={1} className="input w-24" /><select name="unit" className="input w-auto"><option value="months">мес.</option><option value="days">дн.</option></select><SubmitButton className="btn-sec">Отсрочить</SubmitButton></div>
+                </form>
+                <form action={scheduleChangeAction.bind(null, c.id)} className="space-y-2">
+                  <input type="hidden" name="op" value="payday" />
+                  <div className="font-medium">Новый день оплаты для будущих платежей</div>
+                  <div className="flex gap-2"><input name="day" type="number" min={1} max={28} defaultValue={c.firstDueDate.getUTCDate() > 28 ? 28 : c.firstDueDate.getUTCDate()} className="input w-24" /><span className="muted self-center text-sm">число месяца</span><SubmitButton className="btn-sec">Сменить</SubmitButton></div>
+                </form>
+                <p className="muted text-xs">Перенести один платёж — кнопка «Перенести» в строке графика.</p>
+              </div>
+            </Modal>
+          ) : undefined}>
             <Table>
               <thead><tr><th>#</th><th>Дата</th><th>Сумма</th><th>Оплачено</th><th>Статус</th><th className="no-print"></th></tr></thead>
               <tbody>
@@ -160,12 +185,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </div>
 
         <div className="space-y-4">
-          {active && (
+          {active && canTakePayments(u) && (
             <Card title="Принять оплату">
               {cashboxes.length === 0 ? <p className="muted text-sm">Нет доступных касс.</p> : (
                 <form action={addPaymentAction} className="space-y-3">
                   <input type="hidden" name="contractId" value={c.id} />
-                  <label className="block"><span className="label">Сумма, ₽</span><input name="amount" inputMode="decimal" required defaultValue={nextAmount ? (nextAmount / 100).toString() : ""} className="input text-lg font-semibold" /></label>
+                  <PayAmount nearest={nextAmount} overdue={s.overdueAmount} remaining={s.remaining} />
                   <div className="grid grid-cols-2 gap-2">
                     <label className="block"><span className="label">Касса</span><select name="cashboxId" className="input">{cashboxes.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
                     <label className="block"><span className="label">Дата</span><input name="date" type="date" required defaultValue={toISODate(today)} className="input" /></label>
@@ -189,6 +214,18 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 <SubmitButton className="btn-sec w-full" confirm="Закрыть договор досрочно?">Погасить и закрыть</SubmitButton>
                 <p className="muted text-xs">Скидка — добровольная уступка продавца, а не условие договора.</p>
               </form>
+              {u.role === "OWNER" && (
+                <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <Modal trigger="Простить остаток" title="Простить остаток долга" triggerClass="btn-sec btn-sm">
+                    <form action={forgiveAction.bind(null, c.id)} className="space-y-3">
+                      <p className="text-sm">Договор закроется без оплаты остатка <Money v={s.remaining} />. Прибыль по договору уменьшится на эту сумму.</p>
+                      <input name="reason" placeholder="Причина (например, тяжёлое положение клиента)" className="input" />
+                      <input name="date" type="date" required defaultValue={toISODate(today)} className="input" />
+                      <SubmitButton confirm="Простить остаток и закрыть договор?">Простить и закрыть</SubmitButton>
+                    </form>
+                  </Modal>
+                </div>
+              )}
             </Card>
           )}
           <Card title="Детали">
@@ -196,14 +233,24 @@ export default async function ContractPage({ params, searchParams }: { params: P
               <div className="flex justify-between gap-2"><dt className="muted">Цена товара</dt><dd><Money v={c.price} /></dd></div>
               <div className="flex justify-between gap-2"><dt className="muted">Первый взнос</dt><dd><Money v={c.downPayment} /></dd></div>
               <div className="flex justify-between gap-2"><dt className="muted">Наценка</dt><dd><Money v={c.markup} /></dd></div>
-              <div className="flex justify-between gap-2"><dt className="muted">Срок</dt><dd>{c.termMonths} мес.</dd></div>
+              <div className="flex justify-between gap-2"><dt className="muted">Срок</dt><dd>{c.intervalDays ? c.termMonths + " платежей раз в " + c.intervalDays + " дн." : c.termMonths + " мес."}</dd></div>
+              {finance && c.supplier && <div className="flex justify-between gap-2"><dt className="muted">Поставщик</dt><dd>{c.supplier.name}</dd></div>}
               {c.tariff && <div className="flex justify-between gap-2"><dt className="muted">Тариф</dt><dd>{c.tariff.name}</dd></div>}
               {c.payoffDiscount > 0 && <div className="flex justify-between gap-2"><dt className="muted">Скидка при погашении</dt><dd><Money v={c.payoffDiscount} /></dd></div>}
               {finance && <div className="flex justify-between gap-2"><dt className="muted">Закупка</dt><dd><Money v={c.purchasePrice} /></dd></div>}
               {finance && <div className="flex justify-between gap-2"><dt className="muted">Прибыль получена</dt><dd className="text-emerald-600"><Money v={realizedProfit(c, s.collected)} /></dd></div>}
               <div className="flex justify-between gap-2"><dt className="muted">Менеджер</dt><dd>{c.manager?.name ?? "—"}</dd></div>
-              {finance && <div className="flex justify-between gap-2"><dt className="muted">Инвестор</dt><dd>{c.investor?.name ?? "—"}</dd></div>}
+              {finance && <div className="flex justify-between gap-2"><dt className="muted">Инвестор</dt><dd>{c.investor?.name ?? (c.fundings.length ? "распределён (" + c.fundings.length + ")" : "—")}</dd></div>}
             </dl>
+            {(stages.length > 0 || c.stage) && (
+              canManageContracts(u) ? (
+                <form action={moveStageAction.bind(null, c.id)} className="mt-3 flex items-center gap-2 text-sm">
+                  <span className="muted">Стадия</span>
+                  <select name="stageId" defaultValue={c.stageId ?? ""} className="input py-1"><option value="">— без стадии —</option>{stages.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                  <SubmitButton className="btn-sec btn-sm">OK</SubmitButton>
+                </form>
+              ) : c.stage ? <p className="mt-3 text-sm"><span className="muted">Стадия:</span> {c.stage.name}</p> : null
+            )}
             {c.productDetails && <p className="muted mt-3 whitespace-pre-wrap text-sm">{c.productDetails}</p>}
             {guarantors.length > 0 && (
               <div className="mt-3 text-sm"><div className="muted text-xs">Поручители</div>{guarantors.map((g, i) => <div key={i}>{g.fullName} · {formatPhone(g.phone)}{g.relation ? " · " + g.relation : ""}</div>)}</div>
@@ -228,6 +275,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                         <label className="block"><span className="label">Менеджер</span><select name="managerId" defaultValue={c.managerId ?? ""} className="input"><option value="">—</option>{managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
                         <label className="block"><span className="label">Инвестор</span><select name="investorId" defaultValue={c.investorId ?? ""} className="input"><option value="">— собственные средства —</option>{investors.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
                         <label className="block"><span className="label">Закупочная цена, ₽</span><input name="purchasePrice" defaultValue={(c.purchasePrice / 100).toString()} className="input" /></label>
+                        <label className="block"><span className="label">Поставщик</span><select name="supplierId" defaultValue={c.supplierId ?? ""} className="input"><option value="">—</option>{suppliers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
                       </>
                     )}
                     <label className="block"><span className="label">Заметки</span><textarea name="notes" rows={2} defaultValue={c.notes ?? ""} className="input" /></label>
@@ -237,6 +285,28 @@ export default async function ContractPage({ params, searchParams }: { params: P
               </div>
             )}
           </Card>
+          {finance && !c.investorId && (c.fundings.length > 0 || investors.length > 0) && (
+            <Card title="Деньги инвесторов в договоре">
+              {c.fundings.length === 0 ? <p className="muted text-sm">Товар куплен на деньги компании.</p> : (
+                <ul className="space-y-1.5 text-sm">
+                  {c.fundings.map((f) => {
+                    const pos = positionOf(c, f);
+                    return (
+                      <li key={f.id} className="flex items-start justify-between gap-2">
+                        <Link href={"/investors/" + f.investorId} className="link">{f.investor.name}<div className="muted text-xs">{(f.sharePpm / (PPM / 100)).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}% договора · {formatBp(f.profitShareBp)} прибыли</div></Link>
+                        <div className="text-right"><Money v={f.amount} /><div className="text-xs text-emerald-600">+<Money v={pos.profit} /></div></div>
+                      </li>
+                    );
+                  })}
+                  <li className="muted flex justify-between border-t border-slate-100 pt-1.5 text-xs dark:border-slate-800"><span>Прибыль договора / доля компании</span><span><Money v={contractProfit} /> / <Money v={contractProfit - c.fundings.reduce((s, f) => s + positionOf(c, f).profit, 0)} /></span></li>
+                </ul>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {c.status !== "CANCELLED" && <form action={fundContractAction.bind(null, c.id)}><input type="hidden" name="mode" value="fund" /><SubmitButton className="btn-sec btn-sm" confirm={c.fundings.length ? "Пересчитать доли по текущему свободному капиталу?" : undefined}>{c.fundings.length ? "Пересчитать доли" : "Распределить между инвесторами"}</SubmitButton></form>}
+                {c.fundings.length > 0 && <form action={fundContractAction.bind(null, c.id)}><input type="hidden" name="mode" value="clear" /><SubmitButton className="btn-sec btn-sm" confirm="Убрать инвесторов из договора? Их прибыль по нему пересчитается.">Убрать</SubmitButton></form>}
+              </div>
+            </Card>
+          )}
           <Card title="Кабинет клиента">
             <div className="flex flex-wrap gap-2"><CopyButton text={appUrl("/c/" + c.client.publicToken)} label="Скопировать ссылку" /><a href={"/c/" + c.client.publicToken} target="_blank" className="btn-sec btn-sm">Открыть</a></div>
           </Card>

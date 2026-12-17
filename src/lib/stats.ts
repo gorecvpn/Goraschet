@@ -1,8 +1,9 @@
-import type { Contract, ScheduleItem, Payment, Investor, CashTransaction } from "@prisma/client";
+import type { Contract, ScheduleItem, Payment, Investor, CashTransaction, ContractFunding } from "@prisma/client";
+import { investorParts, summarizeInvestor, PPM } from "./investors";
 import { overdueInfo, realizedProfit, shareOf } from "./money";
 import { addMonths, startOfMonth, endOfMonth } from "./dates";
 
-export type FullContract = Contract & { schedule: ScheduleItem[]; payments: Payment[]; investor?: Investor | null };
+export type FullContract = Contract & { schedule: ScheduleItem[]; payments: Payment[]; investor?: Investor | null; fundings?: ContractFunding[] };
 
 export const monthKey = (d: Date) => d.toISOString().slice(0, 7);
 export const MONTHS_RU = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
@@ -29,7 +30,7 @@ export function profitFromPayments(contracts: FullContract[], from: Date, to: Da
       const m = realizedProfit(c, p.amount);
       margin += m;
       coll += p.amount;
-      if (c.investor) investorShare += shareOf(m, c.investor.profitShareBp);
+      for (const part of investorParts(c, (id) => (c.investor && c.investor.id === id ? c.investor.profitShareBp : undefined))) investorShare += shareOf(Math.round((m * part.sharePpm) / PPM), part.profitShareBp);
     }
   }
   return { margin, investorShare, collected: coll };
@@ -69,14 +70,7 @@ export function forecast(contracts: FullContract[], today: Date, months = 6) {
   return out;
 }
 
-/** Баланс инвестора: вложено − возвращено/выплачено + начисленная доля прибыли. */
+/** Баланс инвестора: вложено − выплачено + начисленная доля прибыли (плюс свободный капитал, «к выплате» и т.д.). */
 export function investorBalance(inv: Investor, contracts: FullContract[], txs: Pick<CashTransaction, "type" | "amount" | "investorId">[]) {
-  const invested = txs.filter((t) => t.investorId === inv.id && t.type === "INVESTOR_IN").reduce((s, t) => s + t.amount, 0);
-  const paidOut = txs.filter((t) => t.investorId === inv.id && t.type === "INVESTOR_OUT").reduce((s, t) => s - t.amount, 0);
-  let accrued = 0;
-  for (const c of contracts) {
-    if (c.investorId !== inv.id || c.status === "CANCELLED") continue;
-    accrued += shareOf(realizedProfit(c, collected(c)), inv.profitShareBp);
-  }
-  return { invested, paidOut, accrued, balance: invested + accrued - paidOut };
+  return summarizeInvestor(inv, contracts, txs);
 }

@@ -2,7 +2,9 @@
 import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { str, opt, money, percent, date } from "@/lib/form";
+import { str, opt, money, percent, date, bool } from "@/lib/form";
+import { loadInvestorBooks } from "@/lib/funding";
+import { summarizeInvestor } from "@/lib/investors";
 import { normalizePhone } from "@/lib/normalize";
 import { getPlan, assertLimit } from "@/lib/plans";
 
@@ -10,9 +12,14 @@ export async function createInvestor(fd: FormData) {
   return act("/investors", async (u) => {
     const n = await prisma.investor.count({ where: { orgId: u.orgId } });
     assertLimit(n, getPlan(u.org.plan).investors, "инвесторов");
-    const share = percent(fd, "share");
+    const share = opt(fd, "share") == null ? u.org.investorDefaultShareBp : percent(fd, "share");
     if (share < 0 || share > 10000) throw new Error("Доля — от 0 до 100%");
-    const i = await prisma.investor.create({ data: { orgId: u.orgId, name: str(fd, "name"), phone: opt(fd, "phone") ? normalizePhone(opt(fd, "phone")) : null, profitShareBp: share, notes: opt(fd, "notes") } });
+    const i = await prisma.investor.create({ data: { orgId: u.orgId, name: str(fd, "name"), phone: opt(fd, "phone") ? normalizePhone(opt(fd, "phone")) : null, profitShareBp: share, notes: opt(fd, "notes"), ...investorExtras(fd) } });
+    const first = money(fd, "amount");
+    if (first > 0) {
+      const b = await prisma.cashbox.findFirstOrThrow({ where: { id: str(fd, "cashboxId"), orgId: u.orgId } });
+      await prisma.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: b.id, investorId: i.id, type: "INVESTOR_IN", amount: first, date: date(fd, "date"), note: "Вклад: " + i.name, userId: u.id } });
+    }
     await audit(u, "investor.create", "investor", i.id, { name: i.name });
     return "/investors/" + i.id;
   }, { roles: ["OWNER"], ok: "Инвестор добавлен" });
@@ -23,8 +30,8 @@ export async function updateInvestor(id: string, fd: FormData) {
     const i = await prisma.investor.findFirstOrThrow({ where: { id, orgId: u.orgId } });
     const share = percent(fd, "share");
     if (share < 0 || share > 10000) throw new Error("Доля — от 0 до 100%");
-    await prisma.investor.update({ where: { id: i.id }, data: { name: str(fd, "name"), phone: opt(fd, "phone") ? normalizePhone(opt(fd, "phone")) : null, profitShareBp: share, notes: opt(fd, "notes") } });
-    await audit(u, "investor.create", "investor", i.id, { updated: true });
+    await prisma.investor.update({ where: { id: i.id }, data: { name: str(fd, "name"), phone: opt(fd, "phone") ? normalizePhone(opt(fd, "phone")) : null, profitShareBp: share, notes: opt(fd, "notes"), ...investorExtras(fd), archived: bool(fd, "archived") } });
+    await audit(u, "investor.update", "investor", i.id, { share, paused: bool(fd, "paused"), archived: bool(fd, "archived") });
   }, { roles: ["OWNER"] });
 }
 
@@ -46,4 +53,38 @@ export async function deleteInvestorTx(id: string, txId: string) {
     await prisma.cashTransaction.delete({ where: { id: t.id } });
     await audit(u, "investor.tx", "investor", id, { deleted: t.id, amount: t.amount });
   }, { roles: ["OWNER"], ok: "Удалено" });
+}
+
+function investorExtras(fd: FormData) {
+  return {
+    email: opt(fd, "email"), passport: opt(fd, "passport"), address: opt(fd, "address"),
+    paused: bool(fd, "paused"), autoReinvestProfit: bool(fd, "autoReinvestProfit"), autoReinvestReturns: bool(fd, "autoReinvestReturns"),
+  };
+}
+
+/** Выплата из очереди «К выплате»: по умолчанию вся сумма, не больше свободного капитала инвестора. */
+export async function payoutInvestor(id: string, fd: FormData) {
+  return act(opt(fd, "back") ?? "/investors?tab=payout", async (u) => {
+    const books = await loadInvestorBooks(u.orgId);
+    const inv = books.investors.find((x) => x.id === id);
+    if (!inv) throw new Error("Инвестор не найден");
+    const s = summarizeInvestor(inv, books.contracts, books.txs);
+    const amount = opt(fd, "amount") ? money(fd, "amount") : s.payable;
+    if (amount <= 0) throw new Error("Нечего выплачивать");
+    if (amount > Math.max(0, s.free)) throw new Error("Сумма больше свободных денег инвестора (" + (Math.max(0, s.free) / 100).toLocaleString("ru-RU") + " ₽): остальное ещё работает в договорах");
+    const b = await prisma.cashbox.findFirstOrThrow({ where: { id: str(fd, "cashboxId"), orgId: u.orgId, archived: false } });
+    const t = await prisma.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: b.id, investorId: inv.id, type: "INVESTOR_OUT", amount: -amount, date: date(fd, "date"), note: "Выплата: " + inv.name, userId: u.id } });
+    await audit(u, "investor.payout", "investor", inv.id, { amount, tx: t.id });
+  }, { roles: ["OWNER"], ok: "Выплата записана" });
+}
+
+/** Режим участия инвесторов и доля по умолчанию. */
+export async function saveInvestorSettings(fd: FormData) {
+  return act("/investors", async (u) => {
+    const share = percent(fd, "defaultShare");
+    if (share < 0 || share > 10000) throw new Error("Доля — от 0 до 100%");
+    const mode = opt(fd, "investorMode") === "POOL" ? "POOL" : "CONTRACT";
+    await prisma.organization.update({ where: { id: u.orgId }, data: { investorMode: mode, investorDefaultShareBp: share, investorShowOverdue: bool(fd, "showOverdue") } });
+    await audit(u, "settings.update", "organization", u.orgId, { investorMode: mode, investorDefaultShareBp: share });
+  }, { roles: ["OWNER"] });
 }

@@ -11,7 +11,7 @@ export default async function CalculatorPage() {
   return (
     <div>
       <PageHeader title="Калькулятор рассрочки" subtitle="Тот же расчёт, что и при оформлении договора" />
-      <Calculator tariffs={tariffs} allowCreate={u.role !== "CASHIER"} />
+      <Calculator tariffs={tariffs} allowCreate={u.role === "OWNER" || u.role === "MANAGER"} />
     </div>
   );
 }

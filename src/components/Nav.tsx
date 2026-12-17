@@ -8,13 +8,15 @@ export const NAV: NavItem[] = [
   { href: "/clients", label: "Клиенты", icon: "☺", group: "Работа" },
   { href: "/contracts", label: "Договоры", icon: "▤", group: "Работа" },
   { href: "/applications", label: "Заявки", icon: "✉", roles: ["OWNER", "MANAGER"], group: "Работа" },
-  { href: "/payments", label: "Оплаты", icon: "₽", group: "Работа" },
+  { href: "/inbox", label: "Обращения", icon: "✎", roles: ["OWNER", "MANAGER", "COLLECTOR"], group: "Работа" },
+  { href: "/payments", label: "Оплаты", icon: "₽", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
   { href: "/debtors", label: "Должники", icon: "⚑", group: "Работа" },
-  { href: "/calculator", label: "Калькулятор", icon: "∑", group: "Работа" },
-  { href: "/cashboxes", label: "Кассы", icon: "▣", group: "Деньги" },
+  { href: "/calculator", label: "Калькулятор", icon: "∑", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
+  { href: "/cashboxes", label: "Кассы", icon: "▣", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Деньги" },
   { href: "/profit", label: "Прибыль", icon: "↗", roles: ["OWNER"], group: "Деньги" },
   { href: "/reports", label: "Отчёты", icon: "▦", roles: ["OWNER"], group: "Деньги" },
   { href: "/investors", label: "Инвесторы", icon: "◇", roles: ["OWNER"], group: "Деньги" },
+  { href: "/suppliers", label: "Поставщики", icon: "⛟", roles: ["OWNER"], group: "Деньги" },
   { href: "/salary", label: "Зарплата", icon: "◷", roles: ["OWNER"], group: "Деньги" },
   { href: "/reminders", label: "Напоминания", icon: "✆", roles: ["OWNER", "MANAGER"], group: "Сервис" },
   { href: "/blacklist", label: "Чёрный список", icon: "⊘", roles: ["OWNER", "MANAGER"], group: "Сервис" },
@@ -30,7 +32,7 @@ export function navFor(role: Role, isSuper: boolean) {
   return NAV.filter((n) => (n.super ? isSuper : !n.roles || n.roles.includes(role)));
 }
 
-export function NavLinks({ items }: { items: NavItem[] }) {
+export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Record<string, number> }) {
   const groups = [...new Set(items.map((i) => i.group))];
   return (
     <nav className="flex flex-col gap-3">
@@ -42,6 +44,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
               <NavLink key={n.href} href={n.href}>
                 <span className="w-5 text-center text-base opacity-70" aria-hidden>{n.icon}</span>
                 {n.label}
+                {badges[n.href] ? <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[11px] font-semibold text-white">{badges[n.href]}</span> : null}
               </NavLink>
             ))}
           </div>

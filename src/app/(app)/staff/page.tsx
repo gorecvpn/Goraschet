@@ -21,6 +21,7 @@ function Fields({ x }: { x?: User }) {
       <select name="role" defaultValue={x?.role ?? "MANAGER"} className="input">
         <option value="MANAGER">Менеджер — оформляет договоры своих клиентов</option>
         <option value="CASHIER">Кассир — принимает оплаты в своей кассе</option>
+        <option value="COLLECTOR">Взыскатель — звонит должникам, записывает обещания, оплаты не принимает</option>
         <option value="OWNER">Владелец — полный доступ</option>
       </select>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="seeAllClients" defaultChecked={x?.seeAllClients} /> Видит всех клиентов (не только своих)</label>

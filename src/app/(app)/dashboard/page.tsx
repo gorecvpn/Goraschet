@@ -8,6 +8,11 @@ import { PageHeader, Stat, Card, Money, Badge, Empty } from "@/components/ui";
 import { BarChart } from "@/components/BarChart";
 import { Flash } from "@/components/Flash";
 import { formatRub } from "@/lib/money";
+import { riskScore } from "@/lib/debtors";
+import { onboardingSteps } from "@/lib/onboarding";
+import { totalSupplierDebt } from "@/lib/suppliers";
+import { inboxScope } from "@/lib/access";
+import { hideOnboarding } from "./actions";
 
 export const metadata = { title: "Главная" };
 
@@ -18,7 +23,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const mFrom = startOfMonth(today), mTo = endOfMonth(today);
   const finance = canSeeFinance(u);
   const [contracts, txs, investors, cashboxes] = await Promise.all([
-    prisma.contract.findMany({ where: { ...contractScope(u), status: { not: "CANCELLED" } }, include: { schedule: true, payments: true, investor: true, client: true } }),
+    prisma.contract.findMany({ where: { ...contractScope(u), status: { not: "CANCELLED" } }, include: { schedule: true, payments: true, investor: true, fundings: true, client: true } }),
     prisma.cashTransaction.findMany({ where: { orgId: u.orgId }, select: { type: true, amount: true, date: true, investorId: true, cashboxId: true } }),
     finance ? prisma.investor.findMany({ where: { orgId: u.orgId } }) : Promise.resolve([]),
     prisma.cashbox.findMany({ where: cashboxScope(u) }),
@@ -35,8 +40,22 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const netMonth = month.margin - month.investorShare - expMonth;
   const boxIds = new Set(cashboxes.map((b) => b.id));
   const cash = txs.filter((t) => boxIds.has(t.cashboxId)).reduce((s, t) => s + t.amount, 0);
-  const owedInvestors = investors.reduce((s, i) => s + Math.max(0, investorBalance(i, contracts, txs).balance), 0);
-  const canTake = Math.max(0, cash - owedInvestors);
+  // свободные деньги инвесторов лежат в кассах; вложенные в договоры — ещё у клиентов
+  const owedInvestors = investors.reduce((s, i) => s + Math.max(0, investorBalance(i, contracts, txs).free), 0);
+  const supplierDebt = finance ? await totalSupplierDebt(u.orgId) : 0;
+  const canTake = Math.max(0, cash - owedInvestors - supplierDebt);
+  const unread = u.role === "CASHIER" ? 0 : await prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } });
+  const steps = u.role === "OWNER" && !u.org.onboardingHidden
+    ? onboardingSteps(await (async () => {
+        const [cashboxes, tariffs, clients, contractsN, staff] = await Promise.all([
+          prisma.cashbox.count({ where: { orgId: u.orgId } }), prisma.tariff.count({ where: { orgId: u.orgId } }), prisma.client.count({ where: { orgId: u.orgId } }),
+          prisma.contract.count({ where: { orgId: u.orgId } }), prisma.user.count({ where: { orgId: u.orgId, role: { not: "OWNER" } } }),
+        ]);
+        return { cashboxes, tariffs, requisites: u.org.requisites.length, clients, contracts: contractsN, staff };
+      })())
+    : [];
+  const stepsDone = steps.filter((s) => s.done).length;
+  const risky = [...debtors].sort((a, b) => riskScore(b.s.overdueAmount, b.s.overdueDays) - riskScore(a.s.overdueAmount, a.s.overdueDays));
   const series = monthlySeries(contracts, txs, today, 12);
   const fc = forecast(contracts, today, 6);
   const dueToday = states.filter((x) => x.c.schedule.some((it) => it.dueDate.getTime() === today.getTime() && it.paidAmount < it.amount));
@@ -50,13 +69,35 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         subtitle={"Сегодня " + formatDate(today) + " · " + u.org.name}
         actions={<><Link href="/contracts/new" className="btn">+ Договор</Link><Link href="/payments/new" className="btn-sec">Принять оплату</Link></>}
       />
+      {steps.length > 0 && stepsDone < steps.length && (
+        <div className="card mb-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Запуск: готово {stepsDone} из {steps.length}</h2>
+            <form action={hideOnboarding}><button className="muted text-xs hover:underline">скрыть</button></form>
+          </div>
+          <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: (stepsDone * 100) / steps.length + "%" }} /></div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {steps.map((s) => (
+              <Link key={s.key} href={s.href} className={"flex items-start gap-2 rounded-xl border p-2.5 text-sm transition " + (s.done ? "border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800")}>
+                <span className={"mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs " + (s.done ? "bg-emerald-600 text-white" : "border border-slate-300 dark:border-slate-600")}>{s.done ? "✓" : ""}</span>
+                <span><span className="font-medium">{s.label}</span><span className="muted block text-xs">{s.hint}</span></span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+      {unread > 0 && (
+        <Link href="/inbox?tab=unread" className="card mb-4 flex items-center justify-between gap-2 border-amber-200 bg-amber-50 text-sm dark:border-amber-900 dark:bg-amber-950/30">
+          <span>Новые обращения клиентов из кабинета: <b>{unread}</b></span><span className="link">Ответить →</span>
+        </Link>
+      )}
       <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         {finance ? (
           <Stat label="Прибыль за месяц" value={<Money v={netMonth} />} tone={netMonth >= 0 ? "good" : "bad"} hint={"маржа " + formatRub(month.margin) + " − инвесторы − расходы"} href="/profit" />
         ) : (
           <Stat label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" />
         )}
-        {finance ? <Stat label="Можно забрать" value={<Money v={canTake} />} hint="в кассах за вычетом долга инвесторам" href="/cashboxes" /> : <Stat label="В кассах" value={<Money v={cash} />} href="/cashboxes" />}
+        {finance ? <Stat label="Можно забрать" value={<Money v={canTake} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" href="/profit" /> : <Stat label="В кассах" value={<Money v={cash} />} href="/cashboxes" />}
         <Stat label="Просрочено" value={<Money v={overdue} />} tone={overdue ? "bad" : "default"} hint={debtors.length + " должник(ов)"} href="/debtors" />
         <Stat label="Портфель (остаток долга)" value={<Money v={portfolio} />} hint={active.length + " активных договоров"} href="/contracts" />
         <Stat label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" href="/payments" />
@@ -86,10 +127,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card title="Самые долгие просрочки" actions={<Link href="/debtors" className="link text-sm">Все должники →</Link>}>
+        <Card title="Кому звонить первым" actions={<Link href="/debtors?tab=call" className="link text-sm">Список на сегодня →</Link>}>
           {debtors.length === 0 ? <Empty>Просрочек нет — альхамдулиллях</Empty> : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {debtors.slice(0, 6).map(({ c, s }) => (
+              {risky.slice(0, 6).map(({ c, s }) => (
                 <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                   <Link href={"/contracts/" + c.id} className="min-w-0">
                     <div className="truncate font-medium">{c.client.fullName}</div>
@@ -98,6 +139,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   <div className="text-right">
                     <Money v={s.overdueAmount} className="font-semibold text-rose-600 dark:text-rose-400" />
                     <div><Badge tone="red">{s.overdueDays} дн.</Badge></div>
+                    <div className="muted text-[11px]">сумма × дни</div>
                   </div>
                 </li>
               ))}

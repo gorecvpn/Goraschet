@@ -4,7 +4,8 @@ import { navFor, NavLinks } from "@/components/Nav";
 import { NavLink } from "@/components/NavLink";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { effectiveStatus, daysLeft, STATUS_LABEL } from "@/lib/subscription";
-import { ROLE_LABEL } from "@/lib/access";
+import { ROLE_LABEL, inboxScope } from "@/lib/access";
+import { prisma } from "@/lib/db";
 import { logoutAction } from "../(auth)/actions";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   const items = navFor(u.role, isSuperAdmin(u));
+  const unread = u.role === "CASHIER" ? 0 : await prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } });
+  const badges = { "/inbox": unread };
   const st = effectiveStatus(u.org);
   const left = daysLeft(u.org);
   const banner =
@@ -44,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link href="/dashboard" className="flex items-center gap-2 px-5 py-4 font-semibold text-brand-800 dark:text-brand-300">
           <img src="/icon.svg" alt="" className="h-8 w-8" /> Горасчёт
         </Link>
-        <div className="flex-1 overflow-y-auto px-2 pb-4"><NavLinks items={items} /></div>
+        <div className="flex-1 overflow-y-auto px-2 pb-4"><NavLinks items={items} badges={badges} /></div>
         {userBox}
       </aside>
       <div className="min-w-0 flex-1">
@@ -55,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <span className="btn-sec btn-sm">Меню</span>
             </summary>
             <div className="max-h-[78vh] overflow-y-auto border-t border-slate-100 px-2 pb-2 pt-2 dark:border-slate-800">
-              <NavLinks items={items} />
+              <NavLinks items={items} badges={badges} />
               {userBox}
             </div>
           </details>
@@ -65,7 +68,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/90 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/90" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
           <NavLink href="/dashboard" className={tab}><span className="text-lg">◎</span>Главная</NavLink>
           <NavLink href="/contracts" className={tab}><span className="text-lg">▤</span>Договоры</NavLink>
-          <Link href="/payments/new" className="-mt-5 flex flex-col items-center"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-700 text-2xl text-white shadow-lg shadow-brand-900/30 transition active:scale-90">+</span><span className="mt-0.5 text-[11px] text-slate-500">Оплата</span></Link>
+          {u.role === "COLLECTOR" ? (
+            <NavLink href="/inbox" className={tab}><span className="text-lg">✎</span>Обращения</NavLink>
+          ) : (
+            <Link href="/payments/new" className="-mt-5 flex flex-col items-center"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-700 text-2xl text-white shadow-lg shadow-brand-900/30 transition active:scale-90">+</span><span className="mt-0.5 text-[11px] text-slate-500">Оплата</span></Link>
+          )}
           <NavLink href="/debtors" className={tab}><span className="text-lg">⚑</span>Должники</NavLink>
           <NavLink href="/clients" className={tab}><span className="text-lg">☺</span>Клиенты</NavLink>
         </nav>

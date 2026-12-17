@@ -8,7 +8,7 @@ import { normalizePhone } from "@/lib/normalize";
 import { getPlan, assertLimit } from "@/lib/plans";
 import type { Role } from "@prisma/client";
 
-const role = (v: string | null): Role => (v === "OWNER" || v === "CASHIER" ? v : "MANAGER");
+const role = (v: string | null): Role => (v === "OWNER" || v === "CASHIER" || v === "COLLECTOR" ? v : "MANAGER");
 
 export async function createUser(fd: FormData) {
   return act("/staff", async (u) => {

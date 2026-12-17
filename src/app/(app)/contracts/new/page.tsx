@@ -13,7 +13,7 @@ import { createContract } from "../actions";
 
 export const metadata = { title: "Новый договор" };
 
-type SP = { clientId?: string; applicationId?: string; err?: string; price?: string; down?: string; term?: string; markup?: string };
+type SP = { clientId?: string; applicationId?: string; err?: string; price?: string; down?: string; term?: string; markup?: string; interval?: string };
 
 export default async function NewContract({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -25,20 +25,22 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
     const existing = await prisma.client.findFirst({ where: { orgId: u.orgId, phone: app.phone } });
     clientId = existing?.id;
   }
-  const [client, clients, tariffs, cashboxes, investors, managers, products] = await Promise.all([
+  const [client, clients, tariffs, cashboxes, investors, managers, products, suppliers, stages] = await Promise.all([
     clientId ? prisma.client.findFirst({ where: { id: clientId, ...clientScope(u) } }) : null,
     clientId ? [] : prisma.client.findMany({ where: clientScope(u), orderBy: { fullName: "asc" }, select: { id: true, fullName: true, phone: true }, take: 2000 }),
     prisma.tariff.findMany({ where: { orgId: u.orgId, active: true }, orderBy: { minMonths: "asc" } }),
     prisma.cashbox.findMany({ where: cashboxScope(u), select: { id: true, name: true } }),
-    finance ? prisma.investor.findMany({ where: { orgId: u.orgId }, select: { id: true, name: true } }) : [],
+    finance ? prisma.investor.findMany({ where: { orgId: u.orgId, archived: false }, select: { id: true, name: true } }) : [],
     u.role === "OWNER" ? prisma.user.findMany({ where: { orgId: u.orgId, active: true, role: { in: ["OWNER", "MANAGER"] } }, select: { id: true, name: true } }) : [],
     prisma.product.findMany({ where: { orgId: u.orgId, active: true }, select: { id: true, name: true, price: true, purchasePrice: true }, orderBy: { name: "asc" } }),
+    finance ? prisma.supplier.findMany({ where: { orgId: u.orgId, archived: false }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
+    prisma.contractStage.findMany({ where: { orgId: u.orgId }, select: { id: true, name: true }, orderBy: { position: "asc" } }),
   ]);
   const hits = client && u.org.blacklistEnabled ? await checkBlacklist(u.orgId, client.phone, client.passport) : [];
   const safe = (s?: string) => { try { return s ? parseRub(s) : undefined; } catch { return undefined; } };
   const prefill = app
     ? { productName: app.productName, price: app.price, downPayment: app.downPayment, termMonths: app.termMonths, markupBp: app.markupBp || undefined, applicationId: app.id, items: JSON.stringify(app.items), guarantors: (app.guarantors as { fullName: string; phone: string; relation?: string }[]) ?? [] }
-    : { price: safe(sp.price), downPayment: safe(sp.down), termMonths: sp.term ? parseInt(sp.term, 10) : undefined, markupBp: sp.markup ? Math.round(parseFloat(sp.markup) * 100) : undefined };
+    : { price: safe(sp.price), downPayment: safe(sp.down), termMonths: sp.term ? parseInt(sp.term, 10) : undefined, intervalDays: sp.interval ? parseInt(sp.interval, 10) || undefined : undefined, markupBp: sp.markup ? Math.round(parseFloat(sp.markup) * 100) : undefined };
   return (
     <div>
       <Flash err={sp.err} />
@@ -55,6 +57,9 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
         tariffs={tariffs}
         cashboxes={cashboxes}
         investors={investors}
+        suppliers={suppliers}
+        stages={stages}
+        investorMode={u.org.investorMode}
         managers={managers}
         products={products}
         finance={finance}

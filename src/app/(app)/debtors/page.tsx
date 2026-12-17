@@ -9,6 +9,7 @@ import { todayDate, formatDate } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
 import { formatPhone } from "@/lib/normalize";
 import { remindNow } from "../contracts/actions";
+import { debtorStatus, riskScore } from "@/lib/debtors";
 
 export const metadata = { title: "Должники" };
 
@@ -24,20 +25,23 @@ export default async function DebtorsPage({ searchParams }: { searchParams: Prom
   const rows = contracts.map((c) => {
     const s = contractState(c, today);
     const lastContact = c.contacts[0] ?? null;
-    const promise = c.contacts.find((k) => k.type === "PROMISE" && k.promiseDate) ?? null;
-    const brokenPromise = !!promise && promise.promiseDate! < today && c.payments.every((p) => p.date < promise.createdAt);
+    const ds = debtorStatus({ overdueAmount: s.overdueAmount, contacts: c.contacts, payments: c.payments, today });
+    const promise = ds.promise && !ds.promiseKept ? ds.promise : null;
+    const brokenPromise = ds.broken;
     const dueToday = c.schedule.find((it) => it.dueDate.getTime() === today.getTime() && it.paidAmount < it.amount);
-    return { c, s, lastContact, promise, brokenPromise, dueToday };
+    return { c, s, lastContact, promise, brokenPromise, dueToday, ds, risk: riskScore(s.overdueAmount, s.overdueDays) };
   });
   const minDays = parseInt(sp.min ?? "0", 10) || 0;
   const overdue = rows.filter((r) => r.s.overdueAmount > 0 && r.s.overdueDays >= minDays).sort((a, b) => b.s.overdueDays - a.s.overdueDays);
   const today_ = rows.filter((r) => r.dueToday);
-  const promises = rows.filter((r) => r.promise && r.promise.promiseDate! >= today).sort((a, b) => a.promise!.promiseDate!.getTime() - b.promise!.promiseDate!.getTime());
+  const call = rows.filter((r) => r.ds.contactToday).sort((a, b) => Number(b.ds.broken) - Number(a.ds.broken) || b.risk - a.risk);
+  const noContact = rows.filter((r) => r.ds.noContact).sort((a, b) => b.risk - a.risk);
+  const promises = rows.filter((r) => r.ds.promised).sort((a, b) => a.promise!.promiseDate!.getTime() - b.promise!.promiseDate!.getTime());
   const broken = rows.filter((r) => r.brokenPromise && r.s.overdueAmount > 0);
-  const shown = tab === "today" ? today_ : tab === "promises" ? promises : tab === "broken" ? broken : overdue;
+  const shown = tab === "call" ? call : tab === "nocontact" ? noContact : tab === "today" ? today_ : tab === "promises" ? promises : tab === "broken" ? broken : overdue;
   const totalOverdue = overdue.reduce((a, r) => a + r.s.overdueAmount, 0);
   const buckets = [[1, 7], [8, 30], [31, 90], [91, 100000]].map(([a, b]) => ({ label: b > 9999 ? "90+ дн." : a + "–" + b + " дн.", sum: overdue.filter((r) => r.s.overdueDays >= a && r.s.overdueDays <= b).reduce((s, r) => s + r.s.overdueAmount, 0) }));
-  const tabs = [["overdue", "Просрочка", overdue.length], ["today", "Платят сегодня", today_.length], ["promises", "Обещания", promises.length], ["broken", "Нарушили обещание", broken.length]] as const;
+  const tabs = [["overdue", "Просрочка", overdue.length], ["call", "Позвонить сегодня", call.length], ["nocontact", "Давно без связи", noContact.length], ["today", "Платят сегодня", today_.length], ["promises", "Обещания", promises.length], ["broken", "Нарушили обещание", broken.length]] as const;
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
@@ -53,15 +57,16 @@ export default async function DebtorsPage({ searchParams }: { searchParams: Prom
       <Card>
         {shown.length === 0 ? <Empty>Список пуст</Empty> : (
           <Table>
-            <thead><tr><th>Клиент</th><th>Договор</th><th>{tab === "today" ? "К оплате" : "Просрочено"}</th><th>Дней</th><th className="hidden md:table-cell">Последний контакт</th><th className="hidden sm:table-cell">Обещание</th><th className="no-print"></th></tr></thead>
+            <thead><tr><th>Клиент</th><th>Договор</th><th>{tab === "today" ? "К оплате" : "Просрочено"}</th><th>Дней</th><th className="hidden md:table-cell">Последний контакт</th><th className="hidden lg:table-cell">Ответственный</th><th className="hidden sm:table-cell">Обещание</th><th className="no-print"></th></tr></thead>
             <tbody>
-              {shown.map(({ c, s, lastContact, promise, brokenPromise, dueToday }) => (
+              {shown.map(({ c, s, lastContact, promise, brokenPromise, dueToday, ds }) => (
                 <tr key={c.id}>
                   <td><div className="font-medium">{c.client.fullName}</div><a href={"tel:+" + c.client.phone} className="muted text-xs">{formatPhone(c.client.phone)}</a></td>
                   <td><Link href={"/contracts/" + c.id} className="link">{u.org.contractPrefix}{c.number}</Link><div className="muted text-xs">{c.manager?.name}</div></td>
                   <td><Money v={tab === "today" && dueToday ? dueToday.amount - dueToday.paidAmount + s.overdueAmount : s.overdueAmount} className="font-semibold text-rose-600 dark:text-rose-400" /></td>
                   <td>{s.overdueDays ? <Badge tone={s.overdueDays > 30 ? "red" : "amber"}>{s.overdueDays}</Badge> : "—"}</td>
-                  <td className="muted hidden text-xs md:table-cell">{lastContact ? formatDate(lastContact.createdAt) + (lastContact.text ? " · " + lastContact.text.slice(0, 40) : "") : "не было"}</td>
+                  <td className="muted hidden text-xs md:table-cell">{lastContact ? formatDate(lastContact.createdAt) + (lastContact.text ? " · " + lastContact.text.slice(0, 40) : "") : "не было"}{ds.reason && <div className="text-xs text-amber-700 dark:text-amber-400">{ds.reason}</div>}</td>
+                  <td className="muted hidden text-xs lg:table-cell">{c.manager?.name ?? "—"}</td>
                   <td className="hidden sm:table-cell">{promise ? <Badge tone={brokenPromise ? "red" : "amber"}>{formatDate(promise.promiseDate)}{promise.promiseAmount ? " · " + (promise.promiseAmount / 100).toLocaleString("ru-RU") + " ₽" : ""}</Badge> : "—"}</td>
                   <td className="no-print whitespace-nowrap text-right">
                     <form action={remindNow.bind(null, c.id)} className="inline"><SubmitButton className="btn-sec btn-sm">WhatsApp</SubmitButton></form>{" "}

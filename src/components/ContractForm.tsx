@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { calcContract, generateSchedule, pickTariff, parseRub, formatRub, formatBp, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
-import { parseDate, formatDate, addMonths, toISODate } from "@/lib/dates";
+import { calcContract, generateSchedule, pickTariff, parseRub, formatRub, formatBp, validateInterval, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
+import { parseDate, formatDate, addMonths, addDays, toISODate } from "@/lib/dates";
 import { SubmitButton } from "./SubmitButton";
 
 type Opt = { id: string; name: string };
@@ -15,13 +15,17 @@ export interface ContractFormProps {
   tariffs: TariffOpt[];
   cashboxes: Opt[];
   investors: Opt[];
+  suppliers?: Opt[];
+  stages?: Opt[];
+  /** POOL — по умолчанию договор распределяется между инвесторами */
+  investorMode?: string;
   managers: Opt[];
   products: ProductOpt[];
   finance: boolean;
   roundTo: number;
   today: string;
   blacklistWarning: boolean;
-  prefill?: { productName?: string; price?: number; downPayment?: number; termMonths?: number; markupBp?: number; applicationId?: string; items?: string; purchasePrice?: number; guarantors?: { fullName: string; phone: string; relation?: string | null }[] };
+  prefill?: { intervalDays?: number; productName?: string; price?: number; downPayment?: number; termMonths?: number; markupBp?: number; applicationId?: string; items?: string; purchasePrice?: number; guarantors?: { fullName: string; phone: string; relation?: string | null }[] };
 }
 
 const rub = (k: number) => (k ? (k / 100).toString() : "");
@@ -41,7 +45,10 @@ export function ContractForm(p: ContractFormProps) {
   const [roundTo, setRoundTo] = useState(p.roundTo);
   const [mode, setMode] = useState<"LAST" | "EQUAL">("LAST");
   const [start, setStart] = useState(p.today);
-  const [first, setFirst] = useState(toISODate(addMonths(parseDate(p.today), 1)));
+  const [first, setFirst] = useState(toISODate(pre.intervalDays ? addDays(parseDate(p.today), pre.intervalDays) : addMonths(parseDate(p.today), 1)));
+  const [unit, setUnit] = useState<"MONTHS" | "DAYS">(pre.intervalDays ? "DAYS" : "MONTHS");
+  const [interval, setInterval_] = useState(pre.intervalDays ?? 7);
+  const intervalDays = unit === "DAYS" ? interval : null;
 
   const priceK = safe(() => parseRub(price), 0);
   const downK = safe(() => parseRub(down), 0);
@@ -58,13 +65,14 @@ export function ContractForm(p: ContractFormProps) {
 
   const result = useMemo(() => {
     try {
-      const calc = calcContract({ price: priceK, downPayment: downK, termMonths: term, markupBp: Math.round(effPercent * 100), period: effPeriod, base: effBase, markupOverride: manualK, roundTo, mode });
-      const sched = generateSchedule(calc.financed, term, parseDate(first), roundTo).map((s, i) => ({ ...s, amount: calc.amounts[i] }));
+      validateInterval(term, intervalDays);
+      const calc = calcContract({ price: priceK, downPayment: downK, termMonths: term, markupBp: Math.round(effPercent * 100), period: effPeriod, base: effBase, markupOverride: manualK, roundTo, mode, intervalDays });
+      const sched = generateSchedule(calc.financed, term, parseDate(first), roundTo, intervalDays).map((s, i) => ({ ...s, amount: calc.amounts[i] }));
       return { calc, sched, error: null as string | null };
     } catch (e) {
       return { calc: null, sched: [], error: (e as Error).message };
     }
-  }, [priceK, downK, term, effPercent, effPeriod, effBase, manualK, roundTo, mode, first]);
+  }, [priceK, downK, term, effPercent, effPeriod, effBase, manualK, roundTo, mode, first, intervalDays]);
 
   return (
     <form action={p.action} className="grid gap-4 lg:grid-cols-5">
@@ -108,13 +116,25 @@ export function ContractForm(p: ContractFormProps) {
           <h2 className="font-semibold">Условия рассрочки</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block"><span className="label">Первый взнос, ₽</span><input name="downPayment" inputMode="decimal" value={down} onChange={(e) => setDown(e.target.value)} className="input" /></label>
-            <label className="block"><span className="label">Срок, месяцев *</span><input name="termMonths" type="number" min={1} max={120} required value={term} onChange={(e) => setTerm(parseInt(e.target.value || "1", 10))} className="input" /></label>
+            <label className="block"><span className="label">{unit === "DAYS" ? "Сколько платежей *" : "Срок, месяцев *"}</span><input name="termMonths" type="number" min={1} max={unit === "DAYS" ? 365 : 120} required value={term} onChange={(e) => setTerm(parseInt(e.target.value || "1", 10))} className="input" /></label>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <input type="hidden" name="termUnit" value={unit} />
+            <div className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+              <button type="button" onClick={() => { setUnit("MONTHS"); try { setFirst(toISODate(addMonths(parseDate(start), 1))); } catch {} }} className={"rounded-lg px-2.5 py-1 text-xs " + (unit === "MONTHS" ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-500")}>раз в месяц</button>
+              <button type="button" onClick={() => { setUnit("DAYS"); try { setFirst(toISODate(addDays(parseDate(start), interval))); } catch {} }} className={"rounded-lg px-2.5 py-1 text-xs " + (unit === "DAYS" ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-500")}>свой шаг в днях</button>
+            </div>
+            {unit === "DAYS" && (
+              <label className="flex items-center gap-1">каждые <input name="intervalDays" type="number" min={1} max={90} value={interval} onChange={(e) => { const v = parseInt(e.target.value || "1", 10); setInterval_(v); try { setFirst(toISODate(addDays(parseDate(start), v))); } catch {} }} className="input w-20" /> дн.
+                {[7, 10, 14, 15].map((n) => <button key={n} type="button" onClick={() => { setInterval_(n); try { setFirst(toISODate(addDays(parseDate(start), n))); } catch {} }} className={"rounded-lg border px-2 py-0.5 text-xs " + (interval === n ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 dark:border-slate-700")}>{n}</button>)}
+              </label>
+            )}
+          </div>
+          {unit === "MONTHS" && <div className="flex flex-wrap gap-1.5">
             {[3, 4, 6, 8, 10, 12, 18, 24].map((n) => (
               <button key={n} type="button" onClick={() => setTerm(n)} className={"rounded-lg border px-2.5 py-1 text-xs transition active:scale-95 " + (term === n ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 dark:border-slate-700")}>{n} мес</button>
             ))}
-          </div>
+          </div>}
           <label className="block"><span className="label">Тариф наценки</span>
             <select className="input" value={tariffSel} onChange={(e) => setTariffSel(e.target.value)}>
               <option value="auto">Подобрать автоматически{tariffSel === "auto" && tariff ? " — " + tariff.name : ""}</option>
@@ -150,7 +170,7 @@ export function ContractForm(p: ContractFormProps) {
             </label>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block"><span className="label">Дата договора *</span><input name="startDate" type="date" required value={start} onChange={(e) => { setStart(e.target.value); try { setFirst(toISODate(addMonths(parseDate(e.target.value), 1))); } catch {} }} className="input" /></label>
+            <label className="block"><span className="label">Дата договора *</span><input name="startDate" type="date" required value={start} onChange={(e) => { setStart(e.target.value); try { setFirst(toISODate(unit === "DAYS" ? addDays(parseDate(e.target.value), interval) : addMonths(parseDate(e.target.value), 1))); } catch {} }} className="input" /></label>
             <label className="block"><span className="label">Первый платёж *</span><input name="firstDueDate" type="date" required value={first} onChange={(e) => setFirst(e.target.value)} className="input" /></label>
           </div>
           {downK > 0 && (
@@ -161,7 +181,7 @@ export function ContractForm(p: ContractFormProps) {
         </section>
 
         <details className="card">
-          <summary className="cursor-pointer font-semibold">Дополнительно: поручители, инвестор, перенос</summary>
+          <summary className="cursor-pointer font-semibold">Дополнительно: поручители, инвесторы, поставщик, стадия, перенос</summary>
           <div className="mt-3 space-y-3">
             {[1, 2].map((i) => {
               const g = pre.guarantors?.[i - 1];
@@ -180,8 +200,22 @@ export function ContractForm(p: ContractFormProps) {
               </label>
             )}
             {p.finance && p.investors.length > 0 && (
-              <label className="block"><span className="label">Инвестор (чьими деньгами куплен товар)</span>
-                <select name="investorId" className="input" defaultValue=""><option value="">— собственные средства —</option>{p.investors.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+              <label className="block"><span className="label">Чьи деньги в товаре</span>
+                <select name="investorId" className="input" defaultValue={p.investorMode === "POOL" ? "pool" : "own"}>
+                  <option value="pool">Распределить между инвесторами — по свободному капиталу</option>
+                  <option value="own">Собственные средства компании</option>
+                  {p.investors.map((m) => <option key={m.id} value={m.id}>Только инвестор: {m.name}</option>)}
+                </select>
+              </label>
+            )}
+            {p.finance && (p.suppliers?.length ?? 0) > 0 && (
+              <label className="block"><span className="label">Поставщик (если не списать закупку из кассы — запишется долг поставщику)</span>
+                <select name="supplierId" className="input" defaultValue=""><option value="">—</option>{p.suppliers!.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+              </label>
+            )}
+            {(p.stages?.length ?? 0) > 0 && (
+              <label className="block"><span className="label">Стадия на доске</span>
+                <select name="stageId" className="input" defaultValue=""><option value="">— без стадии —</option>{p.stages!.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
               </label>
             )}
             {p.finance && (
@@ -202,7 +236,7 @@ export function ContractForm(p: ContractFormProps) {
           {result.error ? <p className="text-sm text-rose-600">{result.error}</p> : result.calc && (
             <>
               <div className="rounded-xl bg-brand-50 p-3 dark:bg-brand-900/30">
-                <div className="muted text-xs">Платёж в месяц</div>
+                <div className="muted text-xs">{intervalDays ? "Платёж раз в " + intervalDays + " дн." : "Платёж в месяц"}</div>
                 <div key={result.calc.monthly} className="page-enter text-2xl font-semibold tabular-nums text-brand-800 dark:text-brand-200">{formatRub(result.calc.monthly)}</div>
                 {result.calc.lastPayment !== result.calc.monthly && <div className="muted text-xs">последний — {formatRub(result.calc.lastPayment)}</div>}
               </div>

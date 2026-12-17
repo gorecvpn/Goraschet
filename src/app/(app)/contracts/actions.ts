@@ -5,12 +5,13 @@ import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { str, opt, money, optMoney, percent, int, date, bool, optDate } from "@/lib/form";
-import { calcContract, generateSchedule, overdueInfo, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
-import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance } from "@/lib/access";
+import { calcContract, generateSchedule, overdueInfo, validateInterval, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
+import { autoFundContract } from "@/lib/funding";
+import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
 import { recalcContract } from "@/lib/contracts";
 import { checkBlacklist } from "@/lib/blacklist";
 import { getPlan, assertLimit } from "@/lib/plans";
-import { addPayment, deletePayment, payoff, rescheduleItem } from "@/lib/payments";
+import { addPayment, deletePayment, payoff, rescheduleItem, postponeSchedule, changePayDay, forgiveRest } from "@/lib/payments";
 import { emitEvent } from "@/lib/webhooks";
 import { requireUser } from "@/lib/auth";
 import { renderTemplate, waLink } from "@/lib/normalize";
@@ -57,11 +58,13 @@ export async function createContract(fd: FormData) {
     }
     const roundTo = int(fd, "roundTo", u.org.roundTo);
     const mode = opt(fd, "mode") === "EQUAL" ? "EQUAL" : "LAST";
-    const calc = calcContract({ price, downPayment, termMonths, markupBp, period, base, markupOverride, roundTo, mode });
+    const intervalDays = opt(fd, "termUnit") === "DAYS" ? int(fd, "intervalDays") : null;
+    validateInterval(termMonths, intervalDays);
+    const calc = calcContract({ price, downPayment, termMonths, markupBp, period, base, markupOverride, roundTo, mode, intervalDays });
     const startDate = date(fd, "startDate");
     const firstDueDate = date(fd, "firstDueDate");
     if (firstDueDate < startDate) throw new Error("Первый платёж не может быть раньше даты договора");
-    const schedule = generateSchedule(calc.financed, termMonths, firstDueDate, roundTo);
+    const schedule = generateSchedule(calc.financed, termMonths, firstDueDate, roundTo, intervalDays);
     if (mode === "EQUAL" || schedule.reduce((s, x) => s + x.amount, 0) !== calc.financed) {
       // суммы графика уже посчитаны calcContract — берём их
       calc.amounts.forEach((a, i) => (schedule[i].amount = a));
@@ -74,7 +77,14 @@ export async function createContract(fd: FormData) {
     }
     const migrated = money(fd, "migratedPaid");
     if (migrated < 0 || migrated > calc.financed) throw new Error("Сумма «оплачено ранее» больше суммы рассрочки");
-    const investorId = canSeeFinance(u) ? opt(fd, "investorId") : null;
+    const fundingChoice = canSeeFinance(u) ? opt(fd, "investorId") : null;
+    // "pool" — распределить между инвесторами, "own" — свои деньги, иначе id конкретного инвестора
+    const investorId = fundingChoice && fundingChoice !== "pool" && fundingChoice !== "own" ? fundingChoice : null;
+    const usePool = !investorId && fundingChoice !== "own" && (fundingChoice === "pool" || u.org.investorMode === "POOL");
+    const supplierId = canSeeFinance(u) ? opt(fd, "supplierId") : null;
+    if (supplierId) await prisma.supplier.findFirstOrThrow({ where: { id: supplierId, orgId: u.orgId } });
+    const stageId = opt(fd, "stageId");
+    if (stageId) await prisma.contractStage.findFirstOrThrow({ where: { id: stageId, orgId: u.orgId } });
     const purchaseFromCash = canSeeFinance(u) && bool(fd, "purchaseFromCash") && purchasePrice > 0;
     const purchaseCashboxId = opt(fd, "purchaseCashboxId") ?? cashboxId;
     const applicationId = opt(fd, "applicationId");
@@ -86,7 +96,7 @@ export async function createContract(fd: FormData) {
       const c = await tx.contract.create({
         data: {
           orgId: u.orgId, number, clientId: client.id, managerId: opt(fd, "managerId") ?? (u.role === "OWNER" ? client.managerId ?? u.id : u.id),
-          investorId, tariffId: tariff?.id ?? null, markupPeriod: period, markupBase: base,
+          investorId, supplierId, stageId, intervalDays, tariffId: tariff?.id ?? null, markupPeriod: period, markupBase: base,
           productName: str(fd, "productName"), productDetails: opt(fd, "productDetails"), items,
           purchasePrice, price, downPayment, markupBp, markup: calc.markup, total: calc.total, termMonths,
           startDate, firstDueDate, notes: opt(fd, "notes"), guarantors: guarantorsFrom(fd),
@@ -101,9 +111,10 @@ export async function createContract(fd: FormData) {
         await tx.payment.create({ data: { orgId: u.orgId, contractId: c.id, userId: u.id, kind: "MIGRATED", amount: migrated, date: startDate, note: "Оплачено до переноса в программу" } });
       }
       if (purchaseFromCash && purchaseCashboxId) {
-        await tx.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: purchaseCashboxId, type: "PURCHASE", amount: -purchasePrice, date: startDate, userId: u.id, note: "Закупка товара по договору №" + number, investorId } });
+        await tx.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: purchaseCashboxId, type: "PURCHASE", amount: -purchasePrice, date: startDate, userId: u.id, note: "Закупка товара по договору №" + number, investorId, supplierId } });
       }
       await recalcContract(tx, c.id);
+      if (usePool) await autoFundContract(tx, u.orgId, c.id);
       if (applicationId) {
         await tx.application.updateMany({ where: { id: applicationId, orgId: u.orgId }, data: { status: "CONTRACTED", contractId: c.id, decidedAt: new Date() } });
       }
@@ -128,6 +139,12 @@ export async function updateContractInfo(id: string, fd: FormData) {
       data.manager = managerId ? { connect: { id: managerId } } : { disconnect: true };
       data.investor = investorId ? { connect: { id: investorId } } : { disconnect: true };
       if (opt(fd, "purchasePrice") != null) data.purchasePrice = money(fd, "purchasePrice");
+      if (fd.has("supplierId")) {
+        const supplierId = opt(fd, "supplierId");
+        if (supplierId) await prisma.supplier.findFirstOrThrow({ where: { id: supplierId, orgId: u.orgId } });
+        data.supplier = supplierId ? { connect: { id: supplierId } } : { disconnect: true };
+      }
+      if (investorId) await prisma.contractFunding.deleteMany({ where: { contractId: c.id } });
     }
     await prisma.contract.update({ where: { id: c.id }, data });
     await audit(u, "contract.update", "contract", c.id, { number: c.number });
@@ -139,8 +156,8 @@ export async function addPaymentAction(fd: FormData) {
   const back = opt(fd, "back") ?? "/contracts/" + contractId;
   return act(back, async (u) => {
     const p = await addPayment(u, { contractId, amount: money(fd, "amount"), cashboxId: str(fd, "cashboxId"), date: date(fd, "date"), note: opt(fd, "note") });
-    return "/contracts/" + contractId + "?receipt=" + p.id;
-  }, { ok: "Оплата принята" });
+    return opt(fd, "back") === "/payments/new" ? "/payments/new?done=" + p.id : "/contracts/" + contractId + "?receipt=" + p.id;
+  }, { roles: PAYMENT_ROLES, ok: "Оплата принята" });
 }
 
 export async function deletePaymentAction(paymentId: string, contractId: string) {
@@ -152,7 +169,7 @@ export async function deletePaymentAction(paymentId: string, contractId: string)
 export async function payoffAction(contractId: string, fd: FormData) {
   return act("/contracts/" + contractId, async (u) => {
     await payoff(u, { contractId, discount: money(fd, "discount"), cashboxId: opt(fd, "cashboxId"), date: date(fd, "date") });
-  }, { ok: "Договор закрыт досрочно" });
+  }, { roles: PAYMENT_ROLES, ok: "Договор закрыт досрочно" });
 }
 
 export async function moveDueAction(contractId: string, itemId: string, fd: FormData) {
@@ -177,7 +194,8 @@ export async function cancelContract(contractId: string, fd: FormData) {
 }
 
 export async function addContact(contractId: string, fd: FormData) {
-  return act("/contracts/" + contractId + "#work", async (u) => {
+  const back = opt(fd, "back")?.startsWith("/clients/") ? opt(fd, "back")! : "/contracts/" + contractId + "#work";
+  return act(back, async (u) => {
     const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, ...contractScope(u) } });
     const type = (opt(fd, "type") ?? "NOTE") as "CALL" | "MESSAGE" | "VISIT" | "PROMISE" | "NOTE";
     const promiseDate = optDate(fd, "promiseDate");
@@ -207,4 +225,82 @@ export async function remindNow(contractId: string) {
   await prisma.reminder.create({ data: { orgId: u.orgId, contractId: c.id, kind: "MANUAL", status: "LINK", phone: c.client.phone, text, link, forDate: today } });
   await audit(u, "reminder.send", "contract", c.id, { number: c.number, manual: true });
   redirect(link);
+}
+
+/** Распределить договор между инвесторами (пропорционально свободному капиталу) или убрать распределение. */
+export async function fundContractAction(contractId: string, fd: FormData) {
+  return act("/contracts/" + contractId, async (u) => {
+    const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, orgId: u.orgId } });
+    if (opt(fd, "mode") === "clear") {
+      await prisma.contractFunding.deleteMany({ where: { contractId: c.id } });
+      await audit(u, "investor.funding", "contract", c.id, { number: c.number, cleared: true });
+      return;
+    }
+    if (c.status === "CANCELLED") throw new Error("Договор отменён");
+    if (c.investorId) throw new Error("В договоре выбран один инвестор — уберите его в деталях договора, чтобы распределить между всеми");
+    const parts = await prisma.$transaction((tx) => autoFundContract(tx, u.orgId, c.id));
+    if (!parts.length) throw new Error("У инвесторов нет свободного капитала — договор остаётся на деньгах компании");
+    await audit(u, "investor.funding", "contract", c.id, { number: c.number, parts: parts.map((p) => ({ investor: p.investorId, amount: p.amount })) });
+  }, { roles: ["OWNER"], ok: "Договор распределён между инвесторами" });
+}
+
+/** Перенос договора на другую стадию доски. */
+export async function moveStageAction(contractId: string, fd: FormData) {
+  const back = opt(fd, "back") ?? "/contracts/" + contractId;
+  return act(back, async (u) => {
+    const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, ...contractScope(u) } });
+    const stageId = opt(fd, "stageId");
+    const stage = stageId ? await prisma.contractStage.findFirstOrThrow({ where: { id: stageId, orgId: u.orgId } }) : null;
+    await prisma.contract.update({ where: { id: c.id }, data: { stageId: stage?.id ?? null } });
+    await audit(u, "contract.update", "contract", c.id, { number: c.number, stage: stage?.name ?? null });
+  }, { roles: ["OWNER", "MANAGER"], ok: "Стадия изменена" });
+}
+
+const STAGE_COLORS = ["#0ea5e9", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#64748b"];
+
+/** Стадии доски: добавить, переименовать, сдвинуть, удалить или создать набор по умолчанию. */
+export async function stageAction(fd: FormData) {
+  return act("/contracts?view=board", async (u) => {
+    const op = str(fd, "op");
+    const stages = await prisma.contractStage.findMany({ where: { orgId: u.orgId }, orderBy: { position: "asc" } });
+    if (op === "seed") {
+      if (stages.length) throw new Error("Стадии уже есть");
+      const names = ["Новая сделка", "Проверка клиента", "Ждём товар", "Товар выдан"];
+      await prisma.contractStage.createMany({ data: names.map((name, i) => ({ orgId: u.orgId, name, position: i, color: STAGE_COLORS[i] })) });
+    } else if (op === "add") {
+      await prisma.contractStage.create({ data: { orgId: u.orgId, name: str(fd, "name"), position: stages.length, color: STAGE_COLORS[stages.length % STAGE_COLORS.length] } });
+    } else {
+      const s = stages.find((x) => x.id === str(fd, "stageId"));
+      if (!s) throw new Error("Стадия не найдена");
+      if (op === "rename") await prisma.contractStage.update({ where: { id: s.id }, data: { name: str(fd, "name") } });
+      else if (op === "delete") await prisma.contractStage.delete({ where: { id: s.id } });
+      else if (op === "left" || op === "right") {
+        const i = stages.indexOf(s), j = op === "left" ? i - 1 : i + 1;
+        if (j >= 0 && j < stages.length) {
+          const order = [...stages];
+          [order[i], order[j]] = [order[j], order[i]];
+          await prisma.$transaction(order.map((x, k) => prisma.contractStage.update({ where: { id: x.id }, data: { position: k } })));
+        }
+      }
+    }
+    await audit(u, "stage.update", "stage", null, { op });
+  }, { roles: ["OWNER"], ok: "Стадии обновлены" });
+}
+
+/** Изменения графика: отсрочка всего остатка или новый день оплаты. Сумма договора не меняется. */
+export async function scheduleChangeAction(contractId: string, fd: FormData) {
+  return act("/contracts/" + contractId, async (u) => {
+    const op = str(fd, "op");
+    if (op === "payday") await changePayDay(u, contractId, int(fd, "day"));
+    else {
+      const n = int(fd, "n");
+      await postponeSchedule(u, contractId, opt(fd, "unit") === "days" ? { days: n } : { months: n });
+    }
+  }, { roles: ["OWNER", "MANAGER"], ok: "График изменён, сумма договора та же" });
+}
+
+export async function forgiveAction(contractId: string, fd: FormData) {
+  return act("/contracts/" + contractId, async (u) => {
+    await forgiveRest(u, contractId, date(fd, "date"), opt(fd, "reason"));
+  }, { roles: ["OWNER"], ok: "Остаток прощён, договор закрыт" });
 }
