@@ -1,17 +1,16 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { contractScope, canSeeFinance, cashboxScope } from "@/lib/access";
+import { contractScope, canSeeFinance, cashboxScope, inboxScope } from "@/lib/access";
 import { todayDate, startOfMonth, endOfMonth, formatDate } from "@/lib/dates";
 import { contractState, profitFromPayments, expensesIn, monthlySeries, forecast, investorBalance, monthLabel } from "@/lib/stats";
-import { PageHeader, Stat, Card, Money, Badge, Empty } from "@/components/ui";
+import { Stat, Card, Money, Badge, Empty } from "@/components/ui";
 import { BarChart } from "@/components/BarChart";
 import { Flash } from "@/components/Flash";
 import { formatRub } from "@/lib/money";
 import { riskScore } from "@/lib/debtors";
 import { onboardingSteps } from "@/lib/onboarding";
 import { totalSupplierDebt } from "@/lib/suppliers";
-import { inboxScope } from "@/lib/access";
 import { hideOnboarding } from "./actions";
 
 export const metadata = { title: "Главная" };
@@ -47,11 +46,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const unread = u.role === "CASHIER" ? 0 : await prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } });
   const steps = u.role === "OWNER" && !u.org.onboardingHidden
     ? onboardingSteps(await (async () => {
-        const [cashboxes, tariffs, clients, contractsN, staff] = await Promise.all([
+        const [cashboxesN, tariffs, clients, contractsN, staff] = await Promise.all([
           prisma.cashbox.count({ where: { orgId: u.orgId } }), prisma.tariff.count({ where: { orgId: u.orgId } }), prisma.client.count({ where: { orgId: u.orgId } }),
           prisma.contract.count({ where: { orgId: u.orgId } }), prisma.user.count({ where: { orgId: u.orgId, role: { not: "OWNER" } } }),
         ]);
-        return { cashboxes, tariffs, requisites: u.org.requisites.length, clients, contracts: contractsN, staff };
+        return { cashboxes: cashboxesN, tariffs, requisites: u.org.requisites.length, clients, contracts: contractsN, staff };
       })())
     : [];
   const stepsDone = steps.filter((s) => s.done).length;
@@ -64,80 +63,136 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
-      <PageHeader
-        title={"Ассаляму алейкум, " + u.name.split(" ")[0]}
-        subtitle={"Сегодня " + formatDate(today) + " · " + u.org.name}
-        actions={<><Link href="/contracts/new" className="btn">+ Договор</Link><Link href="/payments/new" className="btn-sec">Принять оплату</Link></>}
-      />
+
+      {/* Изумрудный приветственный баннер в стиле Сбера */}
+      <div className="sber-banner mb-5 p-5 sm:p-7">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-emerald-200/80">
+              Сегодня {formatDate(today)} · {u.org.name}
+            </div>
+            <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              Ассаляму алейкум, {u.name.split(" ")[0]}
+            </h1>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-emerald-100/85">
+              <span className="rounded-full bg-white/12 px-3 py-1 font-semibold backdrop-blur">
+                Активных договоров: {active.length}
+              </span>
+              <span className="rounded-full bg-white/12 px-3 py-1 font-semibold backdrop-blur">
+                Сбор за месяц: {collectionRate}%
+              </span>
+            </div>
+          </div>
+          <div className="no-print flex flex-wrap gap-2">
+            <Link href="/contracts/new" className="btn rounded-2xl px-5 py-2.5">+ Договор</Link>
+            <Link
+              href="/payments/new"
+              className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/12 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20 active:scale-[0.97]"
+            >
+              Принять оплату
+            </Link>
+          </div>
+        </div>
+      </div>
+
       {steps.length > 0 && stepsDone < steps.length && (
-        <div className="card mb-4">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="font-semibold">Запуск: готово {stepsDone} из {steps.length}</h2>
+        <div className="card mb-5">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <h2 className="font-bold text-[#0d2118] dark:text-white">Запуск: готово {stepsDone} из {steps.length}</h2>
             <form action={hideOnboarding}><button className="muted text-xs hover:underline">скрыть</button></form>
           </div>
-          <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: (stepsDone * 100) / steps.length + "%" }} /></div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mb-3.5 h-2 overflow-hidden rounded-full bg-[#e6f3ec] dark:bg-emerald-950/70">
+            <div
+              className="h-full rounded-full transition-all duration-700"
+              style={{
+                width: (stepsDone * 100) / steps.length + "%",
+                background: "linear-gradient(90deg, #21a038 0%, #19b965 55%, #12b5a6 100%)",
+              }}
+            />
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {steps.map((s) => (
-              <Link key={s.key} href={s.href} className={"flex items-start gap-2 rounded-xl border p-2.5 text-sm transition " + (s.done ? "border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800")}>
-                <span className={"mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs " + (s.done ? "bg-emerald-600 text-white" : "border border-slate-300 dark:border-slate-600")}>{s.done ? "✓" : ""}</span>
-                <span><span className="font-medium">{s.label}</span><span className="muted block text-xs">{s.hint}</span></span>
+              <Link
+                key={s.key}
+                href={s.href}
+                className={
+                  "flex items-start gap-2.5 rounded-2xl border p-3 text-sm transition " +
+                  (s.done
+                    ? "border-emerald-200 bg-[#ecfdf3] dark:border-emerald-900 dark:bg-emerald-950/35"
+                    : "border-[#0f2d1e]/[0.08] hover:border-emerald-300 hover:bg-[#f5fdf8] dark:border-emerald-400/12 dark:hover:bg-emerald-950/30")
+                }
+              >
+                <span className={"mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold " + (s.done ? "bg-[#19b965] text-white" : "border border-slate-300 dark:border-emerald-700")}>
+                  {s.done ? "✓" : ""}
+                </span>
+                <span>
+                  <span className="font-semibold">{s.label}</span>
+                  <span className="muted block text-xs">{s.hint}</span>
+                </span>
               </Link>
             ))}
           </div>
         </div>
       )}
+
       {unread > 0 && (
-        <Link href="/inbox?tab=unread" className="card mb-4 flex items-center justify-between gap-2 border-amber-200 bg-amber-50 text-sm dark:border-amber-900 dark:bg-amber-950/30">
-          <span>Новые обращения клиентов из кабинета: <b>{unread}</b></span><span className="link">Ответить →</span>
+        <Link href="/inbox?tab=unread" className="card card-hover mb-5 flex items-center justify-between gap-2 border-amber-200/80 sber-pastel-peach text-sm">
+          <span>Новые обращения клиентов из кабинета: <b>{unread}</b></span>
+          <span className="link font-bold">Ответить →</span>
         </Link>
       )}
-      <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+
+      <div className="stagger grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         {finance ? (
-          <Stat label="Прибыль за месяц" value={<Money v={netMonth} />} tone={netMonth >= 0 ? "good" : "bad"} hint={"маржа " + formatRub(month.margin) + " − инвесторы − расходы"} href="/profit" />
+          <Stat accent="mint" label="Прибыль за месяц" value={<Money v={netMonth} />} tone={netMonth >= 0 ? "good" : "bad"} hint={"маржа " + formatRub(month.margin) + " − инвесторы − расходы"} href="/profit" />
         ) : (
-          <Stat label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" />
+          <Stat accent="mint" label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" />
         )}
-        {finance ? <Stat label="Можно забрать" value={<Money v={canTake} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" href="/profit" /> : <Stat label="В кассах" value={<Money v={cash} />} href="/cashboxes" />}
-        <Stat label="Просрочено" value={<Money v={overdue} />} tone={overdue ? "bad" : "default"} hint={debtors.length + " должник(ов)"} href="/debtors" />
-        <Stat label="Портфель (остаток долга)" value={<Money v={portfolio} />} hint={active.length + " активных договоров"} href="/contracts" />
+        {finance ? (
+          <Stat accent="sky" label="Можно забрать" value={<Money v={canTake} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" href="/profit" />
+        ) : (
+          <Stat accent="sky" label="В кассах" value={<Money v={cash} />} href="/cashboxes" />
+        )}
+        <Stat accent="peach" label="Просрочено" value={<Money v={overdue} />} tone={overdue ? "bad" : "default"} hint={debtors.length + " должник(ов)"} href="/debtors" />
+        <Stat accent="lavender" label="Портфель (остаток долга)" value={<Money v={portfolio} />} hint={active.length + " активных договоров"} href="/contracts" />
         <Stat label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" href="/payments" />
         <Stat label="Ожидается в этом месяце" value={<Money v={expectedMonth} />} hint={"по графику оплачено " + collectionRate + "%"} />
         <Stat label="Платежи сегодня" value={dueToday.length} hint="клиентов должны заплатить" href="/debtors?tab=today" />
         <Stat label="Расходы за месяц" value={<Money v={expMonth} />} href="/cashboxes" />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-5 grid gap-4 lg:grid-cols-3">
         <Card title="Поступления и прибыль по месяцам" className="lg:col-span-2">
           <BarChart
             data={series.map((s) => ({ label: monthLabel(s.key), values: finance ? [s.collected, s.net] : [s.collected] }))}
-            series={finance ? [{ name: "Собрано", color: "#14b8a6" }, { name: "Прибыль", color: "#6366f1" }] : [{ name: "Собрано", color: "#14b8a6" }]}
+            series={finance ? [{ name: "Собрано", color: "#19b965" }, { name: "Прибыль", color: "#6366f1" }] : [{ name: "Собрано", color: "#19b965" }]}
           />
         </Card>
         <Card title="Прогноз поступлений">
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {fc.map((f) => (
               <li key={f.key} className="flex items-center justify-between text-sm">
                 <span className="muted">{monthLabel(f.key)}</span>
-                <Money v={f.expected} className="font-medium" />
+                <Money v={f.expected} className="font-semibold" />
               </li>
             ))}
           </ul>
-          <p className="muted mt-3 text-xs">По неоплаченным платежам графика; просроченное включено в текущий месяц.</p>
+          <p className="muted mt-4 text-xs">По неоплаченным платежам графика; просроченное включено в текущий месяц.</p>
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card title="Кому звонить первым" actions={<Link href="/debtors?tab=call" className="link text-sm">Список на сегодня →</Link>}>
           {debtors.length === 0 ? <Empty>Просрочек нет — альхамдулиллях</Empty> : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
               {risky.slice(0, 6).map(({ c, s }) => (
-                <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <Link href={"/contracts/" + c.id} className="min-w-0">
-                    <div className="truncate font-medium">{c.client.fullName}</div>
+                <li key={c.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                  <Link href={"/contracts/" + c.id} className="min-w-0 hover:text-[#158f48]">
+                    <div className="truncate font-semibold">{c.client.fullName}</div>
                     <div className="muted truncate text-xs">{u.org.contractPrefix}{c.number} · {c.productName}</div>
                   </Link>
                   <div className="text-right">
-                    <Money v={s.overdueAmount} className="font-semibold text-rose-600 dark:text-rose-400" />
+                    <Money v={s.overdueAmount} className="font-bold text-rose-600 dark:text-rose-400" />
                     <div><Badge tone="red">{s.overdueDays} дн.</Badge></div>
                     <div className="muted text-[11px]">сумма × дни</div>
                   </div>
@@ -148,13 +203,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </Card>
         <Card title="Платят сегодня">
           {dueToday.length === 0 ? <Empty>Сегодня платежей по графику нет</Empty> : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
               {dueToday.slice(0, 8).map(({ c }) => {
                 const it = c.schedule.find((i) => i.dueDate.getTime() === today.getTime())!;
                 return (
-                  <li key={c.id} className="flex items-center justify-between py-2 text-sm">
-                    <Link href={"/contracts/" + c.id} className="font-medium">{c.client.fullName}</Link>
-                    <Money v={it.amount - it.paidAmount} />
+                  <li key={c.id} className="flex items-center justify-between py-2.5 text-sm">
+                    <Link href={"/contracts/" + c.id} className="font-semibold hover:text-[#158f48]">{c.client.fullName}</Link>
+                    <Money v={it.amount - it.paidAmount} className="font-semibold" />
                   </li>
                 );
               })}

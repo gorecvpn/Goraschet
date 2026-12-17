@@ -35,16 +35,22 @@ export function navFor(role: Role, isSuper: boolean) {
 export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Record<string, number> }) {
   const groups = [...new Set(items.map((i) => i.group))];
   return (
-    <nav className="flex flex-col gap-3">
+    <nav className="flex flex-col gap-3.5">
       {groups.map((g) => (
         <div key={g}>
-          <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g}</div>
+          <div className="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-[#6b8577] dark:text-emerald-200/45">{g}</div>
           <div className="flex flex-col gap-0.5">
             {items.filter((i) => i.group === g).map((n) => (
               <NavLink key={n.href} href={n.href}>
-                <span className="w-5 text-center text-base opacity-70" aria-hidden>{n.icon}</span>
-                {n.label}
-                {badges[n.href] ? <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[11px] font-semibold text-white">{badges[n.href]}</span> : null}
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
+                  {n.icon}
+                </span>
+                <span className="truncate">{n.label}</span>
+                {badges[n.href] ? (
+                  <span className="ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                    {badges[n.href]}
+                  </span>
+                ) : null}
               </NavLink>
             ))}
           </div>

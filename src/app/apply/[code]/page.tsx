@@ -26,14 +26,19 @@ export default async function Storefront({ params, searchParams }: { params: Pro
   ]);
   return (
     <PublicShell org={org.storefrontTitle || org.name}>
-      <div className="mb-6 rounded-3xl p-6 text-white shadow-xl" style={{ background: "linear-gradient(135deg, " + org.storefrontColor + ", #0f172a)" }}>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Купить в рассрочку</h1>
-        <p className="mt-2 text-sm opacity-90">{org.storefrontText || "Наценка известна сразу и не меняется. Без процентов и штрафов."}</p>
+      <div className="sber-banner mb-6 p-6 sm:p-8" style={{ background: "linear-gradient(135deg, #09241b 0%, " + org.storefrontColor + " 100%)" }}>
+        <div className="relative z-10">
+          <span className="inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-100 backdrop-blur">
+            Без процентов и штрафов
+          </span>
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">Купить в рассрочку</h1>
+          <p className="mt-2 max-w-xl text-sm text-white/85">{org.storefrontText || "Наценка известна сразу и не меняется. Без процентов и штрафов."}</p>
+        </div>
       </div>
       {sp.sent ? (
-        <div className="card page-enter text-center">
-          <div className="text-4xl">✓</div>
-          <h2 className="mt-2 text-xl font-semibold">Заявка отправлена</h2>
+        <div className="card page-enter py-10 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#dcfce7] text-2xl font-bold text-[#138a40]">✓</div>
+          <h2 className="mt-4 text-xl font-bold">Заявка отправлена</h2>
           <p className="muted mt-1 text-sm">Мы свяжемся с вами в ближайшее время.</p>
         </div>
       ) : (

@@ -2,10 +2,9 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { PublicShell } from "@/components/PublicShell";
 import { Card, Money, Badge, Progress, Table } from "@/components/ui";
-import { todayDate, formatDate } from "@/lib/dates";
+import { todayDate, formatDate, formatDateTime } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
-import { formatDateTime } from "@/lib/dates";
 import { sendClientMessage } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -23,56 +22,67 @@ export default async function ClientCabinet({ params, searchParams }: { params: 
   const req = client.org.requisites[0];
   return (
     <PublicShell org={client.org.name}>
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">Ассаляму алейкум, {client.fullName.split(" ")[1] ?? client.fullName}!</h1>
-      <p className="muted mb-5 text-sm">Здесь ваш график платежей и все оплаты.</p>
+      <div className="sber-banner mb-6 p-6 sm:p-7">
+        <div className="relative z-10">
+          <span className="inline-block rounded-full bg-white/12 px-3 py-1 text-xs font-semibold text-emerald-200">
+            Личный кабинет клиента
+          </span>
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Ассаляму алейкум, {client.fullName.split(" ")[1] ?? client.fullName}!
+          </h1>
+          <p className="mt-1.5 text-sm text-emerald-100/80">Здесь ваш график платежей, все оплаты и связь с компанией.</p>
+        </div>
+      </div>
+
       {client.contracts.length === 0 && <Card>Активных договоров нет.</Card>}
-      <div className="space-y-4">
+      <div className="stagger space-y-4">
         {client.contracts.map((c) => {
           const s = contractState(c, today);
           return (
             <Card key={c.id} title={"Договор " + client.org.contractPrefix + c.number + " — " + c.productName} actions={<Badge tone={c.status === "ACTIVE" ? (s.overdueAmount ? "red" : "green") : "blue"}>{s.overdueAmount && c.status === "ACTIVE" ? "Есть просрочка" : CONTRACT_STATUS_LABEL[c.status]}</Badge>}>
               <div className="mb-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><div className="muted text-xs">Сумма</div><Money v={c.total} className="font-semibold" /></div>
-                <div><div className="muted text-xs">Оплачено</div><Money v={s.collected} className="font-semibold text-emerald-600" /></div>
-                <div><div className="muted text-xs">Осталось</div><Money v={s.remaining} className="font-semibold" /></div>
-                <div><div className="muted text-xs">Следующий платёж</div>{s.nextDue ? <><Money v={s.nextDue.amount} className="font-semibold" /> <span className="muted text-xs">{formatDate(s.nextDue.dueDate)}</span></> : "—"}</div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Сумма</div><Money v={c.total} className="font-bold" /></div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Оплачено</div><Money v={s.collected} className="font-bold text-[#148f47] dark:text-emerald-400" /></div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Осталось</div><Money v={s.remaining} className="font-bold" /></div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Следующий платёж</div>{s.nextDue ? <><Money v={s.nextDue.amount} className="font-bold" /> <span className="muted block text-xs">{formatDate(s.nextDue.dueDate)}</span></> : "—"}</div>
               </div>
               <Progress value={s.collected} max={c.total - c.payoffDiscount} />
-              {s.overdueAmount > 0 && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">Не оплачено в срок: <Money v={s.overdueAmount} />. Сумма договора от этого не увеличивается.</p>}
-              <h3 className="mb-1 mt-4 text-sm font-semibold">График</h3>
+              {s.overdueAmount > 0 && <p className="mt-3 rounded-2xl bg-rose-50 p-3.5 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">Не оплачено в срок: <Money v={s.overdueAmount} />. Сумма договора от этого не увеличивается.</p>}
+              <h3 className="mb-1.5 mt-5 text-sm font-bold">График</h3>
               <Table>
                 <tbody>{c.schedule.map((it) => (
-                  <tr key={it.id}><td className="muted">{it.index}</td><td>{formatDate(it.dueDate)}</td><td><Money v={it.amount} /></td><td>{it.paidAmount >= it.amount ? <Badge tone="green">оплачен</Badge> : it.dueDate < today ? <Badge tone="red">не оплачен</Badge> : it.paidAmount > 0 ? <Badge tone="amber">частично</Badge> : <Badge>ожидается</Badge>}</td></tr>
+                  <tr key={it.id}><td className="muted">{it.index}</td><td>{formatDate(it.dueDate)}</td><td><Money v={it.amount} className="font-semibold" /></td><td>{it.paidAmount >= it.amount ? <Badge tone="green">оплачен</Badge> : it.dueDate < today ? <Badge tone="red">не оплачен</Badge> : it.paidAmount > 0 ? <Badge tone="amber">частично</Badge> : <Badge>ожидается</Badge>}</td></tr>
                 ))}</tbody>
               </Table>
               {c.payments.length > 0 && (
                 <>
-                  <h3 className="mb-1 mt-4 text-sm font-semibold">Оплаты</h3>
-                  <ul className="space-y-1 text-sm">{c.payments.map((p) => <li key={p.id} className="flex justify-between"><span className="muted">{formatDate(p.date)} · {PAYMENT_KIND_LABEL[p.kind]}</span><Money v={p.amount} /></li>)}</ul>
+                  <h3 className="mb-1.5 mt-5 text-sm font-bold">Оплаты</h3>
+                  <ul className="space-y-1.5 text-sm">{c.payments.map((p) => <li key={p.id} className="flex justify-between"><span className="muted">{formatDate(p.date)} · {PAYMENT_KIND_LABEL[p.kind]}</span><Money v={p.amount} className="font-semibold" /></li>)}</ul>
                 </>
               )}
             </Card>
           );
         })}
       </div>
+
       <Card title="Написать нам" className="mt-4 scroll-mt-4" actions={<span id="msg" />}>
         {client.messages.length > 0 && (
           <ul className="mb-3 max-h-72 space-y-2 overflow-y-auto">{[...client.messages].reverse().map((m) => (
-            <li key={m.id} className={"max-w-[85%] rounded-2xl px-3 py-2 text-sm " + (m.fromClient ? "ml-auto bg-brand-600 text-white" : "bg-slate-100 dark:bg-slate-800")}>
+            <li key={m.id} className={"max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm " + (m.fromClient ? "ml-auto bg-[#19b965] text-white" : "bg-[#f1fcf5] dark:bg-emerald-950/45")}>
               <div className="whitespace-pre-wrap">{m.text}</div>
-              <div className={"mt-0.5 text-[11px] " + (m.fromClient ? "text-white/70" : "muted")}>{formatDateTime(m.createdAt)}{m.fromClient ? "" : " · " + client.org.name}</div>
+              <div className={"mt-0.5 text-[11px] " + (m.fromClient ? "text-white/75" : "muted")}>{formatDateTime(m.createdAt)}{m.fromClient ? "" : " · " + client.org.name}</div>
             </li>
           ))}</ul>
         )}
-        {sp.sent && <p className="mb-2 text-sm text-emerald-600">Сообщение отправлено — ответ появится здесь.</p>}
-        {sp.err && <p className="mb-2 text-sm text-rose-600">{sp.err}</p>}
-        <form action={sendClientMessage.bind(null, token)} className="space-y-2">
+        {sp.sent && <p className="mb-2 text-sm font-medium text-[#148f47]">Сообщение отправлено — ответ появится здесь.</p>}
+        {sp.err && <p className="mb-2 text-sm font-medium text-rose-600">{sp.err}</p>}
+        <form action={sendClientMessage.bind(null, token)} className="space-y-2.5">
           <textarea name="text" required maxLength={1000} rows={3} placeholder="Вопрос по оплате, перенос платежа, другое" className="input" />
           <button className="btn">Отправить</button>
         </form>
       </Card>
       {req && <Card title="Реквизиты для оплаты" className="mt-4"><p className="whitespace-pre-wrap text-sm">{req}</p></Card>}
-      {client.org.phone && <p className="muted mt-4 text-center text-sm">Вопросы: <a className="link" href={"tel:+" + client.org.phone}>+{client.org.phone}</a></p>}
+      {client.org.phone && <p className="muted mt-5 text-center text-sm">Вопросы: <a className="link" href={"tel:+" + client.org.phone}>+{client.org.phone}</a></p>}
     </PublicShell>
   );
 }
