@@ -20,7 +20,7 @@ import {
 import { generateTotpSecret, verifyTotpCode } from "@/lib/totp";
 import { hashPin } from "@/lib/personAuth";
 import { audit } from "@/lib/audit";
-import { bool, opt, optDate, optMoney, percent, str } from "@/lib/form";
+import { bool, int, money, opt, optDate, optMoney, percent, str } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
 import { PLANS } from "@/lib/plans";
 import {
@@ -29,7 +29,9 @@ import {
   generateNextInvoiceNumber,
   normalizePlanCode,
 } from "@/lib/billing";
-import { addDays } from "@/lib/dates";
+import { addDays, todayDate } from "@/lib/dates";
+import { overdueInfo } from "@/lib/money";
+import { recalcContract } from "@/lib/contracts";
 import { isValidPin, P2P_DEAL_STATUS_LABEL } from "@/lib/p2p";
 import {
   isAnnouncementAudience,
@@ -1029,7 +1031,7 @@ export async function adminSetContractStatus(contractId: string, next: "CLOSED" 
 const APP_STATUSES: ApplicationStatus[] = ["NEW", "IN_REVIEW", "NEEDS_INFO", "APPROVED", "REJECTED", "CANCELLED", "CONTRACTED"];
 
 export async function adminSetApplicationStatus(appId: string, fd: FormData) {
-  const back = safeBack(opt(fd, "returnTo"), "/admin/contracts?view=applications");
+  const back = safeBack(opt(fd, "returnTo"), "/admin/applications");
   return adminAct(
     back,
     async (admin) => {
@@ -1038,19 +1040,61 @@ export async function adminSetApplicationStatus(appId: string, fd: FormData) {
       const a = await prisma.application.findUnique({ where: { id: appId } });
       if (!a) throw new Error("Заявка не найдена");
       if (status === "CONTRACTED" && !a.contractId) throw new Error("Статус «Оформлен договор» ставится только при наличии договора по заявке");
+      const decisionNote = opt(fd, "note");
       await prisma.application.update({
         where: { id: appId },
-        data: { status, decidedAt: ["APPROVED", "REJECTED", "CANCELLED"].includes(status) ? new Date() : a.decidedAt },
+        data: {
+          status,
+          ...(decisionNote !== null ? { note: decisionNote } : {}),
+          decidedAt: ["APPROVED", "REJECTED", "CANCELLED"].includes(status) ? new Date() : a.decidedAt,
+        },
       });
-      await auditAdmin(admin, a.orgId, "admin.application.status", "application", appId, { from: a.status, to: status });
+      await auditAdmin(admin, a.orgId, "admin.application.status", "application", appId, {
+        from: a.status,
+        to: status,
+        ...(decisionNote ? { note: decisionNote } : {}),
+      });
       revalidateAdmin();
     },
-    { ok: "Статус заявки изменён" , permission: "system.manage" },
+    { ok: "Статус заявки изменён", permission: "companies.write" },
+  );
+}
+
+export async function adminUpdateApplication(appId: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/applications");
+  return adminAct(
+    back,
+    async (admin) => {
+      const a = await prisma.application.findUnique({ where: { id: appId } });
+      if (!a) throw new Error("Заявка не найдена");
+      const fullName = str(fd, "fullName");
+      const phone = normalizePhone(str(fd, "phone"));
+      const productName = str(fd, "productName");
+      const price = money(fd, "price");
+      const downPayment = optMoney(fd, "downPayment") ?? 0;
+      const termMonths = int(fd, "termMonths");
+      const note = opt(fd, "note");
+      if (price <= 0) throw new Error("Цена товара должна быть больше нуля");
+      if (downPayment < 0 || downPayment >= price) throw new Error("Первый взнос должен быть меньше цены товара");
+      if (termMonths < 1 || termMonths > 120) throw new Error("Срок должен быть от 1 до 120 месяцев");
+      await prisma.application.update({
+        where: { id: appId },
+        data: { fullName, phone, productName, price, downPayment, termMonths, note },
+      });
+      await auditAdmin(admin, a.orgId, "admin.application.update", "application", appId, {
+        fullName,
+        productName,
+        price,
+        termMonths,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Заявка обновлена", permission: "companies.write" },
   );
 }
 
 export async function adminDeleteApplication(appId: string, returnTo?: string) {
-  const back = safeBack(returnTo, "/admin/contracts?view=applications");
+  const back = safeBack(returnTo, "/admin/applications");
   return adminAct(
     back,
     async (admin) => {
@@ -1060,7 +1104,7 @@ export async function adminDeleteApplication(appId: string, returnTo?: string) {
       await auditAdmin(admin, a.orgId, "admin.application.delete", "application", appId, { fullName: a.fullName, status: a.status });
       revalidateAdmin();
     },
-    { ok: "Заявка удалена" , permission: "system.manage" },
+    { ok: "Заявка удалена", permission: "companies.delete" },
   );
 }
 
@@ -2587,9 +2631,29 @@ export async function adminDeleteContract(id: string, returnTo: string) {
   );
 }
 
-export async function adminUpdateCashbox(id: string, fd: FormData) {
+// ───────────────────────── Сквозное управление операциями компаний ─────────────────────────
+
+export async function adminCreateCashbox(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#cashboxes");
   return adminAct(
-    "/admin/entities?tab=cashboxes",
+    back,
+    async (admin) => {
+      const orgId = str(fd, "orgId");
+      const name = str(fd, "name");
+      const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+      if (!org) throw new Error("Компания не найдена");
+      const cb = await prisma.cashbox.create({ data: { orgId, name } });
+      await auditAdmin(admin, orgId, "admin.cashbox.create", "cashbox", cb.id, { name, orgName: org.name });
+      revalidateAdmin();
+    },
+    { ok: "Касса создана", permission: "companies.write" },
+  );
+}
+
+export async function adminUpdateCashbox(id: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#cashboxes");
+  return adminAct(
+    back,
     async (admin) => {
       const cb = await prisma.cashbox.findUnique({ where: { id } });
       if (!cb) throw new Error("Касса не найдена");
@@ -2603,9 +2667,10 @@ export async function adminUpdateCashbox(id: string, fd: FormData) {
   );
 }
 
-export async function adminDeleteCashbox(id: string) {
+export async function adminDeleteCashbox(id: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/finance#cashboxes");
   return adminAct(
-    "/admin/entities?tab=cashboxes",
+    back,
     async (admin) => {
       const cb = await prisma.cashbox.findUnique({
         where: { id },
@@ -2623,9 +2688,32 @@ export async function adminDeleteCashbox(id: string) {
   );
 }
 
-export async function adminUpdateInvestor(id: string, fd: FormData) {
+export async function adminCreateInvestor(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#investors");
   return adminAct(
-    "/admin/entities?tab=investors",
+    back,
+    async (admin) => {
+      const orgId = str(fd, "orgId");
+      const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+      if (!org) throw new Error("Компания не найдена");
+      const name = str(fd, "name");
+      const phone = opt(fd, "phone");
+      const profitShareBp = percent(fd, "profitShare");
+      const notes = opt(fd, "notes");
+      const inv = await prisma.investor.create({
+        data: { orgId, name, phone, profitShareBp, notes },
+      });
+      await auditAdmin(admin, orgId, "admin.investor.create", "investor", inv.id, { name, profitShareBp, orgName: org.name });
+      revalidateAdmin();
+    },
+    { ok: "Инвестор добавлен", permission: "companies.write" },
+  );
+}
+
+export async function adminUpdateInvestor(id: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#investors");
+  return adminAct(
+    back,
     async (admin) => {
       const inv = await prisma.investor.findUnique({ where: { id } });
       if (!inv) throw new Error("Инвестор не найден");
@@ -2646,9 +2734,10 @@ export async function adminUpdateInvestor(id: string, fd: FormData) {
   );
 }
 
-export async function adminDeleteInvestor(id: string) {
+export async function adminDeleteInvestor(id: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/finance#investors");
   return adminAct(
-    "/admin/entities?tab=investors",
+    back,
     async (admin) => {
       const inv = await prisma.investor.findUnique({
         where: { id },
@@ -2666,9 +2755,29 @@ export async function adminDeleteInvestor(id: string) {
   );
 }
 
-export async function adminUpdateSupplier(id: string, fd: FormData) {
+export async function adminCreateSupplier(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#suppliers");
   return adminAct(
-    "/admin/entities?tab=suppliers",
+    back,
+    async (admin) => {
+      const orgId = str(fd, "orgId");
+      const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+      if (!org) throw new Error("Компания не найдена");
+      const name = str(fd, "name");
+      const phone = opt(fd, "phone");
+      const notes = opt(fd, "notes");
+      const sup = await prisma.supplier.create({ data: { orgId, name, phone, notes } });
+      await auditAdmin(admin, orgId, "admin.supplier.create", "supplier", sup.id, { name, orgName: org.name });
+      revalidateAdmin();
+    },
+    { ok: "Поставщик добавлен", permission: "companies.write" },
+  );
+}
+
+export async function adminUpdateSupplier(id: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#suppliers");
+  return adminAct(
+    back,
     async (admin) => {
       const sup = await prisma.supplier.findUnique({ where: { id } });
       if (!sup) throw new Error("Поставщик не найден");
@@ -2684,9 +2793,10 @@ export async function adminUpdateSupplier(id: string, fd: FormData) {
   );
 }
 
-export async function adminDeleteSupplier(id: string) {
+export async function adminDeleteSupplier(id: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/finance#suppliers");
   return adminAct(
-    "/admin/entities?tab=suppliers",
+    back,
     async (admin) => {
       const sup = await prisma.supplier.findUnique({
         where: { id },
@@ -2704,9 +2814,100 @@ export async function adminDeleteSupplier(id: string) {
   );
 }
 
-export async function adminUpdateClient(id: string, fd: FormData) {
+export async function adminCreateProduct(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#products");
   return adminAct(
-    "/admin/entities?tab=clients",
+    back,
+    async (admin) => {
+      const orgId = str(fd, "orgId");
+      const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+      if (!org) throw new Error("Компания не найдена");
+      const name = str(fd, "name");
+      const price = money(fd, "price");
+      const purchasePrice = optMoney(fd, "purchasePrice") ?? 0;
+      const sku = opt(fd, "sku");
+      const description = opt(fd, "description");
+      const inStorefront = bool(fd, "inStorefront");
+      const active = bool(fd, "active");
+      if (price <= 0) throw new Error("Цена товара должна быть больше нуля");
+      const product = await prisma.product.create({
+        data: { orgId, name, price, purchasePrice, sku, description, inStorefront, active },
+      });
+      await auditAdmin(admin, orgId, "admin.product.create", "product", product.id, { name, price, orgName: org.name });
+      revalidateAdmin();
+    },
+    { ok: "Товар добавлен", permission: "companies.write" },
+  );
+}
+
+export async function adminUpdateProduct(id: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/finance#products");
+  return adminAct(
+    back,
+    async (admin) => {
+      const p = await prisma.product.findUnique({ where: { id } });
+      if (!p) throw new Error("Товар не найден");
+      const name = str(fd, "name");
+      const price = money(fd, "price");
+      const purchasePrice = optMoney(fd, "purchasePrice") ?? 0;
+      const sku = opt(fd, "sku");
+      const description = opt(fd, "description");
+      const inStorefront = bool(fd, "inStorefront");
+      const active = bool(fd, "active");
+      if (price <= 0) throw new Error("Цена товара должна быть больше нуля");
+      await prisma.product.update({
+        where: { id },
+        data: { name, price, purchasePrice, sku, description, inStorefront, active },
+      });
+      await auditAdmin(admin, p.orgId, "admin.product.update", "product", id, { name, price, active });
+      revalidateAdmin();
+    },
+    { ok: "Товар обновлён", permission: "companies.write" },
+  );
+}
+
+export async function adminDeleteProduct(id: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/finance#products");
+  return adminAct(
+    back,
+    async (admin) => {
+      const p = await prisma.product.findUnique({ where: { id } });
+      if (!p) throw new Error("Товар не найден");
+      await prisma.product.delete({ where: { id } });
+      await auditAdmin(admin, p.orgId, "admin.product.delete", "product", id, { name: p.name });
+      revalidateAdmin();
+    },
+    { ok: "Товар удалён", permission: "companies.delete" },
+  );
+}
+
+export async function adminCreateClient(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/clients");
+  return adminAct(
+    back,
+    async (admin) => {
+      const orgId = str(fd, "orgId");
+      const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+      if (!org) throw new Error("Компания не найдена");
+      const fullName = str(fd, "fullName");
+      const phone = normalizePhone(str(fd, "phone"));
+      const passport = opt(fd, "passport");
+      const address = opt(fd, "address");
+      const notes = opt(fd, "notes");
+      const client = await prisma.client.create({
+        data: { orgId, fullName, phone, passport, address, notes },
+      });
+      await auditAdmin(admin, orgId, "admin.client.create", "client", client.id, { fullName, phone, orgName: org.name });
+      revalidateAdmin();
+    },
+    { ok: "Клиент добавлен", permission: "companies.write" },
+  );
+}
+
+export async function adminUpdateClient(id: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/clients");
+  return adminAct(
+    back,
     async (admin) => {
       const client = await prisma.client.findUnique({ where: { id } });
       if (!client) throw new Error("Клиент не найден");
@@ -2726,9 +2927,52 @@ export async function adminUpdateClient(id: string, fd: FormData) {
   );
 }
 
-export async function adminDeleteClient(id: string) {
+export async function adminToggleClientBlacklist(clientId: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/clients");
   return adminAct(
-    "/admin/entities?tab=clients",
+    back,
+    async (admin) => {
+      const client = await prisma.client.findUnique({ where: { id: clientId } });
+      if (!client) throw new Error("Клиент не найден");
+      const normalized = normalizePhone(client.phone);
+      const existing = await prisma.blacklistEntry.findFirst({
+        where: { orgId: client.orgId, phone: normalized },
+      });
+      if (existing) {
+        await prisma.blacklistEntry.deleteMany({
+          where: { orgId: client.orgId, phone: normalized },
+        });
+        await auditAdmin(admin, client.orgId, "admin.client.unblacklist", "client", clientId, {
+          fullName: client.fullName,
+          phone: normalized,
+        });
+      } else {
+        const reason = opt(fd, "reason") ?? "Добавлен администратором платформы";
+        await prisma.blacklistEntry.create({
+          data: {
+            orgId: client.orgId,
+            fullName: client.fullName,
+            phone: normalized,
+            passport: client.passport,
+            reason,
+          },
+        });
+        await auditAdmin(admin, client.orgId, "admin.client.blacklist", "client", clientId, {
+          fullName: client.fullName,
+          phone: normalized,
+          reason,
+        });
+      }
+      revalidateAdmin();
+    },
+    { ok: "Статус чёрного списка обновлён", permission: "companies.write" },
+  );
+}
+
+export async function adminDeleteClient(id: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/clients");
+  return adminAct(
+    back,
     async (admin) => {
       const client = await prisma.client.findUnique({
         where: { id },
@@ -2746,5 +2990,110 @@ export async function adminDeleteClient(id: string) {
       revalidateAdmin();
     },
     { ok: "Клиент удалён", permission: "companies.delete" },
+  );
+}
+
+export async function adminCreatePayment(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/payments");
+  return adminAct(
+    back,
+    async (admin) => {
+      const contractId = str(fd, "contractId");
+      const cashboxId = str(fd, "cashboxId");
+      const amount = money(fd, "amount");
+      const payDate = optDate(fd, "date") ?? todayDate();
+      const note = opt(fd, "note");
+      if (amount <= 0) throw new Error("Сумма оплаты должна быть больше нуля");
+
+      const contract = await prisma.contract.findUnique({
+        where: { id: contractId },
+        include: { schedule: true, client: true, org: { select: { contractPrefix: true, name: true } } },
+      });
+      if (!contract) throw new Error("Договор не найден");
+      if (contract.status !== "ACTIVE") throw new Error("Принять оплату можно только по активному договору");
+
+      const cashbox = await prisma.cashbox.findFirst({
+        where: { id: cashboxId, orgId: contract.orgId, archived: false },
+      });
+      if (!cashbox) throw new Error("Выбранная касса не принадлежит компании этого договора или находится в архиве");
+
+      const remaining = overdueInfo(contract.schedule, todayDate()).remaining;
+      if (amount > remaining) {
+        throw new Error("Сумма превышает остаток по договору (" + (remaining / 100).toFixed(2) + " ₽)");
+      }
+
+      const payment = await prisma.$transaction(async (tx) => {
+        const pay = await tx.payment.create({
+          data: {
+            orgId: contract.orgId,
+            contractId: contract.id,
+            cashboxId: cashbox.id,
+            userId: null,
+            amount,
+            date: payDate,
+            note,
+            kind: "REGULAR",
+          },
+        });
+        await tx.cashTransaction.create({
+          data: {
+            orgId: contract.orgId,
+            cashboxId: cashbox.id,
+            type: "PAYMENT",
+            amount,
+            date: payDate,
+            paymentId: pay.id,
+            userId: null,
+            note: "Оплата (админ) по договору №" + contract.org.contractPrefix + contract.number + " — " + contract.client.fullName,
+          },
+        });
+        await recalcContract(tx, contract.id);
+        return pay;
+      });
+
+      await auditAdmin(admin, contract.orgId, "admin.payment.create", "payment", payment.id, {
+        contract: contract.org.contractPrefix + contract.number,
+        orgName: contract.org.name,
+        client: contract.client.fullName,
+        amount,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Оплата принята, график пересчитан", permission: "companies.write" },
+  );
+}
+
+export async function adminDeletePayment(paymentId: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/payments");
+  return adminAct(
+    back,
+    async (admin) => {
+      const pay = await prisma.payment.findUnique({
+        where: { id: paymentId },
+        include: { contract: { include: { org: { select: { contractPrefix: true, name: true } } } } },
+      });
+      if (!pay) throw new Error("Оплата не найдена");
+      if (pay.contract.status === "CANCELLED") throw new Error("Нельзя удалить оплату по отменённому договору");
+
+      await prisma.$transaction(async (tx) => {
+        if (pay.kind === "EARLY_PAYOFF") {
+          await tx.contract.update({
+            where: { id: pay.contractId },
+            data: { payoffDiscount: 0, closedAt: null, status: "ACTIVE" },
+          });
+        }
+        await tx.payment.delete({ where: { id: pay.id } });
+        await recalcContract(tx, pay.contractId);
+      });
+
+      await auditAdmin(admin, pay.orgId, "admin.payment.delete", "payment", pay.id, {
+        contract: pay.contract.org.contractPrefix + pay.contract.number,
+        orgName: pay.contract.org.name,
+        amount: pay.amount,
+        kind: pay.kind,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Оплата удалена, баланс договора пересчитан", permission: "companies.delete" },
   );
 }

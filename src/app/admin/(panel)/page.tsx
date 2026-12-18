@@ -284,26 +284,26 @@ export default async function AdminDashboardPage({
           label="Клиентов в базе"
           value={clientsTotal}
           hint="По всем компаниям"
-          href="/admin/entities?tab=clients"
+          href="/admin/clients"
         />
         <Stat
           label="Остаток в кассах"
           value={formatRub(cashTxAgg._sum.amount ?? 0)}
           hint={"Инвесторов: " + investorsTotal}
-          href="/admin/entities?tab=cashboxes"
+          href="/admin/finance#cashboxes"
         />
         <Stat
           label="Просрочено платежей"
           value={formatRub(overdueAmount)}
           hint={overdueCount + " позиций графика"}
           tone={overdueAmount > 0 ? "bad" : "good"}
-          href="/admin/entities?tab=payments"
+          href="/admin/payments#debtors"
         />
         <Stat
           label="Новые обращения"
           value={unreadMessages}
           hint="Непрочитанные сообщения клиентов"
-          href="/admin/entities?tab=messages"
+          href="/admin/finance#reminders"
         />
       </div>
 

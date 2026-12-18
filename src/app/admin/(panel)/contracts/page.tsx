@@ -1,30 +1,19 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import type { ContractStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { hasAdminPermission } from "@/lib/adminRbac";
 import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
-import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
-import { adminDeleteApplication, adminDeleteContract, adminSetApplicationStatus, adminSetContractStatus } from "../../actions";
+import { adminDeleteContract, adminSetContractStatus } from "../../actions";
 import { formatDate, todayDate } from "@/lib/dates";
 import { formatRub } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
-import { APP_STATUS_LABEL } from "@/lib/applications";
 
-const APP_STATUS_TONE: Record<ApplicationStatus, "slate" | "green" | "red" | "amber" | "blue"> = {
-  NEW: "blue",
-  IN_REVIEW: "amber",
-  NEEDS_INFO: "amber",
-  APPROVED: "green",
-  CONTRACTED: "green",
-  REJECTED: "red",
-  CANCELLED: "slate",
-};
-import type { ApplicationStatus, ContractStatus } from "@prisma/client";
-
-export const metadata = { title: "Договоры и заявки" };
+export const metadata = { title: "Договоры всех компаний" };
 
 const CONTRACT_LABEL: Record<ContractStatus, string> = {
   ACTIVE: "Активен",
@@ -41,31 +30,43 @@ const CONTRACT_TONE: Record<ContractStatus, "green" | "blue" | "red"> = {
 export default async function AdminContractsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; q?: string; f?: string; ok?: string; err?: string }>;
+  searchParams: Promise<{ view?: string; orgId?: string; q?: string; f?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  const admin = await requirePlatformAdmin();
-  if (!hasAdminPermission(admin.role, "contracts.read")) {
-    return <AdminForbidden role={admin.role} section="Договоры и заявки" />;
+  if (sp.view === "applications") {
+    const p = new URLSearchParams();
+    if (sp.orgId) p.set("orgId", sp.orgId);
+    if (sp.q) p.set("q", sp.q);
+    redirect("/admin/applications" + (p.toString() ? "?" + p.toString() : ""));
   }
 
-  const view = sp.view === "applications" ? "applications" : "contracts";
-  const q = (sp.q ?? "").trim();
-  const f = sp.f ?? "all";
-  const today = todayDate();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "contracts.read")) {
+    return <AdminForbidden role={admin.role} section="Договоры" />;
+  }
 
-  const [contractGroups, totalPaymentsAgg, overdueItems, appGroups] = await Promise.all([
+  const orgId = (sp.orgId ?? "").trim();
+  const q = (sp.q ?? "").trim();
+  const f = sp.f === "ACTIVE" || sp.f === "CLOSED" || sp.f === "CANCELLED" ? sp.f : "all";
+  const today = todayDate();
+  const orgWhere = orgId ? { orgId } : {};
+
+  const [orgs, contractGroups, totalPaymentsAgg, overdueItems] = await Promise.all([
+    prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.contract.groupBy({
       by: ["status"],
+      where: orgWhere,
       _count: { id: true },
       _sum: { total: true, downPayment: true, payoffDiscount: true },
     }),
-    prisma.payment.aggregate({ _sum: { amount: true } }),
+    prisma.payment.aggregate({
+      where: { ...orgWhere, contract: { status: { not: "CANCELLED" } } },
+      _sum: { amount: true },
+    }),
     prisma.scheduleItem.findMany({
-      where: { dueDate: { lt: today }, contract: { status: "ACTIVE" } },
+      where: { dueDate: { lt: today }, contract: { status: "ACTIVE", ...orgWhere } },
       select: { amount: true, paidAmount: true },
     }),
-    prisma.application.groupBy({ by: ["status"], _count: { id: true } }),
   ]);
 
   const totalContracts = contractGroups.reduce((a, b) => a + b._count.id, 0);
@@ -84,84 +85,60 @@ export default async function AdminContractsPage({
   const paidTotal = (totalPaymentsAgg._sum.amount ?? 0) + downPaymentsSum;
   const remainingTotal = Math.max(0, nonCancelledSum - discountsSum - paidTotal);
   const overdueAmount = overdueItems.reduce((a, it) => a + Math.max(0, it.amount - it.paidAmount), 0);
-  const totalApps = appGroups.reduce((a, b) => a + b._count.id, 0);
 
   const numQuery = Number.parseInt(q.replace(/\D/g, ""), 10);
-  const contractsBack =
-    "/admin/contracts?" + new URLSearchParams({ ...(f !== "all" ? { f } : {}), ...(q ? { q } : {}) }).toString().replace(/\?$/, "");
-  const appsBack =
-    "/admin/contracts?" +
-    new URLSearchParams({ view: "applications", ...(f !== "all" ? { f } : {}), ...(q ? { q } : {}) }).toString();
+  const backParams = new URLSearchParams();
+  if (orgId) backParams.set("orgId", orgId);
+  if (f !== "all") backParams.set("f", f);
+  if (q) backParams.set("q", q);
+  const contractsBack = "/admin/contracts" + (backParams.toString() ? "?" + backParams.toString() : "");
 
-  const contracts =
-    view === "contracts"
-      ? await prisma.contract.findMany({
-          where: {
-            ...(f !== "all" && ["ACTIVE", "CLOSED", "CANCELLED"].includes(f) ? { status: f as ContractStatus } : {}),
-            ...(q
-              ? {
-                  OR: [
-                    ...(Number.isFinite(numQuery) ? [{ number: numQuery }] : []),
-                    { productName: { contains: q, mode: "insensitive" } },
-                    { client: { fullName: { contains: q, mode: "insensitive" } } },
-                    { client: { phone: { contains: q.replace(/\D/g, "") || q } } },
-                    { org: { name: { contains: q, mode: "insensitive" } } },
-                  ],
-                }
-              : {}),
-          },
-          include: {
-            org: { select: { id: true, name: true, contractPrefix: true } },
-            client: { select: { fullName: true, phone: true } },
-            payments: { select: { amount: true } },
-          },
-          orderBy: { createdAt: "desc" },
-          take: 100,
-        })
-      : [];
+  const contracts = await prisma.contract.findMany({
+    where: {
+      ...orgWhere,
+      ...(f !== "all" ? { status: f } : {}),
+      ...(q
+        ? {
+            OR: [
+              ...(Number.isFinite(numQuery) ? [{ number: numQuery }] : []),
+              { productName: { contains: q, mode: "insensitive" } },
+              { client: { fullName: { contains: q, mode: "insensitive" } } },
+              { client: { phone: { contains: q.replace(/\D/g, "") || q } } },
+              { org: { name: { contains: q, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+    },
+    include: {
+      org: { select: { id: true, name: true, contractPrefix: true } },
+      client: { select: { fullName: true, phone: true } },
+      payments: { select: { amount: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
 
-  const applications =
-    view === "applications"
-      ? await prisma.application.findMany({
-          where: {
-            ...(f !== "all" ? { status: f as ApplicationStatus } : {}),
-            ...(q
-              ? {
-                  OR: [
-                    { fullName: { contains: q, mode: "insensitive" } },
-                    { phone: { contains: q.replace(/\D/g, "") || q } },
-                    { productName: { contains: q, mode: "insensitive" } },
-                    { org: { name: { contains: q, mode: "insensitive" } } },
-                  ],
-                }
-              : {}),
-          },
-          include: {
-            org: { select: { id: true, name: true } },
-          },
-          orderBy: { createdAt: "desc" },
-          take: 100,
-        })
-      : [];
+  const selectedOrgName = orgId ? orgs.find((o) => o.id === orgId)?.name : null;
 
   return (
     <div className="space-y-5">
       <Flash ok={sp.ok} err={sp.err} />
 
       <PageHeader
-        title="Договоры и заявки"
-        subtitle="Сквозной реестр всех договоров рассрочки и заявок по всем компаниям платформы"
+        title="Договоры"
+        subtitle={
+          selectedOrgName
+            ? "Договоры рассрочки компании «" + selectedOrgName + "» · показано " + contracts.length
+            : "Сквозной реестр договоров рассрочки всех компаний платформы · всего " + totalContracts
+        }
         actions={
           <div className="flex flex-wrap gap-2">
+            <Link href={orgId ? "/admin/applications?orgId=" + orgId : "/admin/applications"} className="btn-sec btn-sm">
+              Заявки →
+            </Link>
             <a href="/api/admin/export/contracts" className="btn-sec btn-sm">
-              Скачать CSV договоров
+              Скачать CSV
             </a>
-            <form className="flex gap-2">
-              <input type="hidden" name="view" value={view} />
-              {f !== "all" && <input type="hidden" name="f" value={f} />}
-              <input name="q" defaultValue={q} placeholder="№, клиент, товар, компания..." className="input" />
-              <button className="btn-sec">Найти</button>
-            </form>
           </div>
         }
       />
@@ -173,288 +150,172 @@ export default async function AdminContractsPage({
           hint={"Активных: " + activeCount + " · Закрытых: " + closedCount + " · Отм.: " + cancelledCount}
           accent="mint"
         />
-        <Stat label="Общая сумма портфеля" value={formatRub(nonCancelledSum)} accent="sky" />
-        <Stat label="Оплачено всего" value={formatRub(paidTotal)} hint={"Остаток: " + formatRub(remainingTotal)} tone="good" accent="lavender" />
+        <Stat label="Сумма портфеля" value={formatRub(nonCancelledSum)} hint="Без отменённых" accent="sky" />
+        <Stat
+          label="Оплачено всего"
+          value={formatRub(paidTotal)}
+          hint={"Остаток: " + formatRub(remainingTotal)}
+          tone="good"
+          accent="lavender"
+        />
         <Stat
           label="Просрочено по графику"
           value={formatRub(overdueAmount)}
-          hint={"Заявок всего: " + totalApps}
+          hint="Без пеней и штрафов (халяль)"
           tone={overdueAmount > 0 ? "bad" : "good"}
           accent="peach"
         />
       </div>
 
-      {/* View Switch */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5">
-          <Link
-            href="/admin/contracts?view=contracts"
-            className={
-              "rounded-full px-4 py-2 text-xs font-semibold transition " +
-              (view === "contracts"
-                ? "bg-[#0e3627] text-white dark:bg-emerald-500 dark:text-[#071a12]"
-                : "bg-white/80 text-[#355245] hover:bg-white dark:bg-emerald-950/50 dark:text-emerald-200/80")
-            }
-          >
-            Договоры ({totalContracts})
-          </Link>
-          <Link
-            href="/admin/contracts?view=applications"
-            className={
-              "rounded-full px-4 py-2 text-xs font-semibold transition " +
-              (view === "applications"
-                ? "bg-[#0e3627] text-white dark:bg-emerald-500 dark:text-[#071a12]"
-                : "bg-white/80 text-[#355245] hover:bg-white dark:bg-emerald-950/50 dark:text-emerald-200/80")
-            }
-          >
-            Заявки ({totalApps})
-          </Link>
-        </div>
-
-        {view === "contracts" ? (
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ["all", "Все"],
-                ["ACTIVE", "Активные"],
-                ["CLOSED", "Закрытые"],
-                ["CANCELLED", "Отменённые"],
-              ] as const
-            ).map(([k, label]) => (
-              <Link
-                key={k}
-                href={"/admin/contracts?view=contracts&f=" + k + (q ? "&q=" + encodeURIComponent(q) : "")}
-                className={
-                  "rounded-full px-3 py-1 text-xs font-semibold transition " +
-                  (f === k
-                    ? "bg-emerald-600 text-white"
-                    : "bg-white/75 text-[#355245] hover:bg-white dark:bg-emerald-950/40 dark:text-emerald-200/75")
-                }
-              >
-                {label}
-              </Link>
+      <Card>
+        <form method="get" className="flex flex-wrap items-center gap-2">
+          <select name="orgId" defaultValue={orgId} className="inp w-full sm:w-56">
+            <option value="">Все компании</option>
+            {orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
             ))}
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            <Link
-              href={"/admin/contracts?view=applications" + (q ? "&q=" + encodeURIComponent(q) : "")}
-              className={
-                "rounded-full px-3 py-1 text-xs font-semibold transition " +
-                (f === "all"
-                  ? "bg-emerald-600 text-white"
-                  : "bg-white/75 text-[#355245] hover:bg-white dark:bg-emerald-950/40 dark:text-emerald-200/75")
-              }
-            >
-              Все
+          </select>
+          <select name="f" defaultValue={f} className="inp w-full sm:w-44">
+            <option value="all">Все статусы</option>
+            <option value="ACTIVE">Активные</option>
+            <option value="CLOSED">Закрытые</option>
+            <option value="CANCELLED">Отменённые</option>
+          </select>
+          <input
+            name="q"
+            defaultValue={q}
+            placeholder="Поиск: № договора, клиент, телефон, товар..."
+            className="inp min-w-[200px] flex-1"
+          />
+          <button type="submit" className="btn btn-sm">
+            Применить
+          </button>
+          {(orgId || f !== "all" || q) && (
+            <Link href="/admin/contracts" className="btn-sec btn-sm">
+              Сбросить
             </Link>
-            {(["NEW", "IN_REVIEW", "APPROVED", "CONTRACTED", "REJECTED", "CANCELLED"] as ApplicationStatus[]).map((st) => (
-              <Link
-                key={st}
-                href={"/admin/contracts?view=applications&f=" + st + (q ? "&q=" + encodeURIComponent(q) : "")}
-                className={
-                  "rounded-full px-3 py-1 text-xs font-semibold transition " +
-                  (f === st
-                    ? "bg-emerald-600 text-white"
-                    : "bg-white/75 text-[#355245] hover:bg-white dark:bg-emerald-950/40 dark:text-emerald-200/75")
-                }
-              >
-                {APP_STATUS_LABEL[st]}
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {view === "contracts" ? (
-        <Card title={"Договоры (последние " + contracts.length + ")"}>
-          {contracts.length === 0 ? (
-            <Empty>Договоры не найдены</Empty>
-          ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <th>№ и дата</th>
-                  <th>Компания</th>
-                  <th>Клиент</th>
-                  <th>Товар</th>
-                  <th>Сумма</th>
-                  <th>Оплачено / Остаток</th>
-                  <th>Статус</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {contracts.map((c) => {
-                  const paid = c.payments.reduce((a, b) => a + b.amount, 0) + c.downPayment;
-                  const left = Math.max(0, c.total - c.payoffDiscount - paid);
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        <div className="font-mono text-xs font-bold">{c.org.contractPrefix + c.number}</div>
-                        <div className="muted text-[11px]">{formatDate(c.startDate)}</div>
-                      </td>
-                      <td>
-                        <Link
-                          href={"/admin/companies/" + c.org.id}
-                          className="text-xs font-semibold text-[#116b35] hover:underline dark:text-emerald-300"
-                        >
-                          {c.org.name}
-                        </Link>
-                      </td>
-                      <td className="text-xs">
-                        <div className="font-semibold">{c.client.fullName}</div>
-                        <div className="muted">{formatPhone(c.client.phone)}</div>
-                      </td>
-                      <td className="text-xs">
-                        <div className="font-medium">{c.productName}</div>
-                        <div className="muted">{c.termMonths} мес.</div>
-                      </td>
-                      <td>
-                        <Money v={c.total} className="font-semibold" />
-                      </td>
-                      <td className="text-xs">
-                        <div className="text-[#148f47] dark:text-emerald-400">
-                          <Money v={paid} />
-                        </div>
-                        <div className="muted">
-                          ост. <Money v={left} />
-                        </div>
-                      </td>
-                      <td>
-                        <Badge tone={CONTRACT_TONE[c.status]}>{CONTRACT_LABEL[c.status]}</Badge>
-                      </td>
-                      <td className="text-right">
-                        <div className="flex flex-wrap justify-end gap-1.5">
-                          <a
-                            href={"/api/contracts/" + c.id + "/pdf"}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-sec btn-sm"
-                            title="Скачать PDF договора Мурабаха"
-                          >
-                            PDF
-                          </a>
-                          {c.status === "ACTIVE" ? (
-                            <>
-                              <form action={adminSetContractStatus.bind(null, c.id, "CLOSED")}>
-                                <SubmitButton
-                                  className="btn-sec btn-sm"
-                                  confirm={"Отметить договор " + c.org.contractPrefix + c.number + " закрытым?"}
-                                >
-                                  Закрыть
-                                </SubmitButton>
-                              </form>
-                              <form action={adminSetContractStatus.bind(null, c.id, "CANCELLED")}>
-                                <SubmitButton
-                                  className="btn-sec btn-sm text-rose-600"
-                                  confirm={"Отменить договор " + c.org.contractPrefix + c.number + "?"}
-                                >
-                                  Отменить
-                                </SubmitButton>
-                              </form>
-                            </>
-                          ) : (
-                            <form action={adminSetContractStatus.bind(null, c.id, "ACTIVE")}>
-                              <SubmitButton className="btn-sec btn-sm">Вернуть</SubmitButton>
-                            </form>
-                          )}
-                          {hasAdminPermission(admin.role, "companies.delete") && (
-                            <form action={adminDeleteContract.bind(null, c.id, contractsBack)}>
-                              <SubmitButton
-                                className="btn-danger btn-sm"
-                                confirm={"Удалить договор " + c.org.contractPrefix + c.number + " вместе с графиком и оплатами навсегда?"}
-                              >
-                                Удалить
-                              </SubmitButton>
-                            </form>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
           )}
-        </Card>
-      ) : (
-        <Card title={"Заявки (последние " + applications.length + ")"}>
-          {applications.length === 0 ? (
-            <Empty>Заявки не найдены</Empty>
-          ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <th>Дата</th>
-                  <th>Компания</th>
-                  <th>Заявитель</th>
-                  <th>Товар и цена</th>
-                  <th>Источник</th>
-                  <th>Статус</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {applications.map((a) => (
-                  <tr key={a.id}>
-                    <td className="text-xs">{formatDate(a.createdAt)}</td>
+        </form>
+      </Card>
+
+      <Card title={"Реестр договоров (" + contracts.length + ")"}>
+        {contracts.length === 0 ? (
+          <Empty>Договоры по заданным параметрам не найдены.</Empty>
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                <th>№ и дата</th>
+                <th>Компания</th>
+                <th>Клиент</th>
+                <th>Товар</th>
+                <th className="text-right">Сумма</th>
+                <th className="text-right">Оплачено / Остаток</th>
+                <th>Статус</th>
+                <th className="text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              {contracts.map((c) => {
+                const paid = c.payments.reduce((a, b) => a + b.amount, 0) + c.downPayment;
+                const left = Math.max(0, c.total - c.payoffDiscount - paid);
+                return (
+                  <tr key={c.id}>
+                    <td className="whitespace-nowrap">
+                      <div className="font-mono text-xs font-bold tabular-nums">{c.org.contractPrefix + c.number}</div>
+                      <div className="muted text-[11px] tabular-nums">{formatDate(c.startDate)}</div>
+                    </td>
                     <td>
                       <Link
-                        href={"/admin/companies/" + a.org.id}
+                        href={"/admin/companies/" + c.org.id}
                         className="text-xs font-semibold text-[#116b35] hover:underline dark:text-emerald-300"
                       >
-                        {a.org.name}
+                        {c.org.name}
                       </Link>
                     </td>
                     <td className="text-xs">
-                      <div className="font-semibold">{a.fullName}</div>
-                      <div className="muted">{formatPhone(a.phone)}</div>
+                      <div className="font-semibold">{c.client.fullName}</div>
+                      <div className="muted tabular-nums">{formatPhone(c.client.phone)}</div>
                     </td>
                     <td className="text-xs">
-                      <div className="font-medium">{a.productName}</div>
+                      <div className="font-medium">{c.productName}</div>
+                      <div className="muted tabular-nums">{c.termMonths} мес.</div>
+                    </td>
+                    <td className="whitespace-nowrap text-right tabular-nums">
+                      <Money v={c.total} className="font-semibold" />
+                    </td>
+                    <td className="whitespace-nowrap text-right text-xs tabular-nums">
+                      <div className="text-[#148f47] dark:text-emerald-400">
+                        <Money v={paid} />
+                      </div>
                       <div className="muted">
-                        <Money v={a.price} /> · {a.termMonths} мес.
+                        ост. <Money v={left} />
                       </div>
                     </td>
-                    <td className="text-xs">
-                      <Badge tone="slate">{a.source}</Badge>
-                    </td>
                     <td>
-                      <Badge tone={APP_STATUS_TONE[a.status]}>{APP_STATUS_LABEL[a.status]}</Badge>
+                      <Badge tone={CONTRACT_TONE[c.status]}>{CONTRACT_LABEL[c.status]}</Badge>
                     </td>
                     <td className="text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        <Modal trigger="Статус" title={"Заявка: " + a.fullName} triggerClass="btn-sec btn-sm">
-                          <form action={adminSetApplicationStatus.bind(null, a.id)} className="space-y-3">
-                            <input type="hidden" name="returnTo" value={appsBack} />
-                            <label className="block text-xs">
-                              <span className="muted">Статус заявки</span>
-                              <select name="status" defaultValue={a.status} className="input mt-1">
-                                {(Object.keys(APP_STATUS_LABEL) as ApplicationStatus[]).map((st) => (
-                                  <option key={st} value={st}>
-                                    {APP_STATUS_LABEL[st]}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <SubmitButton className="btn w-full">Сохранить статус</SubmitButton>
+                        <a
+                          href={"/api/contracts/" + c.id + "/pdf"}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-sec btn-sm"
+                          title="Скачать PDF договора Мурабаха"
+                        >
+                          PDF
+                        </a>
+                        {c.status === "ACTIVE" ? (
+                          <>
+                            <form action={adminSetContractStatus.bind(null, c.id, "CLOSED")}>
+                              <SubmitButton
+                                className="btn-sec btn-sm"
+                                confirm={"Отметить договор " + c.org.contractPrefix + c.number + " закрытым?"}
+                              >
+                                Закрыть
+                              </SubmitButton>
+                            </form>
+                            <form action={adminSetContractStatus.bind(null, c.id, "CANCELLED")}>
+                              <SubmitButton
+                                className="btn-sec btn-sm text-rose-600"
+                                confirm={"Отменить договор " + c.org.contractPrefix + c.number + "?"}
+                              >
+                                Отменить
+                              </SubmitButton>
+                            </form>
+                          </>
+                        ) : (
+                          <form action={adminSetContractStatus.bind(null, c.id, "ACTIVE")}>
+                            <SubmitButton className="btn-sec btn-sm">Вернуть</SubmitButton>
                           </form>
-                        </Modal>
-                        <form action={adminDeleteApplication.bind(null, a.id, appsBack)}>
-                          <SubmitButton className="btn-danger btn-sm" confirm={"Удалить заявку " + a.fullName + "? Это действие необратимо."}>
-                            Удалить
-                          </SubmitButton>
-                        </form>
+                        )}
+                        {hasAdminPermission(admin.role, "companies.delete") && (
+                          <form action={adminDeleteContract.bind(null, c.id, contractsBack)}>
+                            <SubmitButton
+                              className="btn-danger btn-sm"
+                              confirm={
+                                "Удалить договор " +
+                                c.org.contractPrefix +
+                                c.number +
+                                " вместе с графиком и оплатами навсегда?"
+                              }
+                            >
+                              Удалить
+                            </SubmitButton>
+                          </form>
+                        )}
                       </div>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </Card>
-      )}
+                );
+              })}
+            </tbody>
+          </Table>
+        )}
+      </Card>
     </div>
   );
 }

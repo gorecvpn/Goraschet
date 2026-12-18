@@ -4,6 +4,7 @@ import { ADMIN_ROLE_LABEL, normalizeAdminRole } from "@/lib/adminRbac";
 import { prisma } from "@/lib/db";
 import { computeSubscriptionStatus } from "@/lib/billing";
 import { countActiveAnnouncements } from "@/lib/announcements";
+import { todayDate } from "@/lib/dates";
 import { AdminMobileMenu, AdminNavLinks } from "@/components/AdminShell";
 import { NavLink } from "@/components/NavLink";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -23,7 +24,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
-  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount, activePromosCount] = await Promise.all([
+  const today = todayDate();
+  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount, activePromosCount, newApplicationsCount, overdueContractsCount] = await Promise.all([
     prisma.organization.findMany({
       select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
     }),
@@ -46,6 +48,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     prisma.subscriptionInvoice.count({ where: { status: "PENDING" } }),
     countActiveAnnouncements(),
     prisma.promoCode.count({ where: { active: true } }).catch(() => 0),
+    prisma.application.count({ where: { status: "NEW" } }),
+    prisma.contract.count({
+      where: {
+        status: "ACTIVE",
+        schedule: { some: { dueDate: { lt: today }, paidAmount: { lt: 1 } } },
+      },
+    }),
   ]);
 
   const now = new Date();
@@ -56,6 +65,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const badges: Record<string, number> = {
     "/admin/companies": orgsForBilling.length,
+    "/admin/applications": newApplicationsCount,
+    "/admin/payments": overdueContractsCount,
     "/admin/billing": pendingInvoicesCount + urgentSubscriptionsCount,
     "/admin/promos": activePromosCount,
     "/admin/deals": activeDealsCount,

@@ -228,6 +228,57 @@ export default async function AdminCompanyDetailPage({
         />
       </div>
 
+      {/* Быстрый доступ к данным компании */}
+      <Card title="Быстрый доступ к данным компании">
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={"/admin/clients?orgId=" + org.id}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#0f2d1e]/[0.09] bg-[#f6fbf8] px-3.5 py-2 text-xs font-semibold text-[#0d2118] transition hover:border-emerald-500/40 hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-white dark:hover:bg-emerald-900/50"
+          >
+            <span>Клиенты</span>
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-[#116b35] tabular-nums dark:text-emerald-300">
+              {org._count.clients}
+            </span>
+          </Link>
+          <Link
+            href={"/admin/contracts?orgId=" + org.id}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#0f2d1e]/[0.09] bg-[#f6fbf8] px-3.5 py-2 text-xs font-semibold text-[#0d2118] transition hover:border-emerald-500/40 hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-white dark:hover:bg-emerald-900/50"
+          >
+            <span>Договоры</span>
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-[#116b35] tabular-nums dark:text-emerald-300">
+              {org._count.contracts}
+            </span>
+          </Link>
+          <Link
+            href={"/admin/applications?orgId=" + org.id}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#0f2d1e]/[0.09] bg-[#f6fbf8] px-3.5 py-2 text-xs font-semibold text-[#0d2118] transition hover:border-emerald-500/40 hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-white dark:hover:bg-emerald-900/50"
+          >
+            <span>Заявки</span>
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-[#116b35] tabular-nums dark:text-emerald-300">
+              {org._count.applications}
+            </span>
+          </Link>
+          <Link
+            href={"/admin/payments?orgId=" + org.id}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#0f2d1e]/[0.09] bg-[#f6fbf8] px-3.5 py-2 text-xs font-semibold text-[#0d2118] transition hover:border-emerald-500/40 hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-white dark:hover:bg-emerald-900/50"
+          >
+            <span>Оплаты и должники</span>
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-[#116b35] tabular-nums dark:text-emerald-300">
+              {org._count.payments}
+            </span>
+          </Link>
+          <Link
+            href={"/admin/finance?orgId=" + org.id}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#0f2d1e]/[0.09] bg-[#f6fbf8] px-3.5 py-2 text-xs font-semibold text-[#0d2118] transition hover:border-emerald-500/40 hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-white dark:hover:bg-emerald-900/50"
+          >
+            <span>Кассы и активы</span>
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-[#116b35] tabular-nums dark:text-emerald-300">
+              {org._count.cashboxes + org._count.investors + org._count.suppliers + org._count.products}
+            </span>
+          </Link>
+        </div>
+      </Card>
+
       {/* Subscription & Billing Settings + Staff */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Данные компании">
