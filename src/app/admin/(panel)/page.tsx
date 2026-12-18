@@ -5,6 +5,7 @@ import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components
 import { Flash } from "@/components/Flash";
 import { BarChart } from "@/components/BarChart";
 import { daysLeft, effectiveStatus, STATUS_LABEL } from "@/lib/subscription";
+import { getPlanMap } from "@/lib/billing";
 import { getPlan } from "@/lib/plans";
 import { ACTION_LABEL } from "@/lib/audit";
 import { formatDateTime, todayDate } from "@/lib/dates";
@@ -46,6 +47,7 @@ export default async function AdminDashboardPage({
   const since6m = months[0].start;
 
   const [
+    planMap,
     orgs,
     contractAgg,
     activeContractsCount,
@@ -67,6 +69,7 @@ export default async function AdminDashboardPage({
     cashTxAgg,
     unreadMessages,
   ] = await Promise.all([
+    getPlanMap(),
     prisma.organization.findMany({
       include: {
         _count: { select: { clients: true, contracts: true, users: true } },
@@ -76,9 +79,9 @@ export default async function AdminDashboardPage({
       },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.contract.aggregate({ _count: { id: true }, _sum: { total: true, price: true, markup: true } }),
+    prisma.contract.aggregate({ where: { status: { not: "CANCELLED" } }, _count: { id: true }, _sum: { total: true, price: true, markup: true } }),
     prisma.contract.count({ where: { status: "ACTIVE" } }),
-    prisma.payment.aggregate({ _count: { id: true }, _sum: { amount: true } }),
+    prisma.payment.aggregate({ where: { contract: { status: { not: "CANCELLED" } } }, _count: { id: true }, _sum: { amount: true } }),
     prisma.scheduleItem.findMany({
       where: {
         dueDate: { lt: today },
@@ -113,7 +116,7 @@ export default async function AdminDashboardPage({
       select: { createdAt: true, total: true },
     }),
     prisma.payment.findMany({
-      where: { date: { gte: since6m } },
+      where: { date: { gte: since6m }, contract: { status: { not: "CANCELLED" } } },
       select: { date: true, amount: true },
     }),
     prisma.platformFeeAccrual.findMany({
@@ -130,7 +133,7 @@ export default async function AdminDashboardPage({
     }),
     prisma.client.count(),
     prisma.investor.count({ where: { archived: false } }),
-    prisma.cashTransaction.aggregate({ _sum: { amount: true } }),
+    prisma.cashTransaction.aggregate({ where: { cashbox: { archived: false } }, _sum: { amount: true } }),
     prisma.clientMessage.count({ where: { fromClient: true, readAt: null } }),
   ]);
 
@@ -143,10 +146,18 @@ export default async function AdminDashboardPage({
     .filter((x) => x.left !== null && x.left <= 14 && (x.st === "TRIAL" || x.st === "ACTIVE"))
     .sort((a, b) => (a.left ?? 99) - (b.left ?? 99));
 
+  const resolvePlan = (code: string) => {
+    const key = (code || "business").trim().toLowerCase();
+    const dbPlan = planMap.get(key === "start" ? "standard" : key) ?? planMap.get(key);
+    if (dbPlan) return { name: dbPlan.name, priceRub: dbPlan.priceMonthlyRub };
+    const fb = getPlan(code);
+    return { name: fb.name, priceRub: fb.priceRub };
+  };
+
   // Platform revenue (MRR estimate in kopecks + fees)
   const mrrKopecks = orgStates
     .filter((x) => x.st === "ACTIVE" && x.o.billingModel !== "SALES_PERCENT")
-    .reduce((sum, x) => sum + getPlan(x.o.plan).priceRub * 100, 0);
+    .reduce((sum, x) => sum + resolvePlan(x.o.plan).priceRub * 100, 0);
 
   const paidFees = feeGroups.find((g) => g.status === "PAID")?._sum.feeAmount ?? 0;
   const unpaidFees = feeGroups.find((g) => g.status === "UNPAID")?._sum.feeAmount ?? 0;
@@ -189,7 +200,7 @@ export default async function AdminDashboardPage({
     .map((o) => ({
       id: o.id,
       name: o.name,
-      plan: getPlan(o.plan).name,
+      plan: resolvePlan(o.plan).name,
       st: effectiveStatus(o, now),
       contractsCount: o._count.contracts,
       activePortfolio: o.contracts.reduce((a, b) => a + b.total, 0),
@@ -395,7 +406,7 @@ export default async function AdminDashboardPage({
                   <div className="min-w-0">
                     <div className="truncate font-semibold text-[#0f241b] dark:text-white">{o.name}</div>
                     <div className="muted text-xs">
-                      {getPlan(o.plan).name} · {STATUS_LABEL[st]}
+                      {resolvePlan(o.plan).name} · {STATUS_LABEL[st]}
                     </div>
                   </div>
                   <Badge tone={(left ?? 0) <= 3 ? "red" : "amber"}>{left} дн.</Badge>

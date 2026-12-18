@@ -208,12 +208,15 @@ body {
     @apply text-[#567164] dark:text-emerald-100/60;
   }
 
-  .tbl { @apply w-full text-sm; }
-  .tbl th {
-    @apply whitespace-nowrap border-b border-[#0f2d1e]/[0.08] px-2.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#5a7568] dark:border-emerald-400/12 dark:text-emerald-200/55;
+  .tbl { @apply w-full border-collapse text-sm; }
+  .tbl thead th {
+    @apply whitespace-nowrap border-b border-[#0f2d1e]/[0.08] bg-[#f4faf6]/75 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#4e6a5c] first:rounded-l-xl last:rounded-r-xl dark:border-emerald-400/12 dark:bg-emerald-950/45 dark:text-emerald-200/60;
   }
   .tbl td {
-    @apply border-b border-[#0f2d1e]/[0.05] px-2.5 py-3 align-top dark:border-emerald-400/[0.07];
+    @apply border-b border-[#0f2d1e]/[0.05] px-3 py-3 align-top tabular-nums dark:border-emerald-400/[0.07];
+  }
+  .tbl tbody tr:last-child td {
+    @apply border-b-0;
   }
   .tbl tbody tr {
     @apply transition-colors duration-150 hover:bg-emerald-50/55 dark:hover:bg-emerald-950/35;

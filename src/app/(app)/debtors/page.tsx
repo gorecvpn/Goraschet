@@ -6,6 +6,7 @@ import { PageHeader, Card, Empty, Table, Money, Badge, Stat } from "@/components
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { todayDate, formatDate } from "@/lib/dates";
+import { formatRub } from "@/lib/money";
 import { contractState } from "@/lib/stats";
 import { formatPhone } from "@/lib/normalize";
 import { remindNow } from "../contracts/actions";
@@ -45,7 +46,7 @@ export default async function DebtorsPage({ searchParams }: { searchParams: Prom
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
-      <PageHeader title="Должники" subtitle={"Всего просрочено: " + (totalOverdue / 100).toLocaleString("ru-RU") + " ₽ · без штрафов и процентов"} actions={u.role === "OWNER" && <a href="/api/export/debtors?format=xlsx" className="btn-sec">Excel</a>} />
+      <PageHeader title="Должники" subtitle={"Всего просрочено: " + formatRub(totalOverdue) + " · без штрафов и процентов"} actions={u.role === "OWNER" && <a href="/api/export/debtors?format=xlsx" className="btn-sec">Excel</a>} />
       <div className="stagger mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {buckets.map((b) => <Stat key={b.label} label={"Просрочка " + b.label} value={<Money v={b.sum} />} tone={b.sum ? "bad" : "default"} />)}
       </div>
@@ -67,7 +68,7 @@ export default async function DebtorsPage({ searchParams }: { searchParams: Prom
                   <td>{s.overdueDays ? <Badge tone={s.overdueDays > 30 ? "red" : "amber"}>{s.overdueDays}</Badge> : "—"}</td>
                   <td className="muted hidden text-xs md:table-cell">{lastContact ? formatDate(lastContact.createdAt) + (lastContact.text ? " · " + lastContact.text.slice(0, 40) : "") : "не было"}{ds.reason && <div className="text-xs text-amber-700 dark:text-amber-400">{ds.reason}</div>}</td>
                   <td className="muted hidden text-xs lg:table-cell">{c.manager?.name ?? "—"}</td>
-                  <td className="hidden sm:table-cell">{promise ? <Badge tone={brokenPromise ? "red" : "amber"}>{formatDate(promise.promiseDate)}{promise.promiseAmount ? " · " + (promise.promiseAmount / 100).toLocaleString("ru-RU") + " ₽" : ""}</Badge> : "—"}</td>
+                  <td className="hidden sm:table-cell">{promise ? <Badge tone={brokenPromise ? "red" : "amber"}>{formatDate(promise.promiseDate)}{promise.promiseAmount ? " · " + formatRub(promise.promiseAmount) : ""}</Badge> : "—"}</td>
                   <td className="no-print whitespace-nowrap text-right">
                     <form action={remindNow.bind(null, c.id)} className="inline"><SubmitButton className="btn-sec btn-sm">WhatsApp</SubmitButton></form>{" "}
                     <Link href={"/contracts/" + c.id + "#work"} className="btn-sec btn-sm">Записать</Link>

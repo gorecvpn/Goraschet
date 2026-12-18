@@ -5,6 +5,7 @@ import { BarChart } from "@/components/BarChart";
 import { todayDate, startOfMonth, endOfMonth, parseDate, toISODate } from "@/lib/dates";
 import { profitFromPayments, expensesIn, monthlySeries, investorBalance, monthLabel } from "@/lib/stats";
 import { totalSupplierDebt } from "@/lib/suppliers";
+import { formatRub } from "@/lib/money";
 
 export const metadata = { title: "Прибыль" };
 
@@ -39,12 +40,12 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
       <PageHeader title="Прибыль" subtitle="Маржа из полученных оплат минус доля инвесторов и расходы" actions={<form className="flex gap-2"><input type="month" name="month" defaultValue={month} className="input" /><button className="btn-sec">Показать</button></form>} />
       <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={"Чистая прибыль за " + monthLabel(month)} value={<Money v={net} />} tone={net >= 0 ? "good" : "bad"} />
-        <Stat label="Маржа из оплат" value={<Money v={p.margin} />} hint={"из собранных " + (p.collected / 100).toLocaleString("ru-RU") + " ₽"} />
+        <Stat label="Маржа из оплат" value={<Money v={p.margin} />} hint={"из собранных " + formatRub(p.collected)} />
         <Stat label="Доля инвесторов" value={<Money v={p.investorShare} />} />
         <Stat label="Расходы" value={<Money v={exp} />} tone={exp ? "warn" : "default"} />
         <Stat label="Можно забрать сейчас" value={<Money v={Math.max(0, cash - owedCash - supplierDebt)} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" />
         <Stat label="В кассах" value={<Money v={cash} />} />
-        <Stat label="Капитал инвесторов" value={<Money v={owed} />} hint={"из них в кассах " + (owedCash / 100).toLocaleString("ru-RU") + " ₽"} />
+        <Stat label="Капитал инвесторов" value={<Money v={owed} />} hint={"из них в кассах " + formatRub(owedCash)} />
         {supplierDebt > 0 && <Stat label="Долг поставщикам" value={<Money v={supplierDebt} />} tone="warn" href="/suppliers" />}
         <Stat label="Изъято за месяц" value={<Money v={withdrawnMonth} />} />
       </div>

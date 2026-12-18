@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { str, opt, money, percent, date, bool } from "@/lib/form";
+import { formatRub } from "@/lib/money";
 import { loadInvestorBooks } from "@/lib/funding";
 import { summarizeInvestor } from "@/lib/investors";
 import { normalizePhone } from "@/lib/normalize";
@@ -71,7 +72,7 @@ export async function payoutInvestor(id: string, fd: FormData) {
     const s = summarizeInvestor(inv, books.contracts, books.txs);
     const amount = opt(fd, "amount") ? money(fd, "amount") : s.payable;
     if (amount <= 0) throw new Error("Нечего выплачивать");
-    if (amount > Math.max(0, s.free)) throw new Error("Сумма больше свободных денег инвестора (" + (Math.max(0, s.free) / 100).toLocaleString("ru-RU") + " ₽): остальное ещё работает в договорах");
+    if (amount > Math.max(0, s.free)) throw new Error("Сумма больше свободных денег инвестора (" + formatRub(Math.max(0, s.free)) + "): остальное ещё работает в договорах");
     const b = await prisma.cashbox.findFirstOrThrow({ where: { id: str(fd, "cashboxId"), orgId: u.orgId, archived: false } });
     const t = await prisma.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: b.id, investorId: inv.id, type: "INVESTOR_OUT", amount: -amount, date: date(fd, "date"), note: "Выплата: " + inv.name, userId: u.id } });
     await audit(u, "investor.payout", "investor", inv.id, { amount, tx: t.id });

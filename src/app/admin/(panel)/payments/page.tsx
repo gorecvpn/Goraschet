@@ -68,6 +68,7 @@ export default async function AdminPaymentsPage({
   const returnTo = "/admin/payments" + (returnParams.toString() ? "?" + returnParams.toString() : "");
 
   const paymentWhere: Prisma.PaymentWhereInput = {
+    contract: { status: { not: "CANCELLED" } },
     ...(orgId ? { orgId } : {}),
     ...(periodSince ? { date: { gte: periodSince } } : {}),
     ...(q

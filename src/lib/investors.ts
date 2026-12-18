@@ -65,8 +65,10 @@ export interface Position { contractId: string; capital: number; returned: numbe
 /** Позиция инвестора в одном договоре: вложено, вернулось, ещё в работе, его прибыль. */
 export function positionOf(c: ContractForInvest, part: FundingLike): Position {
   const returned = Math.round(part.amount * repaidFraction(c));
-  const profit = c.status === "CANCELLED" ? 0 : shareOf(Math.round((realizedProfit(c, collectedOf(c)) * part.sharePpm) / PPM), part.profitShareBp);
-  return { contractId: c.id, capital: part.amount, returned, inDeal: c.status === "ACTIVE" ? part.amount - returned : 0, profit, sharePpm: part.sharePpm, profitShareBp: part.profitShareBp };
+  const safeSharePpm = Math.max(0, Math.min(PPM, part.sharePpm));
+  const safeProfitBp = Math.max(0, Math.min(10000, part.profitShareBp));
+  const profit = c.status === "CANCELLED" ? 0 : shareOf(Math.round((realizedProfit(c, collectedOf(c)) * safeSharePpm) / PPM), safeProfitBp);
+  return { contractId: c.id, capital: part.amount, returned, inDeal: c.status === "ACTIVE" ? part.amount - returned : 0, profit, sharePpm: safeSharePpm, profitShareBp: safeProfitBp };
 }
 
 export interface InvestorSummary {
@@ -130,7 +132,32 @@ export function allocateFunding(need: number, pool: { investorId: string; availa
     if (left <= 0) break;
     if (r.amount < r.p.available) { r.amount++; left--; }
   }
-  return raw.filter((r) => r.amount > 0).map((r) => ({ investorId: r.p.investorId, amount: r.amount, sharePpm: Math.round((r.amount * PPM) / need), profitShareBp: r.p.profitShareBp }));
+  // Распределяем sharePpm методом наибольшего остатка, чтобы сумма долей никогда не превышала 100% (PPM).
+  const active = raw.filter((r) => r.amount > 0);
+  const targetPpm = take === need ? PPM : Math.min(PPM, Math.round((take * PPM) / need));
+  const ppmRaw = active.map((r) => {
+    const exact = (r.amount * PPM) / need;
+    return { r, ppm: Math.floor(exact), frac: exact - Math.floor(exact) };
+  });
+  let ppmLeft = targetPpm - ppmRaw.reduce((s, x) => s + x.ppm, 0);
+  if (ppmLeft > 0) {
+    for (const x of [...ppmRaw].sort((a, b) => b.frac - a.frac)) {
+      if (ppmLeft <= 0) break;
+      x.ppm++;
+      ppmLeft--;
+    }
+  } else if (ppmLeft < 0) {
+    for (const x of [...ppmRaw].sort((a, b) => a.frac - b.frac)) {
+      if (ppmLeft >= 0) break;
+      if (x.ppm > 0) { x.ppm--; ppmLeft++; }
+    }
+  }
+  return ppmRaw.map(({ r, ppm }) => ({
+    investorId: r.p.investorId,
+    amount: r.amount,
+    sharePpm: ppm,
+    profitShareBp: Math.max(0, Math.min(10000, r.p.profitShareBp)),
+  }));
 }
 
 /** Доля каждого в общем капитале инвесторов, сотые доли процента. */

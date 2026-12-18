@@ -175,7 +175,7 @@ export default async function AdminFinancePage({
       )
     : reminders;
 
-  const totalCashBalance = filteredCashboxes.reduce((sum, c) => sum + (cashBalanceMap.get(c.id) ?? 0), 0);
+  const totalCashBalance = filteredCashboxes.filter((c) => !c.archived).reduce((sum, c) => sum + (cashBalanceMap.get(c.id) ?? 0), 0);
   const activeProductsCount = filteredProducts.filter((p) => p.active && p.inStorefront).length;
   const remindersSentCount = filteredReminders.filter((r) => r.status === "SENT").length;
   const remindersFailedCount = filteredReminders.filter((r) => r.status === "FAILED").length;

@@ -18,7 +18,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const to = safe(sp.to, today);
   const cashboxes = await prisma.cashbox.findMany({ where: cashboxScope(u) });
   const list = await prisma.payment.findMany({
-    where: { orgId: u.orgId, contract: contractScope(u), date: { gte: from, lte: to }, ...(sp.cashbox ? { cashboxId: sp.cashbox } : {}), ...(u.role === "CASHIER" ? { cashboxId: { in: cashboxes.map((b) => b.id) } } : {}) },
+    where: { orgId: u.orgId, contract: { ...contractScope(u), status: { not: "CANCELLED" } }, date: { gte: from, lte: to }, ...(sp.cashbox ? { cashboxId: sp.cashbox } : {}), ...(u.role === "CASHIER" ? { cashboxId: { in: cashboxes.map((b) => b.id) } } : {}) },
     include: { contract: { include: { client: true } }, cashbox: true, user: true },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 1000,
   });
@@ -42,14 +42,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </form>
         {list.length === 0 ? <Empty>Оплат за период нет</Empty> : (
           <Table>
-            <thead><tr><th>Дата</th><th>Клиент</th><th>Договор</th><th>Сумма</th><th className="hidden sm:table-cell">Вид</th><th className="hidden md:table-cell">Касса</th><th className="hidden lg:table-cell">Принял</th></tr></thead>
+            <thead><tr><th>Дата</th><th>Клиент</th><th>Договор</th><th className="text-right">Сумма</th><th className="hidden sm:table-cell">Вид</th><th className="hidden md:table-cell">Касса</th><th className="hidden lg:table-cell">Принял</th></tr></thead>
             <tbody>
               {list.map((p) => (
                 <tr key={p.id}>
                   <td className="whitespace-nowrap">{formatDate(p.date)}</td>
                   <td>{p.contract.client.fullName}</td>
                   <td><Link className="link" href={"/contracts/" + p.contractId}>{u.org.contractPrefix}{p.contract.number}</Link></td>
-                  <td><Link href={"/payments/" + p.id + "/receipt"}><Money v={p.amount} className="font-medium" /></Link></td>
+                  <td className="text-right"><Link href={"/payments/" + p.id + "/receipt"}><Money v={p.amount} className="font-semibold text-[#148f47] dark:text-emerald-400" /></Link></td>
                   <td className="hidden sm:table-cell">{PAYMENT_KIND_LABEL[p.kind]}</td>
                   <td className="hidden md:table-cell">{p.cashbox?.name ?? "—"}</td>
                   <td className="muted hidden lg:table-cell">{p.user?.name ?? "—"}</td>

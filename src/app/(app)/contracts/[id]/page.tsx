@@ -15,7 +15,7 @@ import {
 } from "@/lib/paymentReminders";
 import { todayDate, formatDate, formatDateTime, toISODate } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
-import { realizedProfit, formatBp } from "@/lib/money";
+import { realizedProfit, formatBp, formatRub } from "@/lib/money";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
 import { formatPhone } from "@/lib/normalize";
 import { appUrl } from "@/lib/url";
@@ -86,7 +86,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         }
       />
       <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Сумма договора" value={<Money v={c.total} />} hint={"наценка " + (c.markup / 100).toLocaleString("ru-RU") + " ₽" + (c.markupBp ? " · " + formatBp(c.markupBp) + (c.markupPeriod === "MONTH" ? "/мес" : "") : "")} />
+        <Stat label="Сумма договора" value={<Money v={c.total} />} hint={"наценка " + formatRub(c.markup) + (c.markupBp ? " · " + formatBp(c.markupBp) + (c.markupPeriod === "MONTH" ? "/мес" : "") : "")} />
         <Stat label="Оплачено" value={<Money v={s.collected} />} tone="good" hint={<Progress value={s.collected} max={c.total - c.payoffDiscount} />} />
         <Stat label="Остаток" value={<Money v={s.remaining} />} hint={s.nextDue ? "след.: " + formatDate(s.nextDue.dueDate) : undefined} />
         <Stat label="Просрочено" value={<Money v={s.overdueAmount} />} tone={s.overdueAmount ? "bad" : "default"} hint={s.overdueAmount ? s.overdueCount + " платеж(а), " + s.overdueDays + " дн." : "без штрафов"} />

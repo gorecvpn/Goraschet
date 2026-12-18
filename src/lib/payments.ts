@@ -20,7 +20,7 @@ async function getActiveContract(u: CurrentUser, contractId: string) {
 }
 
 export async function addPayment(u: CurrentUser, p: { contractId: string; amount: number; cashboxId: string; date: Date; note?: string | null }) {
-  if (p.amount <= 0) throw new Error("Сумма должна быть больше нуля");
+  if (!Number.isInteger(p.amount) || p.amount <= 0) throw new Error("Сумма должна быть больше нуля");
   const c = await getActiveContract(u, p.contractId);
   await getCashbox(u, p.cashboxId);
   const remaining = overdueInfo(c.schedule, todayDate()).remaining;

@@ -3,7 +3,8 @@
 import { addMonths, addDays, diffDays } from "./dates";
 
 export function formatRub(kopecks: number | null | undefined): string {
-  const k = kopecks ?? 0;
+  const raw = kopecks ?? 0;
+  const k = Number.isFinite(raw) ? Math.round(raw) : 0;
   const sign = k < 0 ? "−" : "";
   const abs = Math.abs(k);
   const rub = Math.floor(abs / 100);
@@ -188,8 +189,8 @@ export function allocate(items: AllocItem[], credits: Credit[]): AllocResult {
   let i = 0;
   let overpaid = 0;
   for (const c of sorted) {
-    if (c.amount < 0) throw new Error("Отрицательная оплата");
-    let left = c.amount;
+    if (!Number.isFinite(c.amount) || c.amount < 0) throw new Error("Отрицательная оплата");
+    let left = Math.round(c.amount);
     while (left > 0 && i < items.length) {
       const need = items[i].amount - paid[i];
       const take = Math.min(need, left);
@@ -251,9 +252,10 @@ export function earlyPayoff(remaining: number, discount: number): { toPay: numbe
  */
 export function realizedProfit(c: { total: number; markup: number; purchasePrice: number; payoffDiscount: number }, collected: number): number {
   const effTotal = c.total - c.payoffDiscount;
-  if (effTotal <= 0) return 0;
+  if (effTotal <= 0 || !Number.isFinite(collected) || collected <= 0) return 0;
+  const bounded = Math.min(collected, effTotal);
   const margin = c.purchasePrice > 0 ? effTotal - c.purchasePrice : c.markup - c.payoffDiscount;
-  return Math.round((collected * margin) / effTotal);
+  return Math.round((bounded * margin) / effTotal);
 }
 
 export function shareOf(amount: number, bp: number): number {

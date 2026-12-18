@@ -8,7 +8,7 @@ export const NAV: NavItem[] = [
   { href: "/clients", label: "Клиенты", icon: "☺", group: "Работа" },
   { href: "/contracts", label: "Договоры", icon: "▤", group: "Работа" },
   { href: "/applications", label: "Заявки", icon: "✉", roles: ["OWNER", "MANAGER"], group: "Работа" },
-  { href: "/exchange", label: "Биржа заявок", icon: "⇄", roles: ["OWNER", "MANAGER"], group: "Работа" },
+  { href: "/exchange", label: "Биржа Мурабаха", icon: "⇄", roles: ["OWNER", "MANAGER"], group: "Работа" },
   { href: "/inbox", label: "Обращения", icon: "✎", roles: ["OWNER", "MANAGER", "COLLECTOR"], group: "Работа" },
   { href: "/payments", label: "Оплаты", icon: "₽", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
   { href: "/debtors", label: "Должники", icon: "⚑", group: "Работа" },

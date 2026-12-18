@@ -98,7 +98,11 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function Table({ children }: { children: ReactNode }) {
-  return <div className="-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6"><table className="tbl">{children}</table></div>;
+  return (
+    <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6">
+      <table className="tbl">{children}</table>
+    </div>
+  );
 }
 
 export function Progress({ value, max, tone = "brand" }: { value: number; max: number; tone?: "brand" | "red" }) {

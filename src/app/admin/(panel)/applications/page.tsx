@@ -14,6 +14,7 @@ import {
   adminUpdateApplication,
 } from "../../actions";
 import { formatDate } from "@/lib/dates";
+import { formatRub } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
 import { APP_STATUS_LABEL } from "@/lib/applications";
 
@@ -193,7 +194,7 @@ export default async function AdminApplicationsPage({
                     <div className="font-medium">{a.productName}</div>
                     <div className="muted text-xs tabular-nums">
                       Срок: {a.termMonths} мес.
-                      {a.downPayment > 0 ? " · Взнос: " + (a.downPayment / 100).toLocaleString("ru-RU") + " ₽" : ""}
+                      {a.downPayment > 0 ? " · Взнос: " + formatRub(a.downPayment) : ""}
                       {a.contract ? " · Договор №" + a.org.contractPrefix + a.contract.number : ""}
                     </div>
                     {a.note && <div className="muted mt-0.5 text-xs">Комментарий: {a.note}</div>}

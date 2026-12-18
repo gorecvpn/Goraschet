@@ -51,7 +51,7 @@ export default async function AdminContractsPage({
   const today = todayDate();
   const orgWhere = orgId ? { orgId } : {};
 
-  const [orgs, contractGroups, totalPaymentsAgg, overdueItems] = await Promise.all([
+  const [orgs, contractGroups, totalPaymentsAgg, activeScheduleItems] = await Promise.all([
     prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.contract.groupBy({
       by: ["status"],
@@ -64,8 +64,8 @@ export default async function AdminContractsPage({
       _sum: { amount: true },
     }),
     prisma.scheduleItem.findMany({
-      where: { dueDate: { lt: today }, contract: { status: "ACTIVE", ...orgWhere } },
-      select: { amount: true, paidAmount: true },
+      where: { contract: { status: "ACTIVE", ...orgWhere } },
+      select: { amount: true, paidAmount: true, dueDate: true },
     }),
   ]);
 
@@ -76,15 +76,15 @@ export default async function AdminContractsPage({
   const nonCancelledSum = contractGroups
     .filter((g) => g.status !== "CANCELLED")
     .reduce((a, b) => a + (b._sum.total ?? 0), 0);
-  const downPaymentsSum = contractGroups
-    .filter((g) => g.status !== "CANCELLED")
-    .reduce((a, b) => a + (b._sum.downPayment ?? 0), 0);
-  const discountsSum = contractGroups
-    .filter((g) => g.status !== "CANCELLED")
-    .reduce((a, b) => a + (b._sum.payoffDiscount ?? 0), 0);
-  const paidTotal = (totalPaymentsAgg._sum.amount ?? 0) + downPaymentsSum;
-  const remainingTotal = Math.max(0, nonCancelledSum - discountsSum - paidTotal);
-  const overdueAmount = overdueItems.reduce((a, it) => a + Math.max(0, it.amount - it.paidAmount), 0);
+  // Payment уже включает записи с kind = DOWN_PAYMENT, поэтому повторно downPayment не прибавляем.
+  const paidTotal = totalPaymentsAgg._sum.amount ?? 0;
+  let remainingTotal = 0;
+  let overdueAmount = 0;
+  for (const it of activeScheduleItems) {
+    const left = Math.max(0, it.amount - it.paidAmount);
+    remainingTotal += left;
+    if (it.dueDate.getTime() < today.getTime()) overdueAmount += left;
+  }
 
   const numQuery = Number.parseInt(q.replace(/\D/g, ""), 10);
   const backParams = new URLSearchParams();
@@ -112,7 +112,7 @@ export default async function AdminContractsPage({
     include: {
       org: { select: { id: true, name: true, contractPrefix: true } },
       client: { select: { fullName: true, phone: true } },
-      payments: { select: { amount: true } },
+      payments: { select: { amount: true, kind: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 200,
@@ -219,8 +219,9 @@ export default async function AdminContractsPage({
             </thead>
             <tbody>
               {contracts.map((c) => {
-                const paid = c.payments.reduce((a, b) => a + b.amount, 0) + c.downPayment;
-                const left = Math.max(0, c.total - c.payoffDiscount - paid);
+                const hasDownRow = c.payments.some((p) => p.kind === "DOWN_PAYMENT");
+                const paid = c.payments.reduce((a, b) => a + b.amount, 0) + (hasDownRow ? 0 : c.downPayment);
+                const left = c.status === "ACTIVE" ? Math.max(0, c.total - c.payoffDiscount - paid) : 0;
                 return (
                   <tr key={c.id}>
                     <td className="whitespace-nowrap">

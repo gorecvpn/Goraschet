@@ -8,6 +8,7 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { daysLeft, effectiveStatus, STATUS_LABEL } from "@/lib/subscription";
+import { getPlanMap } from "@/lib/billing";
 import { getPlan, PLANS } from "@/lib/plans";
 import { formatDate, toISODate } from "@/lib/dates";
 import { formatBp } from "@/lib/money";
@@ -33,7 +34,9 @@ export default async function AdminCompaniesPage({
   const f = sp.f ?? "all";
   const now = new Date();
 
-  const orgs = await prisma.organization.findMany({
+  const [planMap, orgs] = await Promise.all([
+    getPlanMap(),
+    prisma.organization.findMany({
     where: q
       ? {
           OR: [
@@ -56,7 +59,12 @@ export default async function AdminCompaniesPage({
     },
     orderBy: { createdAt: "desc" },
     take: 300,
-  });
+  }),
+  ]);
+  const planName = (code: string) => {
+    const key = (code || "business").trim().toLowerCase();
+    return planMap.get(key === "start" ? "standard" : key)?.name ?? planMap.get(key)?.name ?? getPlan(code).name;
+  };
 
   const lastSeen = new Map(
     (
@@ -281,7 +289,7 @@ export default async function AdminCompaniesPage({
                         <Badge tone={st === "ACTIVE" ? "green" : st === "TRIAL" ? "blue" : "red"}>
                           {STATUS_LABEL[st]}
                         </Badge>
-                        <Badge tone="slate">{getPlan(o.plan).name}</Badge>
+                        <Badge tone="slate">{planName(o.plan)}</Badge>
                       </div>
                       <div className="muted mt-1 text-xs">
                         {st === "ACTIVE" && o.paidUntil

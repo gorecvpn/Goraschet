@@ -8,6 +8,7 @@ import { Flash } from "@/components/Flash";
 import { BarChart } from "@/components/BarChart";
 import { SubmitButton } from "@/components/SubmitButton";
 import { daysLeft, effectiveStatus, STATUS_LABEL } from "@/lib/subscription";
+import { getPlanMap } from "@/lib/billing";
 import { getPlan } from "@/lib/plans";
 import { formatDate } from "@/lib/dates";
 import { formatBp, formatRub } from "@/lib/money";
@@ -54,7 +55,8 @@ export default async function AdminRevenuePage({
   }
   const since6m = months[0].start;
 
-  const [orgs, feeSummary, fees, contracts6m, deals6m, fees6m] = await Promise.all([
+  const [planMap, orgs, feeSummary, fees, contracts6m, deals6m, fees6m] = await Promise.all([
+    getPlanMap(),
     prisma.organization.findMany({
       select: {
         id: true,
@@ -104,9 +106,17 @@ export default async function AdminRevenuePage({
   const waivedSum = feeSummary.find((x) => x.status === "WAIVED")?._sum.feeAmount ?? 0;
   const totalAccrued = paidSum + unpaidSum + waivedSum;
 
+  const resolvePlan = (code: string) => {
+    const key = (code || "business").trim().toLowerCase();
+    const dbPlan = planMap.get(key === "start" ? "standard" : key) ?? planMap.get(key);
+    if (dbPlan) return { name: dbPlan.name, priceRub: dbPlan.priceMonthlyRub };
+    const fb = getPlan(code);
+    return { name: fb.name, priceRub: fb.priceRub };
+  };
+
   const orgWithSt = orgs.map((o) => ({ o, st: effectiveStatus(o, now), left: daysLeft(o, now) }));
   const activePaidSubs = orgWithSt.filter((x) => x.st === "ACTIVE" && x.o.billingModel !== "SALES_PERCENT");
-  const mrrKopecks = activePaidSubs.reduce((sum, x) => sum + getPlan(x.o.plan).priceRub * 100, 0);
+  const mrrKopecks = activePaidSubs.reduce((sum, x) => sum + resolvePlan(x.o.plan).priceRub * 100, 0);
 
   const monthlyRows = months.map((m) => {
     const contractsVol = contracts6m.filter((c) => monthKey(c.createdAt) === m.key).reduce((a, b) => a + b.total, 0);
@@ -297,7 +307,7 @@ export default async function AdminRevenuePage({
           </thead>
           <tbody>
             {orgWithSt.map(({ o, st, left }) => {
-              const pl = getPlan(o.plan);
+              const pl = resolvePlan(o.plan);
               return (
                 <tr key={o.id}>
                   <td>

@@ -13,6 +13,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { formatPhone, waLink } from "@/lib/normalize";
 import { formatDate, todayDate } from "@/lib/dates";
+import { formatRub } from "@/lib/money";
 import { contractState } from "@/lib/stats";
 import { CONTRACT_STATUS_LABEL } from "@/lib/contracts";
 import { appUrl } from "@/lib/url";
@@ -143,7 +144,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                 </form>
               ))}
               {contacts.length > 0 && (
-                <ul className="space-y-1 text-sm">{contacts.map((t) => <li key={t.id} className="flex flex-wrap gap-2"><span className="muted text-xs">{formatDateTime(t.createdAt)} · {u.org.contractPrefix}{t.number} · {t.user?.name ?? "—"}</span><span>{t.type === "PROMISE" && t.promiseDate ? "обещал " + formatDate(t.promiseDate) + (t.promiseAmount ? " · " + (t.promiseAmount / 100).toLocaleString("ru-RU") + " ₽" : "") + ". " : ""}{t.text}</span></li>)}</ul>
+                <ul className="space-y-1 text-sm">{contacts.map((t) => <li key={t.id} className="flex flex-wrap gap-2"><span className="muted text-xs">{formatDateTime(t.createdAt)} · {u.org.contractPrefix}{t.number} · {t.user?.name ?? "—"}</span><span>{t.type === "PROMISE" && t.promiseDate ? "обещал " + formatDate(t.promiseDate) + (t.promiseAmount ? " · " + formatRub(t.promiseAmount) : "") + ". " : ""}{t.text}</span></li>)}</ul>
               )}
             </Card>
           )}

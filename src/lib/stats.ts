@@ -14,8 +14,19 @@ export function collected(c: FullContract) {
 }
 
 export function contractState(c: FullContract, today: Date) {
+  if (c.status !== "ACTIVE") {
+    return {
+      overdueAmount: 0,
+      overdueDays: 0,
+      overdueCount: 0,
+      oldestDue: null,
+      remaining: 0,
+      nextDue: null,
+      collected: collected(c),
+    };
+  }
   const info = overdueInfo(c.schedule, today);
-  return { ...info, collected: collected(c), remaining: c.status === "ACTIVE" ? info.remaining : 0 };
+  return { ...info, collected: collected(c) };
 }
 
 export interface ProfitPart { margin: number; investorShare: number; collected: number }

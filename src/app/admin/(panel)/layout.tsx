@@ -25,7 +25,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
   const today = todayDate();
-  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount, activePromosCount, newApplicationsCount, overdueContractsCount] = await Promise.all([
+  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount, activePromosCount, newApplicationsCount, overdueScheduleRows] = await Promise.all([
     prisma.organization.findMany({
       select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
     }),
@@ -49,13 +49,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     countActiveAnnouncements(),
     prisma.promoCode.count({ where: { active: true } }).catch(() => 0),
     prisma.application.count({ where: { status: "NEW" } }),
-    prisma.contract.count({
+    prisma.scheduleItem.findMany({
       where: {
-        status: "ACTIVE",
-        schedule: { some: { dueDate: { lt: today }, paidAmount: { lt: 1 } } },
+        dueDate: { lt: today },
+        contract: { status: "ACTIVE" },
       },
+      select: { contractId: true, amount: true, paidAmount: true },
     }),
   ]);
+  const overdueContractsCount = new Set(
+    overdueScheduleRows.filter((s) => s.amount - s.paidAmount > 0).map((s) => s.contractId),
+  ).size;
 
   const now = new Date();
   const urgentSubscriptionsCount = orgsForBilling.filter((o) => {

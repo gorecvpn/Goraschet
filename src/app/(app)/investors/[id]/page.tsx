@@ -8,7 +8,7 @@ import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { CopyButton } from "@/components/CopyButton";
 import { collected } from "@/lib/stats";
-import { formatBp } from "@/lib/money";
+import { formatBp, formatRub } from "@/lib/money";
 import { summarizeInvestor, PPM } from "@/lib/investors";
 import { loadInvestorBooks } from "@/lib/funding";
 import { formatDate, todayDate, toISODate } from "@/lib/dates";
@@ -75,7 +75,7 @@ export default async function InvestorPage({ params, searchParams }: { params: P
         <Stat label="Выплачено" value={<Money v={b.paidOut} />} />
         <Stat label="Баланс инвестора" value={<Money v={b.balance} />} hint="вклад + прибыль − выплаты" />
         <Stat label="Работает в договорах" value={<Money v={b.inDeals} />} />
-        <Stat label="Свободно" value={<Money v={Math.max(0, b.free)} />} hint={"можно вложить: " + (b.available / 100).toLocaleString("ru-RU") + " ₽"} />
+        <Stat label="Свободно" value={<Money v={Math.max(0, b.free)} />} hint={"можно вложить: " + formatRub(b.available)} />
         <Stat label="Доходность" value={b.invested ? formatBp(b.yieldBp) : "—"} hint="прибыль к вкладу за всё время" />
         <Stat label="К выплате" value={<Money v={b.payable} />} tone={b.payable ? "warn" : "default"} hint={inv.autoReinvestProfit ? "прибыль реинвестируется" : "прибыль, ещё не выплаченная"} />
       </div>
