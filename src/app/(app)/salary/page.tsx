@@ -81,7 +81,7 @@ export default async function SalaryPage({ searchParams }: { searchParams: Promi
             )}
           </span>
         }>
-          <div className="mb-2 flex gap-1 overflow-x-auto text-sm">
+          <div className="mb-2 flex flex-wrap gap-1.5 text-sm">
             {[["all", "Все", accruals.length], ["draft", "Черновики", cnt("draft")], ["approved", "Утверждённые", cnt("approved")], ["paid", "Выплаченные", cnt("paid")]].map(([k, l, n]) => <Link key={k as string} href={"/salary?month=" + month + "&tab=" + k} className={"whitespace-nowrap rounded-xl px-3 py-1 " + (tab === k ? "bg-brand-700 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>{l} <span className="opacity-70">{n}</span></Link>)}
           </div>
           {shown.length === 0 ? <Empty>Начислений нет</Empty> : (

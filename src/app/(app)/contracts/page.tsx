@@ -39,7 +39,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
     <div>
       <Flash ok={sp.ok} err={sp.err} />
       <PageHeader title="Договоры" subtitle={rows.length + " в списке"} actions={canManageContracts(u) && <Link href="/contracts/new" className="btn">+ Договор</Link>} />
-      <div className="no-print mb-3 flex gap-1 overflow-x-auto">
+      <div className="no-print mb-3 flex flex-wrap items-center gap-1.5">
         {tabs.map(([k, l]) => (
           <Link key={k} href={"/contracts?status=" + k + viewQ + (q ? "&q=" + encodeURIComponent(q) : "")} className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm transition " + (status === k ? "bg-brand-700 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>{l}</Link>
         ))}

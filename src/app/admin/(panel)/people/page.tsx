@@ -279,9 +279,14 @@ export default async function AdminPeoplePage({
                         )}
 
                         {p._count.buyDeals === 0 && p._count.sellDeals === 0 && (
-                          <form action={adminDeletePerson.bind(null, p.id)}>
-                            <SubmitButton className="btn-sec btn-sm">Удалить</SubmitButton>
-                          </form>
+                          <Modal trigger="Удалить" title="Удалить физлицо" triggerClass="btn-danger btn-sm">
+                            <form action={adminDeletePerson.bind(null, p.id)} className="space-y-3">
+                              <p className="text-sm">
+                                Удалить пользователя <b>{p.fullName || formatPublicId(p.publicId)}</b> ({formatRuPhone(p.phone)})? Это действие нельзя отменить.
+                              </p>
+                              <SubmitButton className="btn-danger w-full">Подтвердить удаление</SubmitButton>
+                            </form>
+                          </Modal>
                         )}
                       </div>
                     </td>

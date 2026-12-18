@@ -183,7 +183,7 @@ export default async function MePage({
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="flex flex-wrap gap-1.5">
         {[
           ["buy", `Мои покупки (${activeBuyDeals.length})`],
           ["sell", `Мои продажи (${activeSellDeals.length})`],
@@ -225,9 +225,7 @@ export default async function MePage({
             </Card>
           ) : (
             activeBuyDeals.map((d) => {
-              const paid = d.contract
-                ? d.contract.schedule.reduce((s, it) => s + it.paidAmount, 0) + d.contract.downPayment
-                : 0;
+              const paid = d.contract ? contractPaidCents(d.contract) : 0;
               const nextDue = d.contract?.schedule.find((it) => it.paidAmount < it.amount);
               return (
                 <Link key={d.id} href={"/me/deals/" + d.id} className="card card-hover block p-4 sm:p-5">

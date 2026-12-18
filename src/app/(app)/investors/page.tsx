@@ -73,7 +73,7 @@ export default async function InvestorsPage({ searchParams }: { searchParams: Pr
         <Stat label="Можно вложить" value={<Money v={tot.available} />} tone="good" hint="в новые договоры" />
         <Stat label="К выплате" value={<Money v={tot.payable} />} tone={tot.payable ? "warn" : "default"} href="/investors?tab=payout" />
       </div>
-      <div className="no-print mb-3 flex gap-1 overflow-x-auto">
+      <div className="no-print mb-3 flex flex-wrap gap-1.5">
         {TABS.map(([k, l]) => (
           <Link key={k} href={"/investors?tab=" + k} className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm transition " + (tab === k ? "bg-brand-700 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>{l} <span className="opacity-70">{count(k)}</span></Link>
         ))}

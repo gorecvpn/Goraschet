@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { PublicShell } from "@/components/PublicShell";
 import { Card, Money, Badge, Progress, Table } from "@/components/ui";
+import { SubmitButton } from "@/components/SubmitButton";
+import { CopyButton } from "@/components/CopyButton";
 import { todayDate, formatDate, formatDateTime } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
@@ -38,20 +40,44 @@ export default async function ClientCabinet({ params, searchParams }: { params: 
       <div className="stagger space-y-4">
         {client.contracts.map((c) => {
           const s = contractState(c, today);
+          const effectiveTotal = Math.max(1, c.total - c.payoffDiscount);
+          const pct = Math.min(100, Math.round((s.collected * 100) / effectiveTotal));
           return (
             <Card key={c.id} title={"Договор " + client.org.contractPrefix + c.number + " — " + c.productName} actions={<Badge tone={c.status === "ACTIVE" ? (s.overdueAmount ? "red" : "green") : "blue"}>{s.overdueAmount && c.status === "ACTIVE" ? "Есть просрочка" : CONTRACT_STATUS_LABEL[c.status]}</Badge>}>
               <div className="mb-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Сумма</div><Money v={c.total} className="font-bold" /></div>
-                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Оплачено</div><Money v={s.collected} className="font-bold text-[#148f47] dark:text-emerald-400" /></div>
-                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Осталось</div><Money v={s.remaining} className="font-bold" /></div>
-                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Следующий платёж</div>{s.nextDue ? <><Money v={s.nextDue.amount} className="font-bold" /> <span className="muted block text-xs">{formatDate(s.nextDue.dueDate)}</span></> : "—"}</div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Сумма договора</div><Money v={c.total} className="font-bold tabular-nums" /></div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Оплачено</div><Money v={s.collected} className="font-bold text-[#148f47] tabular-nums dark:text-emerald-400" /></div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Осталось</div><Money v={s.remaining} className="font-bold tabular-nums" /></div>
+                <div className="rounded-2xl bg-[#f1fcf5] p-3 dark:bg-emerald-950/35"><div className="muted text-xs">Следующий платёж</div>{s.nextDue ? <><Money v={s.nextDue.amount} className="font-bold tabular-nums" /> <span className="muted block text-xs">{formatDate(s.nextDue.dueDate)}</span></> : "—"}</div>
               </div>
-              <Progress value={s.collected} max={c.total - c.payoffDiscount} />
-              {s.overdueAmount > 0 && <p className="mt-3 rounded-2xl bg-rose-50 p-3.5 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">Не оплачено в срок: <Money v={s.overdueAmount} />. Сумма договора от этого не увеличивается.</p>}
-              <h3 className="mb-1.5 mt-5 text-sm font-bold">График</h3>
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="muted">Погашение по договору Мурабаха</span>
+                <span className="font-bold text-[#138a40] tabular-nums dark:text-emerald-300">{pct}%</span>
+              </div>
+              <Progress value={s.collected} max={effectiveTotal} />
+              {s.overdueAmount > 0 && <p className="mt-3 rounded-2xl bg-rose-50 p-3.5 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">Не оплачено в срок: <Money v={s.overdueAmount} className="font-bold tabular-nums" />. Штрафов и пеней нет — сумма договора не увеличивается. Если нужен перенос даты, напишите нам ниже.</p>}
+              <h3 className="mb-1.5 mt-5 text-sm font-bold">График ежемесячных платежей</h3>
               <Table>
+                <thead>
+                  <tr>
+                    <th className="w-10">№</th>
+                    <th>Дата</th>
+                    <th>Сумма</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
                 <tbody>{c.schedule.map((it) => (
-                  <tr key={it.id}><td className="muted">{it.index}</td><td>{formatDate(it.dueDate)}</td><td><Money v={it.amount} className="font-semibold" /></td><td>{it.paidAmount >= it.amount ? <Badge tone="green">оплачен</Badge> : it.dueDate < today ? <Badge tone="red">не оплачен</Badge> : it.paidAmount > 0 ? <Badge tone="amber">частично</Badge> : <Badge>ожидается</Badge>}</td></tr>
+                  <tr key={it.id}>
+                    <td className="muted tabular-nums">{it.index}</td>
+                    <td className="whitespace-nowrap tabular-nums">{formatDate(it.dueDate)}</td>
+                    <td className="tabular-nums">
+                      <Money v={it.amount} className="font-semibold" />
+                      {it.paidAmount > 0 && it.paidAmount < it.amount && (
+                        <div className="muted text-[11px]">внесено <Money v={it.paidAmount} /></div>
+                      )}
+                    </td>
+                    <td>{it.paidAmount >= it.amount ? <Badge tone="green">оплачен</Badge> : it.dueDate < today ? <Badge tone="red">не оплачен</Badge> : it.paidAmount > 0 ? <Badge tone="amber">частично</Badge> : <Badge>ожидается</Badge>}</td>
+                  </tr>
                 ))}</tbody>
               </Table>
               {c.payments.length > 0 && (
@@ -78,11 +104,27 @@ export default async function ClientCabinet({ params, searchParams }: { params: 
         {sp.err && <p className="mb-2 text-sm font-medium text-rose-600">{sp.err}</p>}
         <form action={sendClientMessage.bind(null, token)} className="space-y-2.5">
           <textarea name="text" required maxLength={1000} rows={3} placeholder="Вопрос по оплате, перенос платежа, другое" className="input" />
-          <button className="btn">Отправить</button>
+          <SubmitButton className="btn">Отправить</SubmitButton>
         </form>
       </Card>
-      {req && <Card title="Реквизиты для оплаты" className="mt-4"><p className="whitespace-pre-wrap text-sm">{req}</p></Card>}
-      {client.org.phone && <p className="muted mt-5 text-center text-sm">Вопросы: <a className="link" href={"tel:+" + client.org.phone}>+{client.org.phone}</a></p>}
+      {req && (
+        <Card title="Реквизиты для оплаты" className="mt-4" actions={<CopyButton text={req} label="Скопировать" />}>
+          <p className="whitespace-pre-wrap text-sm">{req}</p>
+        </Card>
+      )}
+      {client.org.phone && (
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+          <a className="btn-sec btn-sm" href={"tel:+" + client.org.phone}>Позвонить: +{client.org.phone}</a>
+          <a
+            className="btn-sec btn-sm"
+            href={"https://wa.me/" + client.org.phone.replace(/D/g, "")}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Написать в WhatsApp
+          </a>
+        </div>
+      )}
     </PublicShell>
   );
 }

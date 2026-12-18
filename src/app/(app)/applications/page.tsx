@@ -23,7 +23,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     <div>
       <Flash ok={sp.ok} err={sp.err} />
       <PageHeader title="Заявки" subtitle="С витрины, по API и вручную" actions={<Link href="/applications/new" className="btn">+ Заявка</Link>} />
-      <div className="no-print mb-3 flex gap-1 overflow-x-auto">
+      <div className="no-print mb-3 flex flex-wrap gap-1.5">
         {tabs.map(([k, l]) => <Link key={k} href={"/applications?status=" + k} className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm transition " + (status === k ? "bg-brand-700 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>{l}</Link>)}
       </div>
       <Card>

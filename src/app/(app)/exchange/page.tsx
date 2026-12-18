@@ -119,7 +119,7 @@ export default async function ExchangePage({
         <Stat label="Выбрали нас" value={selectedDeals.length} tone="good" accent="lavender" />
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="flex flex-wrap gap-1.5">
         {[
           ["open", `Открытые заявки (${openDeals.length})`],
           ["offers", `Мои предложения (${myOffers.length})`],

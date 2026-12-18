@@ -28,18 +28,31 @@ export default async function Storefront({ params, searchParams }: { params: Pro
     <PublicShell org={org.storefrontTitle || org.name}>
       <div className="sber-banner mb-6 p-6 sm:p-8" style={{ background: "linear-gradient(135deg, #09241b 0%, " + org.storefrontColor + " 100%)" }}>
         <div className="relative z-10">
-          <span className="inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-100 backdrop-blur">
-            Без процентов и штрафов
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-100 backdrop-blur">
+              Рассрочка Мурабаха · 0% · без штрафов и пеней
+            </span>
+            {org.phone && (
+              <a href={"tel:+" + org.phone} className="inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur hover:bg-white/20">
+                +{org.phone}
+              </a>
+            )}
+          </div>
           <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">Купить в рассрочку</h1>
-          <p className="mt-2 max-w-xl text-sm text-white/85">{org.storefrontText || "Наценка известна сразу и не меняется. Без процентов и штрафов."}</p>
+          <p className="mt-2 max-w-xl text-sm text-white/85">{org.storefrontText || "Наценка фиксируется сразу при оформлении и не меняется. Ежемесячные платежи без процентов, штрафов и пеней."}</p>
         </div>
       </div>
       {sp.sent ? (
         <div className="card page-enter py-10 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#dcfce7] text-2xl font-bold text-[#138a40]">✓</div>
           <h2 className="mt-4 text-xl font-bold">Заявка отправлена</h2>
-          <p className="muted mt-1 text-sm">Мы свяжемся с вами в ближайшее время.</p>
+          <p className="muted mt-1 text-sm">Мы свяжемся с вами в ближайшее время для подтверждения условий.</p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {org.phone && (
+              <a href={"tel:+" + org.phone} className="btn-sec btn-sm">Позвонить: +{org.phone}</a>
+            )}
+            <a href={"/apply/" + code} className="btn btn-sm">Отправить ещё одну заявку</a>
+          </div>
         </div>
       ) : (
         <div className="card">

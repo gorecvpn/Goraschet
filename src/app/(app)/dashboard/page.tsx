@@ -58,6 +58,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const series = monthlySeries(contracts, txs, today, 12);
   const fc = forecast(contracts, today, 6);
   const dueToday = states.filter((x) => x.c.schedule.some((it) => it.dueDate.getTime() === today.getTime() && it.paidAmount < it.amount));
+  const activeClientsCount = new Set(active.map((c) => c.clientId)).size;
   const collectionRate = expectedMonth ? Math.round((paidOfExpected * 100) / expectedMonth) : 0;
 
   return (
@@ -89,7 +90,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               href="/payments/new"
               className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/12 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20 active:scale-[0.97]"
             >
-              Принять оплату
+              + Оплата
+            </Link>
+            <Link
+              href="/clients/new"
+              className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white/95 backdrop-blur transition hover:bg-white/20 active:scale-[0.97]"
+            >
+              + Клиент
             </Link>
           </div>
         </div>
@@ -155,7 +162,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         )}
         <Stat accent="peach" label="Просрочено" value={<Money v={overdue} />} tone={overdue ? "bad" : "default"} hint={debtors.length + " должник(ов)"} href="/debtors" />
         <Stat accent="lavender" label="Портфель (остаток долга)" value={<Money v={portfolio} />} hint={active.length + " активных договоров"} href="/contracts" />
-        <Stat label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" href="/payments" />
+        {finance ? (
+          <Stat label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" href="/payments" />
+        ) : (
+          <Stat label="Активных клиентов" value={activeClientsCount} hint={active.length + " договоров в работе"} href="/clients" />
+        )}
         <Stat label="Ожидается в этом месяце" value={<Money v={expectedMonth} />} hint={"по графику оплачено " + collectionRate + "%"} />
         <Stat label="Платежи сегодня" value={dueToday.length} hint="клиентов должны заплатить" href="/debtors?tab=today" />
         <Stat label="Расходы за месяц" value={<Money v={expMonth} />} href="/cashboxes" />
@@ -201,7 +212,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </ul>
           )}
         </Card>
-        <Card title="Платят сегодня">
+        <Card title="Платят сегодня" actions={<Link href="/debtors?tab=today" className="link text-sm">Все →</Link>}>
           {dueToday.length === 0 ? <Empty>Сегодня платежей по графику нет</Empty> : (
             <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
               {dueToday.slice(0, 8).map(({ c }) => {

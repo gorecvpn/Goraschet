@@ -30,7 +30,7 @@ import {
   normalizePlanCode,
 } from "@/lib/billing";
 import { addDays, todayDate } from "@/lib/dates";
-import { overdueInfo } from "@/lib/money";
+import { formatRub, overdueInfo } from "@/lib/money";
 import { recalcContract } from "@/lib/contracts";
 import { isValidPin, P2P_DEAL_STATUS_LABEL } from "@/lib/p2p";
 import {
@@ -2366,7 +2366,11 @@ export async function adminUpdateInvoice(id: string, returnTo: string, fd: FormD
       if (!Number.isFinite(amountRub) || amountRub < 0) {
         throw new Error("Некорректная сумма счёта");
       }
-      const periodMonths = Math.max(1, Math.min(36, Math.round(Number(fd.get("periodMonths") ?? inv.periodMonths))));
+      const periodRaw = Number(fd.get("periodMonths") ?? inv.periodMonths);
+      if (!Number.isFinite(periodRaw) || periodRaw < 1 || periodRaw > 36) {
+        throw new Error("Срок счёта должен быть от 1 до 36 месяцев");
+      }
+      const periodMonths = Math.round(periodRaw);
       const dueAt = optDate(fd, "dueAt");
       const paymentMethod = opt(fd, "paymentMethod") ?? null;
       const comment = opt(fd, "comment") ?? null;
@@ -2830,6 +2834,7 @@ export async function adminCreateProduct(fd: FormData) {
       const inStorefront = bool(fd, "inStorefront");
       const active = bool(fd, "active");
       if (price <= 0) throw new Error("Цена товара должна быть больше нуля");
+      if (purchasePrice < 0) throw new Error("Закупочная цена не может быть отрицательной");
       const product = await prisma.product.create({
         data: { orgId, name, price, purchasePrice, sku, description, inStorefront, active },
       });
@@ -2855,6 +2860,7 @@ export async function adminUpdateProduct(id: string, fd: FormData) {
       const inStorefront = bool(fd, "inStorefront");
       const active = bool(fd, "active");
       if (price <= 0) throw new Error("Цена товара должна быть больше нуля");
+      if (purchasePrice < 0) throw new Error("Закупочная цена не может быть отрицательной");
       await prisma.product.update({
         where: { id },
         data: { name, price, purchasePrice, sku, description, inStorefront, active },
@@ -2891,6 +2897,7 @@ export async function adminCreateClient(fd: FormData) {
       if (!org) throw new Error("Компания не найдена");
       const fullName = str(fd, "fullName");
       const phone = normalizePhone(str(fd, "phone"));
+      if (phone.length < 10) throw new Error("Укажите корректный номер телефона");
       const passport = opt(fd, "passport");
       const address = opt(fd, "address");
       const notes = opt(fd, "notes");
@@ -2913,6 +2920,7 @@ export async function adminUpdateClient(id: string, fd: FormData) {
       if (!client) throw new Error("Клиент не найден");
       const fullName = str(fd, "fullName");
       const phone = normalizePhone(str(fd, "phone"));
+      if (phone.length < 10) throw new Error("Укажите корректный номер телефона");
       const passport = opt(fd, "passport") ?? null;
       const address = opt(fd, "address") ?? null;
       const notes = opt(fd, "notes") ?? null;
@@ -3019,7 +3027,7 @@ export async function adminCreatePayment(fd: FormData) {
 
       const remaining = overdueInfo(contract.schedule, todayDate()).remaining;
       if (amount > remaining) {
-        throw new Error("Сумма превышает остаток по договору (" + (remaining / 100).toFixed(2) + " ₽)");
+        throw new Error("Сумма превышает остаток по договору (" + formatRub(remaining) + ")");
       }
 
       const payment = await prisma.$transaction(async (tx) => {

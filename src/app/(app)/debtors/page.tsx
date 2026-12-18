@@ -50,7 +50,7 @@ export default async function DebtorsPage({ searchParams }: { searchParams: Prom
       <div className="stagger mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {buckets.map((b) => <Stat key={b.label} label={"Просрочка " + b.label} value={<Money v={b.sum} />} tone={b.sum ? "bad" : "default"} />)}
       </div>
-      <div className="no-print mb-3 flex gap-1 overflow-x-auto">
+      <div className="no-print mb-3 flex flex-wrap gap-1.5">
         {tabs.map(([k, l, n]) => (
           <Link key={k} href={"/debtors?tab=" + k} className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm transition " + (tab === k ? "bg-brand-700 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>{l} <span className="opacity-70">{n}</span></Link>
         ))}
