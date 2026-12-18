@@ -4,8 +4,6 @@ import { getSender } from "./whatsapp";
 import { overdueInfo, canSendDebtMessage, hourIn, formatRub } from "./money";
 import { todayDate, addDays, formatDate, APP_TZ } from "./dates";
 import { renderTemplate, waLink } from "./normalize";
-import { getPlan } from "./plans";
-import { canWrite } from "./subscription";
 
 export interface RunResult { created: number; sent: number; failed: number; links: number; skipped: string[] }
 
@@ -22,8 +20,6 @@ export async function runReminders(opts: { orgId?: string; now?: Date } = {}): P
   const res: RunResult = { created: 0, sent: 0, failed: 0, links: 0, skipped: [] };
   const orgs = await prisma.organization.findMany({ where: { remindersEnabled: true, ...(opts.orgId ? { id: opts.orgId } : {}) } });
   for (const org of orgs) {
-    if (!canWrite(org)) { res.skipped.push(org.name + ": подписка неактивна"); continue; }
-    if (!getPlan(org.plan).autoReminders && !opts.orgId) { res.skipped.push(org.name + ": тариф без автонапоминаний"); continue; }
     if (hour < org.reminderHourFrom || hour >= org.reminderHourTo) { res.skipped.push(org.name + ": вне разрешённого времени " + org.reminderHourFrom + ":00–" + org.reminderHourTo + ":00"); continue; }
     let reqIdx = org.requisitesIndex;
     const contracts = await prisma.contract.findMany({

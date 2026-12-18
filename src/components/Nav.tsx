@@ -7,9 +7,6 @@ export const NAV: NavItem[] = [
   { href: "/dashboard", label: "Главная", icon: "◎", group: "Работа" },
   { href: "/clients", label: "Клиенты", icon: "☺", group: "Работа" },
   { href: "/contracts", label: "Договоры", icon: "▤", group: "Работа" },
-  { href: "/applications", label: "Заявки", icon: "✉", roles: ["OWNER", "MANAGER"], group: "Работа" },
-  { href: "/exchange", label: "Биржа Мурабаха", icon: "⇄", roles: ["OWNER", "MANAGER"], group: "Работа" },
-  { href: "/inbox", label: "Обращения", icon: "✎", roles: ["OWNER", "MANAGER", "COLLECTOR"], group: "Работа" },
   { href: "/payments", label: "Оплаты", icon: "₽", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
   { href: "/debtors", label: "Должники", icon: "⚑", group: "Работа" },
   { href: "/calculator", label: "Калькулятор", icon: "∑", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
@@ -21,7 +18,6 @@ export const NAV: NavItem[] = [
   { href: "/salary", label: "Зарплата", icon: "◷", roles: ["OWNER"], group: "Деньги" },
   { href: "/reminders", label: "Напоминания", icon: "✆", roles: ["OWNER", "MANAGER"], group: "Сервис" },
   { href: "/blacklist", label: "Чёрный список", icon: "⊘", roles: ["OWNER", "MANAGER"], group: "Сервис" },
-  { href: "/products", label: "Товары и витрина", icon: "▧", roles: ["OWNER", "MANAGER"], group: "Сервис" },
   { href: "/staff", label: "Сотрудники", icon: "♟", roles: ["OWNER"], group: "Управление" },
   { href: "/audit", label: "Журнал действий", icon: "≡", roles: ["OWNER"], group: "Управление" },
   { href: "/export", label: "Выгрузка и импорт", icon: "⇅", roles: ["OWNER"], group: "Управление" },
@@ -42,24 +38,24 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Re
           <div className="flex flex-col gap-0.5">
             {items.filter((i) => i.group === g).map((n) => (
               n.external ? (
-              <a key={n.href} href={n.href} target="_blank" rel="noopener noreferrer" className="nav-link">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
-                  {n.icon}
-                </span>
-                <span className="truncate">{n.label} ↗</span>
-              </a>
-              ) : (
-              <NavLink key={n.href} href={n.href}>
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
-                  {n.icon}
-                </span>
-                <span className="truncate">{n.label}</span>
-                {badges[n.href] ? (
-                  <span className="ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
-                    {badges[n.href]}
+                <a key={n.href} href={n.href} target="_blank" rel="noopener noreferrer" className="nav-link">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
+                    {n.icon}
                   </span>
-                ) : null}
-              </NavLink>
+                  <span className="truncate">{n.label} ↗</span>
+                </a>
+              ) : (
+                <NavLink key={n.href} href={n.href}>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
+                    {n.icon}
+                  </span>
+                  <span className="truncate">{n.label}</span>
+                  {badges[n.href] ? (
+                    <span className="ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                      {badges[n.href]}
+                    </span>
+                  ) : null}
+                </NavLink>
               )
             ))}
           </div>

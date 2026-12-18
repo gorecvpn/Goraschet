@@ -13,7 +13,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   const users = await prisma.user.findMany({ where: { orgId: u.orgId } });
   const logs = await prisma.auditLog.findMany({ where: { orgId: u.orgId, ...(sp.user ? { userId: sp.user } : {}) }, include: { user: true }, orderBy: { createdAt: "desc" }, skip: (page - 1) * 100, take: 101 });
-  const link = (e: string, id: string | null) => (id && (e === "contract" || e === "client" || e === "investor") ? "/" + e + "s/" + id : id && e === "application" ? "/applications/" + id : null);
+  const link = (e: string, id: string | null) => (id && (e === "contract" || e === "client" || e === "investor") ? "/" + e + "s/" + id : null);
   return (
     <div>
       <PageHeader title="Журнал действий" subtitle="Кто и когда что сделал" actions={

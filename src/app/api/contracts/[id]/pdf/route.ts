@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
 import { contractScope } from "@/lib/access";
 import { generateMurabahaContractPdf, type MurabahaPdfGuarantor, type MurabahaPdfItem } from "@/lib/contractPdf";
 
@@ -11,36 +10,18 @@ export const runtime = "nodejs";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  // Разрешаем: участнику компании (включая режим поддержки «войти как компания») ИЛИ авторизованному PlatformAdmin
+  // Доступ только авторизованному сотруднику компании в рамках его прав
   const user = await getCurrentUser();
-  let contract = null;
+  if (!user) return NextResponse.json({ error: "Требуется авторизация" }, { status: 401 });
 
-  if (user) {
-    contract = await prisma.contract.findFirst({
-      where: { id, ...contractScope(user) },
-      include: {
-        org: true,
-        client: true,
-        schedule: { orderBy: { index: "asc" } },
-      },
-    });
-  }
-
-  if (!contract) {
-    const admin = await getCurrentPlatformAdmin();
-    if (admin) {
-      contract = await prisma.contract.findUnique({
-        where: { id },
-        include: {
-          org: true,
-          client: true,
-          schedule: { orderBy: { index: "asc" } },
-        },
-      });
-    } else if (!user) {
-      return NextResponse.json({ error: "Требуется авторизация" }, { status: 401 });
-    }
-  }
+  const contract = await prisma.contract.findFirst({
+    where: { id, ...contractScope(user) },
+    include: {
+      org: true,
+      client: true,
+      schedule: { orderBy: { index: "asc" } },
+    },
+  });
 
   if (!contract) {
     return NextResponse.json({ error: "Договор не найден" }, { status: 404 });

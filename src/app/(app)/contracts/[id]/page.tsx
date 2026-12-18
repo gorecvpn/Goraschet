@@ -7,7 +7,6 @@ import { PageHeader, Card, Money, Badge, Table, Stat, Empty, Progress } from "@/
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
-import { CopyButton } from "@/components/CopyButton";
 import { ReminderActions } from "@/components/ReminderActions";
 import {
   PAYMENT_REMINDER_KIND_LABEL,
@@ -18,7 +17,6 @@ import { contractState } from "@/lib/stats";
 import { realizedProfit, formatBp, formatRub } from "@/lib/money";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
 import { formatPhone } from "@/lib/normalize";
-import { appUrl } from "@/lib/url";
 import { deletePaymentAction, payoffAction, moveDueAction, cancelContract, addContact, remindNow, updateContractInfo, fundContractAction, moveStageAction } from "../actions";
 import { positionOf, PPM } from "@/lib/investors";
 import { canTakePayments } from "@/lib/access";
@@ -343,9 +341,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
               />
             </Card>
           )}
-          <Card title="Кабинет клиента">
-            <div className="flex flex-wrap gap-2"><CopyButton text={appUrl("/c/" + c.client.publicToken)} label="Скопировать ссылку" /><a href={"/c/" + c.client.publicToken} target="_blank" className="btn-sec btn-sm">Открыть</a></div>
-          </Card>
           {c.reminders.length > 0 && (
             <Card title="Напоминания">
               <ul className="space-y-1 text-xs">{c.reminders.map((r) => <li key={r.id} className="muted">{formatDateTime(r.createdAt)} · {r.status === "SENT" ? "отправлено" : r.status === "LINK" ? "ссылка" : r.status === "FAILED" ? "ошибка" : "пропущено"}</li>)}</ul>

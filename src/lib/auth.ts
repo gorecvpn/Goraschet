@@ -6,8 +6,6 @@ import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import type { Role } from "@prisma/client";
 import { prisma } from "./db";
-import { IMPERSONATION_COOKIE, verifyImpersonationToken } from "./impersonation";
-import { hasAdminPermission } from "./adminRbac";
 
 const COOKIE = "rs_session";
 const SESSION_DAYS = 30;
@@ -46,41 +44,14 @@ export async function destroySession() {
 
 export const getCurrentUser = cache(async () => {
   const jar = await cookies();
-
-  // Режим поддержки («войти как компания»): проверяем подписанную cookie и активного админа с правом impersonate
-  const impRaw = jar.get(IMPERSONATION_COOKIE)?.value;
-  if (impRaw) {
-    const payload = verifyImpersonationToken(impRaw, "session");
-    if (payload) {
-      const admin = await prisma.platformAdmin.findUnique({
-        where: { id: payload.adminId },
-        select: { id: true, email: true, role: true, active: true },
-      });
-      if (admin && admin.active && hasAdminPermission(admin.role, "impersonate")) {
-        const users = await prisma.user.findMany({
-          where: { orgId: payload.orgId, active: true },
-          include: { org: true },
-          orderBy: { createdAt: "asc" },
-        });
-        const target = users.find((x) => x.role === "OWNER") ?? users[0];
-        if (target) {
-          return {
-            ...target,
-            impersonatedBy: { adminId: admin.id, adminEmail: admin.email },
-          };
-        }
-      }
-    }
-  }
-
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;
-  const s = await prisma.session.findUnique({ where: { tokenHash: sha(token) }, include: { user: { include: { org: true } } } });
+  const s = await prisma.session.findUnique({
+    where: { tokenHash: sha(token) },
+    include: { user: { include: { org: true } } },
+  });
   if (!s || s.expiresAt < new Date() || !s.user.active) return null;
-  return {
-    ...s.user,
-    impersonatedBy: null as { adminId: string; adminEmail: string } | null,
-  };
+  return s.user;
 });
 
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
@@ -90,24 +61,6 @@ export async function requireUser(roles?: Role[]): Promise<CurrentUser> {
   if (!u) redirect("/login");
   if (roles && !roles.includes(u.role)) redirect("/dashboard?err=" + encodeURIComponent("Недостаточно прав"));
   return u;
-}
-
-export async function requireSuperAdmin(): Promise<CurrentUser> {
-  const u = await getCurrentUser();
-  if (!u) redirect("/admin/login");
-  if (!isSuperAdmin(u)) redirect("/admin/login?error=forbidden");
-  return u;
-}
-
-/** Супер-админ по списку SUPERADMIN_EMAILS в окружении. */
-export function isEnvSuperAdmin(email: string) {
-  const list = (process.env.SUPERADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  return list.includes(email.toLowerCase());
-}
-
-export function isSuperAdmin(u: { isSuperAdmin: boolean; email: string }) {
-  const list = (process.env.SUPERADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  return u.isSuperAdmin || list.includes(u.email.toLowerCase());
 }
 
 // Простая защита от перебора паролей (в памяти процесса)

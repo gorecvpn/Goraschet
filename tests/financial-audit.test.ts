@@ -12,8 +12,6 @@ import {
 } from "../src/lib/money";
 import { contractState, profitFromPayments, forecast, type FullContract } from "../src/lib/stats";
 import { allocateFunding, positionOf, summarizeInvestor, PPM, type ContractForInvest } from "../src/lib/investors";
-import { computeSubscriptionStatus, suggestInvoiceAmountRub, BUILT_IN_PLAN_DEFAULTS } from "../src/lib/billingPure";
-import { applyPromoCalculation } from "../src/lib/promosPure";
 import { parseDate } from "../src/lib/dates";
 
 function makeFullContract(overrides: Partial<FullContract> = {}): FullContract {
@@ -285,32 +283,5 @@ describe("Финансовый аудит: инвесторы (мудараба,
     expect(sum.accrued).toBe(0);
     expect(sum.inDeals).toBe(0);
     expect(sum.free).toBe(8_000_000);
-  });
-});
-
-describe("Финансовый аудит: биллинг, подписки и промокоды", () => {
-  it("computeSubscriptionStatus точно отрабатывает граничные дни (0, 7, 8, истёк, блок, % с продаж)", () => {
-    const now = new Date("2026-06-10T12:00:00Z");
-    const inDays = (d: number) => new Date(now.getTime() + d * 86_400_000);
-
-    expect(computeSubscriptionStatus({ subscriptionStatus: "ACTIVE", trialEndsAt: now, paidUntil: inDays(8) }, now).state).toBe("active");
-    expect(computeSubscriptionStatus({ subscriptionStatus: "ACTIVE", trialEndsAt: now, paidUntil: inDays(7) }, now).state).toBe("expiring_soon");
-    expect(computeSubscriptionStatus({ subscriptionStatus: "ACTIVE", trialEndsAt: now, paidUntil: inDays(-1) }, now).state).toBe("expired");
-    expect(computeSubscriptionStatus({ subscriptionStatus: "BLOCKED", trialEndsAt: inDays(30), paidUntil: inDays(30) }, now).state).toBe("expired");
-    expect(computeSubscriptionStatus({ subscriptionStatus: "ACTIVE", trialEndsAt: now, paidUntil: null, billingModel: "SALES_PERCENT" }, now).state).toBe("free");
-  });
-
-  it("suggestInvoiceAmountRub и applyPromoCalculation никогда не дают отрицательных сумм", () => {
-    const biz = BUILT_IN_PLAN_DEFAULTS.find((p) => p.code === "business")!;
-    expect(suggestInvoiceAmountRub(biz, 1)).toBe(9990);
-    expect(suggestInvoiceAmountRub(biz, 12)).toBe(99900);
-
-    expect(applyPromoCalculation({ type: "DISCOUNT_PERCENT", value: 150 }, 9990).finalAmountRub).toBe(0);
-    expect(applyPromoCalculation({ type: "DISCOUNT_RUB", value: 50000 }, 9990).finalAmountRub).toBe(0);
-    expect(applyPromoCalculation({ type: "DISCOUNT_PERCENT", value: 20 }, 10000)).toEqual({
-      finalAmountRub: 8000,
-      discountRub: 2000,
-      bonusDays: 0,
-    });
   });
 });

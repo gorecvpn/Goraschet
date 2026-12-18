@@ -5,7 +5,6 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ROLE_LABEL } from "@/lib/access";
-import { getPlan, limitText } from "@/lib/plans";
 import { formatPhone } from "@/lib/normalize";
 import type { User } from "@prisma/client";
 import { createUser, updateUser } from "./actions";
@@ -37,11 +36,10 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const u = await requireUser(["OWNER"]);
   const users = await prisma.user.findMany({ where: { orgId: u.orgId }, orderBy: [{ active: "desc" }, { createdAt: "asc" }] });
-  const plan = getPlan(u.org.plan);
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
-      <PageHeader title="Сотрудники и права" subtitle={"По тарифу «" + plan.name + "»: сотрудников — " + limitText(plan.staff) + ". Закупочные цены, прибыль и инвесторов видит только владелец."}
+      <PageHeader title="Сотрудники и права" subtitle="Закупочные цены, прибыль и инвесторов видит только владелец."
         actions={<Modal trigger="+ Сотрудник" title="Новый сотрудник"><form action={createUser}><Fields /><div className="mt-3"><SubmitButton>Добавить</SubmitButton></div></form></Modal>} />
       <Card>
         <Table>

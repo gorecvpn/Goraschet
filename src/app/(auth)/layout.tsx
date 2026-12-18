@@ -1,15 +1,7 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { getFeatureFlags } from "@/lib/featureFlags";
-import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
-export const dynamic = "force-dynamic";
-
-export default async function AuthLayout({ children }: { children: React.ReactNode }) {
-  const flags = await getFeatureFlags();
-  if (flags.maintenanceMode) {
-    return <MaintenanceScreen message={flags.maintenanceMessage} />;
-  }
+export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-10">
       <div

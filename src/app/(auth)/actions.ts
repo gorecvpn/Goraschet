@@ -8,10 +8,6 @@ import { createSession, destroySession, hashPassword, verifyPassword, loginThrot
 import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/normalize";
 import { errorMessage } from "@/lib/action";
-import { assertNotBlacklisted } from "@/lib/antifraud";
-import { sendAdminTelegramAlert } from "@/lib/telegramAlerts";
-import { getFeatureFlags } from "@/lib/featureFlags";
-import { redeemPromoForOrg, validatePromoCodeBeforeSignup } from "@/lib/promos";
 
 function back(path: string, err: string): never {
   redirect(path + "?err=" + encodeURIComponent(err));
@@ -41,11 +37,8 @@ export async function makeOrgCode(name: string) {
 }
 
 export async function registerAction(fd: FormData) {
-  let okMsg = "Компания создана. Пробный период — " + (process.env.TRIAL_DAYS ?? 7) + " дней.";
   try {
-    const flags = await getFeatureFlags();
-    if (flags.maintenanceMode) throw new Error("Идут технические работы. Попробуйте позже.");
-    if (process.env.REGISTRATION_OPEN === "false" || !flags.registrationEnabled) {
+    if (process.env.REGISTRATION_OPEN === "false") {
       throw new Error("Регистрация новых компаний временно приостановлена");
     }
     const company = (fd.get("company") ?? "").toString().trim();
@@ -54,24 +47,23 @@ export async function registerAction(fd: FormData) {
     const phone = normalizePhone((fd.get("phone") ?? "").toString());
     const password = (fd.get("password") ?? "").toString();
     const blacklist = fd.get("blacklist") === "on";
-    const promoCodeRaw = (fd.get("promoCode") ?? "").toString().trim();
     if (!company || !name) throw new Error("Укажите название компании и ваше имя");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Неверный e-mail");
     if (phone.length < 10) throw new Error("Неверный телефон");
-    await assertNotBlacklisted({ phone, inn: (fd.get("inn") ?? "").toString() }, "Регистрация компании недоступна");
     if (password.length < 8) throw new Error("Пароль — не короче 8 символов");
     if (await prisma.user.findUnique({ where: { email } })) throw new Error("Пользователь с таким e-mail уже есть");
-    if (promoCodeRaw) {
-      await validatePromoCodeBeforeSignup(promoCodeRaw);
-    }
-    const trialDays = parseInt(process.env.TRIAL_DAYS ?? "7", 10) || 7;
     const passwordHash = await hashPassword(password);
     const code = await makeOrgCode(company);
     const user = await prisma.$transaction(async (tx) => {
       const org = await tx.organization.create({
         data: {
-          name: company, phone, email, code, blacklistEnabled: blacklist,
-          trialEndsAt: new Date(Date.now() + trialDays * 86400000),
+          name: company,
+          phone,
+          email,
+          code,
+          blacklistEnabled: blacklist,
+          subscriptionStatus: "ACTIVE",
+          trialEndsAt: new Date(Date.now() + 3650 * 86400000),
           cashboxes: { create: [{ name: "Наличные" }, { name: "Карта" }] },
           tariffs: {
             create: [
@@ -82,25 +74,18 @@ export async function registerAction(fd: FormData) {
           expenseCategories: { create: ["Аренда", "Зарплата", "Закупка товара", "Реклама", "Связь", "Прочее"].map((n) => ({ name: n })) },
         },
       });
-      const u = await tx.user.create({ data: { orgId: org.id, name, email, phone, passwordHash, role: "OWNER", canDelete: true, seeAllClients: true } });
+      const u = await tx.user.create({
+        data: { orgId: org.id, name, email, phone, passwordHash, role: "OWNER", canDelete: true, seeAllClients: true },
+      });
       await tx.auditLog.create({ data: { orgId: org.id, userId: u.id, action: "org.register", entity: "organization", entityId: org.id } });
       return u;
     });
-    if (promoCodeRaw) {
-      const redeemed = await redeemPromoForOrg(promoCodeRaw, user.orgId);
-      if (redeemed.bonusDays > 0) {
-        okMsg = `Компания создана. Активирован промокод ${redeemed.code}: +${redeemed.bonusDays} бонусных дней триала!`;
-      } else {
-        okMsg = `Компания создана. Активирован промокод ${redeemed.code}.`;
-      }
-    }
-    void sendAdminTelegramAlert("newCompany", { orgName: company, ownerName: name, email, phone }).catch(() => {});
     await createSession(user.id);
   } catch (e) {
     if (isRedirectError(e)) throw e;
     back("/register", errorMessage(e));
   }
-  redirect("/dashboard?ok=" + encodeURIComponent(okMsg));
+  redirect("/dashboard?ok=" + encodeURIComponent("Компания создана"));
 }
 
 export async function logoutAction() {

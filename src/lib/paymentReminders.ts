@@ -1,6 +1,5 @@
 import "server-only";
 import { prisma } from "./db";
-import { canWrite } from "./subscription";
 import { formatDate } from "./dates";
 import {
   buildAutoReminderDedupeKey,
@@ -150,9 +149,6 @@ export async function runDuePaymentReminders(
     select: {
       id: true,
       name: true,
-      subscriptionStatus: true,
-      trialEndsAt: true,
-      paidUntil: true,
       reminderDaysBefore: true,
       reminderOnDueDay: true,
       reminderTelegramToken: true,
@@ -165,7 +161,6 @@ export async function runDuePaymentReminders(
   for (const org of orgs) {
     const token = org.reminderTelegramToken?.trim() ?? "";
     if (!token) continue;
-    if (!canWrite(org)) continue;
 
     const daysBefore = clampReminderDaysBefore(org.reminderDaysBefore);
     const contracts = await prisma.contract.findMany({

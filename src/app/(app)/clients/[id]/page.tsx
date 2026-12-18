@@ -9,14 +9,12 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { ClientForm } from "@/components/ClientForm";
 import { BlacklistAlert } from "@/components/BlacklistAlert";
-import { CopyButton } from "@/components/CopyButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { formatPhone, waLink } from "@/lib/normalize";
 import { formatDate, todayDate } from "@/lib/dates";
 import { formatRub } from "@/lib/money";
 import { contractState } from "@/lib/stats";
 import { CONTRACT_STATUS_LABEL } from "@/lib/contracts";
-import { appUrl } from "@/lib/url";
 import { updateClient, deleteClient } from "../actions";
 import { addContact } from "../../contracts/actions";
 import { clientReliability, GRADE_LABEL } from "@/lib/reports";
@@ -47,7 +45,6 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const debtWork = activeSt.filter((x) => x.s.overdueAmount > 0).map((x) => ({ ...x, ds: debtorStatus({ overdueAmount: x.s.overdueAmount, contacts: x.k.contacts, payments: x.k.payments, today }) }));
   const contacts = c.contracts.flatMap((k) => k.contacts.map((t) => ({ ...t, number: k.number }))).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 15);
   const age = c.birthDate ? Math.floor(diffDays(today, c.birthDate) / 365.25) : null;
-  const cabinet = appUrl("/c/" + c.publicToken);
   const update = updateClient.bind(null, c.id);
   const del = deleteClient.bind(null, c.id);
   return (
@@ -148,19 +145,6 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
               )}
             </Card>
           )}
-          {c.messages.length > 0 && (
-            <Card title="Обращения из кабинета" actions={<Link href={"/inbox?client=" + c.id} className="link text-sm">Переписка →</Link>}>
-              <ul className="space-y-1 text-sm">{c.messages.map((m) => <li key={m.id}><span className="muted text-xs">{formatDateTime(m.createdAt)} · {m.fromClient ? "клиент" : "вы"}{m.fromClient && !m.readAt ? " · новое" : ""}</span><div className="line-clamp-2">{m.text}</div></li>)}</ul>
-            </Card>
-          )}
-          <Card title="Кабинет клиента">
-            <p className="muted mb-2 text-sm">Клиент открывает по ссылке свой график и оплаты — без пароля. Не публикуйте ссылку открыто.</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <code className="max-w-full truncate rounded-lg bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{cabinet}</code>
-              <CopyButton text={cabinet} />
-              <a className="btn-sec btn-sm" target="_blank" rel="noreferrer" href={waLink(c.phone, "Ваш график платежей: " + cabinet)}>Отправить в WhatsApp</a>
-            </div>
-          </Card>
           {canDelete(u) && c.contracts.length === 0 && (
             <form action={del}><SubmitButton className="btn-danger btn-sm" confirm="Удалить клиента?">Удалить клиента</SubmitButton></form>
           )}

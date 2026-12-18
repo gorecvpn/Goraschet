@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { runReminders } from "@/lib/reminders";
 import { runDuePaymentReminders } from "@/lib/paymentReminders";
-import { retryDueDeliveries } from "@/lib/webhooks";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -19,15 +18,13 @@ async function handle(req: Request) {
   if (!isAuthorizedCron(req)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const [reminders, telegramReminders, webhooks] = await Promise.all([
+  const [reminders, telegramReminders] = await Promise.all([
     runReminders(),
     runDuePaymentReminders(),
-    retryDueDeliveries(),
   ]);
-  // чистим истёкшие сессии и старые ключи идемпотентности
   await prisma.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await prisma.idempotencyRecord.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 2 * 86400000) } } });
-  return NextResponse.json({ reminders, telegramReminders, webhooksRetried: webhooks });
+  return NextResponse.json({ reminders, telegramReminders });
 }
 
 export const GET = handle;

@@ -8,7 +8,6 @@ import {
   ogrnLabel,
   parseAndValidateRequisites,
 } from "../src/lib/requisitesPure";
-import { matchBlacklist } from "../src/lib/antifraudPure";
 import { generateMurabahaContractPdf } from "../src/lib/contractPdf";
 
 describe("requisitesPure: валидация реквизитов ИП / ООО", () => {
@@ -88,22 +87,6 @@ describe("requisitesPure: валидация реквизитов ИП / ООО"
     expect(lines.some((l) => l.includes("ОГРН 1027700132195"))).toBe(true);
   });
 
-  it("антифрод находит совпадение по ИНН компании", () => {
-    const res = matchBlacklist(
-      [
-        {
-          type: "INN",
-          normalizedValue: "201400000012",
-          rawValue: "201400000012",
-          reason: "Недобросовестный продавец",
-          active: true,
-        },
-      ],
-      { inn: "2014-0000-0012" },
-    );
-    expect(res.blocked).toBe(true);
-    expect(res.entry?.type).toBe("INN");
-  });
 });
 
 describe("contractPdf: генерация кириллического PDF договора Мурабаха", () => {

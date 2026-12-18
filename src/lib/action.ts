@@ -2,11 +2,9 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
-import { Prisma, type PlatformAdmin, type Role } from "@prisma/client";
+import { Prisma, type Role } from "@prisma/client";
 import { requireUser, type CurrentUser } from "./auth";
-import { requirePlatformAdmin } from "./adminAuth";
-import { assertAdminPermission, type AdminPermission } from "./adminRbac";
-import { assertWritable, assertRole } from "./access";
+import { assertRole } from "./access";
 
 export function withParam(url: string, k: string, v: string) {
   const [pathAndQuery, hash] = url.split("#");
@@ -45,7 +43,7 @@ export function errorMessage(e: unknown): string {
 }
 
 /**
- * Обёртка для серверных действий: проверяет вход, роль и подписку,
+ * Обёртка для серверных действий: проверяет вход и роль,
  * при ошибке возвращает на страницу с сообщением, при успехе — с «ok».
  */
 export async function act(
@@ -57,30 +55,7 @@ export async function act(
   let dest: string;
   try {
     if (opts.roles) assertRole(u, opts.roles);
-    if (!opts.readonly) assertWritable(u);
     const r = await fn(u);
-    dest = withParam(r ?? back, "ok", opts.ok ?? "Сохранено");
-  } catch (e) {
-    if (isRedirectError(e)) throw e;
-    dest = withParam(back, "err", errorMessage(e));
-  }
-  revalidateTargets(dest, back);
-  redirect(dest);
-}
-
-/**
- * Обёртка для серверных действий панели супер-админа (PlatformAdmin).
- */
-export async function adminAct(
-  back: string,
-  fn: (admin: PlatformAdmin) => Promise<string | void>,
-  opts: { ok?: string; permission?: AdminPermission } = {},
-): Promise<never> {
-  const admin = await requirePlatformAdmin();
-  let dest: string;
-  try {
-    if (opts.permission) assertAdminPermission(admin.role, opts.permission);
-    const r = await fn(admin);
     dest = withParam(r ?? back, "ok", opts.ok ?? "Сохранено");
   } catch (e) {
     if (isRedirectError(e)) throw e;

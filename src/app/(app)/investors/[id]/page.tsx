@@ -6,14 +6,12 @@ import { PageHeader, Card, Money, Table, Empty, Stat, Badge } from "@/components
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
-import { CopyButton } from "@/components/CopyButton";
 import { collected } from "@/lib/stats";
 import { formatBp, formatRub } from "@/lib/money";
 import { summarizeInvestor, PPM } from "@/lib/investors";
 import { loadInvestorBooks } from "@/lib/funding";
 import { formatDate, todayDate, toISODate } from "@/lib/dates";
 import { CONTRACT_STATUS_LABEL } from "@/lib/contracts";
-import { appUrl } from "@/lib/url";
 import { formatPhone } from "@/lib/normalize";
 import { updateInvestor, investorTx, deleteInvestorTx, payoutInvestor } from "../actions";
 
@@ -31,7 +29,6 @@ export default async function InvestorPage({ params, searchParams }: { params: P
   const b = summarizeInvestor(inv, books.contracts, books.txs);
   const byId = new Map(books.contracts.map((c) => [c.id, c]));
   const contracts = b.positions.map((p) => ({ p, c: byId.get(p.contractId)! })).sort((x, y) => y.c.number - x.c.number);
-  const link = appUrl("/i/" + inv.publicToken);
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
@@ -112,10 +109,6 @@ export default async function InvestorPage({ params, searchParams }: { params: P
           )}
         </Card>
         <div className="space-y-4">
-          <Card title="Кабинет инвестора">
-            <p className="muted mb-2 text-sm">Инвестор видит вложения, долю прибыли и выплаты по ссылке.</p>
-            <div className="flex flex-wrap gap-2"><CopyButton text={link} label="Скопировать ссылку" /><a href={"/i/" + inv.publicToken} target="_blank" className="btn-sec btn-sm">Открыть</a></div>
-          </Card>
           <Card title="Движения">
             {txs.length === 0 ? <Empty>Нет движений</Empty> : (
               <ul className="space-y-2 text-sm">

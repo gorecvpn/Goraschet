@@ -8,13 +8,10 @@ import { audit } from "@/lib/audit";
 import { str, opt, money, optMoney, percent, int, date, bool, optDate } from "@/lib/form";
 import { calcContract, generateSchedule, overdueInfo, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { autoFundContract } from "@/lib/funding";
-import { assertRole, assertWritable, clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
+import { assertRole, clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
 import { recalcContract } from "@/lib/contracts";
 import { checkBlacklist } from "@/lib/blacklist";
-import { assertNotBlacklisted } from "@/lib/antifraud";
-import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { addPayment, deletePayment, payoff, rescheduleItem, postponeSchedule, changePayDay, forgiveRest } from "@/lib/payments";
-import { emitEvent } from "@/lib/webhooks";
 import { requireUser } from "@/lib/auth";
 import { renderTemplate, waLink } from "@/lib/normalize";
 import { formatRub } from "@/lib/money";
@@ -36,11 +33,6 @@ export async function createContract(fd: FormData) {
   return act(back, async (u) => {
     const client = await prisma.client.findFirst({ where: { id: str(fd, "clientId"), ...clientScope(u) } });
     if (!client) throw new Error("Клиент не найден");
-    await assertNotBlacklisted({ phone: client.phone, passport: client.passport }, "Оформление договора с этим клиентом недоступно");
-    if (client.phone2) await assertNotBlacklisted({ phone: client.phone2 }, "Оформление договора с этим клиентом недоступно");
-    const activeCount = await prisma.contract.count({ where: { orgId: u.orgId, status: "ACTIVE" } });
-    const planLimits = await getPlanLimits(u.org.plan);
-    assertOptionalLimit(activeCount, planLimits.maxContracts, "активных договоров");
     if (u.org.blacklistEnabled && !bool(fd, "ackBlacklist")) {
       const hits = (await checkBlacklist(u.orgId, client.phone, client.passport)).filter((h) => !h.own);
       if (hits.length) throw new Error("Клиент в общем чёрном списке (" + hits.length + "). Отметьте «Понимаю риск», чтобы всё равно оформить договор.");
@@ -126,10 +118,6 @@ export async function createContract(fd: FormData) {
       await audit(u, "contract.create", "contract", c.id, { number, client: client.fullName, total: calc.total }, tx);
       return c;
     });
-    if (applicationId) {
-      const app = await prisma.application.findUnique({ where: { id: applicationId } });
-      if (app) await emitEvent(u.orgId, "application.contracted", { application_id: app.id, external_id: app.externalId, contract: { id: contract.id, number: contract.number } });
-    }
     return "/contracts/" + contract.id;
   }, { roles: ["OWNER", "MANAGER"], ok: "Договор оформлен, график создан" });
 }
@@ -171,7 +159,6 @@ export async function addPaymentResultAction(
   try {
     const u = await requireUser();
     assertRole(u, PAYMENT_ROLES);
-    assertWritable(u);
     const contractId = str(fd, "contractId");
     const p = await addPayment(u, {
       contractId,
@@ -222,7 +209,6 @@ export async function cancelContract(contractId: string, fd: FormData) {
     const app = await prisma.application.findFirst({ where: { contractId: c.id } });
     if (app) {
       await prisma.application.update({ where: { id: app.id }, data: { status: "APPROVED", contractId: null, reasonCode: "contract_deleted" } });
-      await emitEvent(u.orgId, "application.status_changed", { application_id: app.id, external_id: app.externalId, from: "contracted", to: "approved", reason_code: "contract_deleted" });
     }
   }, { ok: "Договор отменён" });
 }

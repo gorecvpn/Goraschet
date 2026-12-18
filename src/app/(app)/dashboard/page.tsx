@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { contractScope, canSeeFinance, cashboxScope, inboxScope } from "@/lib/access";
+import { contractScope, canSeeFinance, cashboxScope } from "@/lib/access";
 import { todayDate, startOfMonth, endOfMonth, formatDate } from "@/lib/dates";
 import { contractState, profitFromPayments, expensesIn, monthlySeries, forecast, investorBalance, monthLabel } from "@/lib/stats";
 import { Stat, Card, Money, Badge, Empty } from "@/components/ui";
@@ -43,7 +43,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const owedInvestors = investors.reduce((s, i) => s + Math.max(0, investorBalance(i, contracts, txs).free), 0);
   const supplierDebt = finance ? await totalSupplierDebt(u.orgId) : 0;
   const canTake = Math.max(0, cash - owedInvestors - supplierDebt);
-  const unread = u.role === "CASHIER" ? 0 : await prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } });
   const steps = u.role === "OWNER" && !u.org.onboardingHidden
     ? onboardingSteps(await (async () => {
         const [cashboxesN, tariffs, clients, contractsN, staff] = await Promise.all([
@@ -142,12 +141,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
 
-      {unread > 0 && (
-        <Link href="/inbox?tab=unread" className="card card-hover mb-5 flex items-center justify-between gap-2 border-amber-200/80 sber-pastel-peach text-sm">
-          <span>Новые обращения клиентов из кабинета: <b>{unread}</b></span>
-          <span className="link font-bold">Ответить →</span>
-        </Link>
-      )}
 
       <div className="stagger grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         {finance ? (

@@ -4,7 +4,6 @@ import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { str, opt, money, date } from "@/lib/form";
 import { cashboxScope } from "@/lib/access";
-import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { randomBytes } from "crypto";
 
 async function box(u: Parameters<typeof cashboxScope>[0], id: string) {
@@ -15,8 +14,6 @@ async function box(u: Parameters<typeof cashboxScope>[0], id: string) {
 
 export async function createCashbox(fd: FormData) {
   return act("/cashboxes", async (u) => {
-    const n = await prisma.cashbox.count({ where: { orgId: u.orgId, archived: false } });
-    assertOptionalLimit(n, (await getPlanLimits(u.org.plan)).maxCashboxes, "касс");
     const b = await prisma.cashbox.create({ data: { orgId: u.orgId, name: str(fd, "name"), responsibleUserId: opt(fd, "responsibleUserId") } });
     await audit(u, "cashbox.create", "cashbox", b.id, { name: b.name });
   }, { roles: ["OWNER"], ok: "Касса создана" });
