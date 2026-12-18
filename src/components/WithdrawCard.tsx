@@ -24,7 +24,7 @@ export function WithdrawCard({
           <div className="flex items-center gap-2">
             <span className="inline-flex h-2 w-2 rounded-full bg-[#19b965]" />
             <span className="text-xs font-bold uppercase tracking-wider text-[#148f47] dark:text-emerald-300">
-              Можно забрать
+              Свободный капитал
             </span>
           </div>
           <div className="mt-1.5 text-3xl font-extrabold tracking-tight text-[#0d2118] dark:text-white">

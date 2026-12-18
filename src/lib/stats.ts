@@ -92,7 +92,7 @@ export interface WithdrawBreakdown {
 }
 
 /**
- * Прозрачный расчёт «Можно забрать»:
+ * Прозрачный расчёт «Свободный капитал»:
  * В кассах − долг поставщикам − свободные деньги инвесторов (к выплате / в кассах).
  */
 export function availableToWithdrawBreakdown(i: {

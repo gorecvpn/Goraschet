@@ -5,7 +5,7 @@ import { parseDate } from "../src/lib/dates";
 
 const d = parseDate;
 
-describe("Можно забрать (availableToWithdrawBreakdown)", () => {
+describe("Свободный капитал (availableToWithdrawBreakdown)", () => {
   it("считает свободный остаток и строку разбивки при положительном балансе", () => {
     const res = availableToWithdrawBreakdown({
       cashboxesTotal: 500_000_00,
