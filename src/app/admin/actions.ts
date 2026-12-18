@@ -39,6 +39,8 @@ import {
 } from "@/lib/announcementsPure";
 import { assertNotBlacklisted, isAntifraudType, normalizeByType, validateBlacklistValue, type AntifraudType } from "@/lib/antifraud";
 import { saveTelegramAlertsConfig, sendAdminTelegramAlert, sendTestTelegramAlert } from "@/lib/telegramAlerts";
+import { applyPromoCalculation, normalizePromoCode, validatePromoCreateInput, validatePromoForUse } from "@/lib/promos";
+import { saveFeatureFlags } from "@/lib/featureFlags";
 import { requireAdminPermission } from "@/lib/adminAuth";
 import { isValidAdminRole, normalizeAdminRole, type AdminPermission } from "@/lib/adminRbac";
 import { DISPUTE_OPENED_BY_OPTIONS } from "@/lib/disputes";
@@ -1313,32 +1315,92 @@ export async function adminCreateInvoice(fd: FormData) {
       const periodMonths = parseNonNegInt(fd, "periodMonths", "Период (мес.)", 1);
       if (periodMonths < 1 || periodMonths > 60) throw new Error("Период — от 1 до 60 месяцев");
 
-      const amountRub = parseNonNegInt(fd, "amountRub", "Сумма (₽)", 0);
-      if (amountRub < 0) throw new Error("Сумма не может быть отрицательной");
+      const baseAmountRub = parseNonNegInt(fd, "amountRub", "Сумма (₽)", 0);
+      if (baseAmountRub < 0) throw new Error("Сумма не может быть отрицательной");
 
       const dueAt = optDate(fd, "dueAt");
       const paymentMethod = opt(fd, "paymentMethod");
-      const comment = opt(fd, "comment");
+      let comment = opt(fd, "comment");
+      const promoCodeRaw = opt(fd, "promoCode");
+      let amountRub = baseAmountRub;
+      let appliedPromoCode: string | null = null;
+      let appliedDiscountRub = 0;
+
       const number = await generateNextInvoiceNumber();
 
-      const inv = await prisma.subscriptionInvoice.create({
-        data: {
-          number,
-          orgId,
-          planCode,
-          amountRub,
-          periodMonths,
-          status: "PENDING",
-          paymentMethod,
-          dueAt,
-          comment,
-          createdByAdminEmail: admin.email,
-        },
+      const inv = await prisma.$transaction(async (tx) => {
+        if (promoCodeRaw) {
+          const normalized = normalizePromoCode(promoCodeRaw);
+          if (!normalized) throw new Error("Некорректный формат промокода");
+          const promo = await tx.promoCode.findUnique({ where: { code: normalized } });
+          if (!promo) throw new Error(`Промокод «${normalized}» не найден`);
+          const check = validatePromoForUse(promo, new Date());
+          if (!check.ok) throw new Error(check.reason);
+
+          const calc = applyPromoCalculation(promo, baseAmountRub);
+          amountRub = calc.finalAmountRub;
+          appliedPromoCode = promo.code;
+          appliedDiscountRub = calc.discountRub;
+
+          const existingRedemption = await tx.promoRedemption.findUnique({
+            where: { promoCodeId_orgId: { promoCodeId: promo.id, orgId } },
+            select: { id: true, discountRub: true },
+          });
+          if (!existingRedemption) {
+            const inc = await tx.promoCode.updateMany({
+              where: {
+                id: promo.id,
+                active: true,
+                ...(promo.maxUses != null ? { usedCount: { lt: promo.maxUses } } : {}),
+              },
+              data: { usedCount: { increment: 1 } },
+            });
+            if (inc.count === 0) throw new Error("Лимит использований промокода исчерпан");
+            await tx.promoRedemption.create({
+              data: {
+                promoCodeId: promo.id,
+                orgId,
+                discountRub: calc.discountRub,
+                bonusDays: calc.bonusDays,
+              },
+            });
+          } else if (calc.discountRub > 0) {
+            await tx.promoRedemption.update({
+              where: { id: existingRedemption.id },
+              data: { discountRub: existingRedemption.discountRub + calc.discountRub },
+            });
+          }
+
+          const promoNote =
+            calc.discountRub > 0
+              ? `Промокод ${promo.code}: скидка ${calc.discountRub.toLocaleString("ru-RU")} ₽`
+              : `Промокод ${promo.code}`;
+          comment = comment ? `${comment} · ${promoNote}` : promoNote;
+        }
+
+        return tx.subscriptionInvoice.create({
+          data: {
+            number,
+            orgId,
+            planCode,
+            amountRub,
+            periodMonths,
+            status: "PENDING",
+            paymentMethod,
+            dueAt,
+            comment,
+            createdByAdminEmail: admin.email,
+          },
+        });
       });
+
       await auditAdmin(admin, orgId, "admin.invoice.create", "subscription_invoice", inv.id, {
         number: inv.number,
         planCode,
         amountRub,
+        baseAmountRub,
+        promoCode: appliedPromoCode,
+        discountRub: appliedDiscountRub,
         periodMonths,
         paymentMethod,
       });
@@ -2054,4 +2116,133 @@ export async function adminStartImpersonation(orgId: string) {
     IMPERSONATION_HANDOFF_TTL_MS,
   );
   redirect(buildImpersonationEnterUrl(token));
+}
+
+// ───────────────────────── Промокоды и партнёры ─────────────────────────
+
+export async function adminCreatePromoCode(fd: FormData) {
+  return adminAct(
+    "/admin/promos",
+    async (admin) => {
+      const codeRaw = str(fd, "code");
+      const typeRaw = str(fd, "type");
+      const valueRaw = parseInt((fd.get("value") ?? "").toString().trim(), 10);
+      const maxUsesStr = opt(fd, "maxUses");
+      const maxUsesParsed = maxUsesStr ? parseInt(maxUsesStr, 10) : null;
+      const partnerName = opt(fd, "partnerName")?.slice(0, 120) ?? null;
+      const description = opt(fd, "description")?.slice(0, 300) ?? null;
+      const expiresAt = optDate(fd, "expiresAt");
+
+      const check = validatePromoCreateInput({
+        code: codeRaw,
+        type: typeRaw,
+        value: valueRaw,
+        maxUses: maxUsesParsed,
+      });
+      if (!check.ok) throw new Error(check.error);
+
+      const exists = await prisma.promoCode.findUnique({ where: { code: check.code }, select: { id: true } });
+      if (exists) throw new Error(`Промокод «${check.code}» уже существует`);
+
+      const promo = await prisma.promoCode.create({
+        data: {
+          code: check.code,
+          type: check.type,
+          value: check.value,
+          partnerName,
+          description,
+          maxUses: check.maxUses,
+          expiresAt,
+          active: true,
+          createdByAdminEmail: admin.email,
+        },
+      });
+
+      await auditAdmin(admin, null, "admin.promo.create", "promoCode", promo.id, {
+        code: promo.code,
+        type: promo.type,
+        value: promo.value,
+        partnerName: promo.partnerName,
+        maxUses: promo.maxUses,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Промокод создан", permission: "billing.write" },
+  );
+}
+
+export async function adminTogglePromoCode(id: string) {
+  return adminAct(
+    "/admin/promos",
+    async (admin) => {
+      const promo = await prisma.promoCode.findUnique({ where: { id } });
+      if (!promo) throw new Error("Промокод не найден");
+      const nextActive = !promo.active;
+      await prisma.promoCode.update({ where: { id }, data: { active: nextActive } });
+      await auditAdmin(admin, null, "admin.promo.toggle", "promoCode", id, {
+        code: promo.code,
+        active: nextActive,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Статус промокода обновлён", permission: "billing.write" },
+  );
+}
+
+export async function adminDeletePromoCode(id: string) {
+  return adminAct(
+    "/admin/promos",
+    async (admin) => {
+      const promo = await prisma.promoCode.findUnique({ where: { id } });
+      if (!promo) throw new Error("Промокод не найден");
+      await prisma.promoCode.delete({ where: { id } });
+      await auditAdmin(admin, null, "admin.promo.delete", "promoCode", id, {
+        code: promo.code,
+        usedCount: promo.usedCount,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Промокод удалён", permission: "billing.write" },
+  );
+}
+
+// ───────────────────────── Переключатели функций и режим техработ ─────────────────────────
+
+export async function adminSaveFeatureFlags(fd: FormData) {
+  return adminAct(
+    "/admin/system#flags",
+    async (admin) => {
+      const registrationEnabled = bool(fd, "registrationEnabled");
+      const exchangeEnabled = bool(fd, "exchangeEnabled");
+      const meCabinetEnabled = bool(fd, "meCabinetEnabled");
+      const maintenanceMode = bool(fd, "maintenanceMode");
+      const maintenanceMessage = (fd.get("maintenanceMessage") ?? "").toString().trim();
+
+      const saved = await saveFeatureFlags(
+        {
+          registrationEnabled,
+          exchangeEnabled,
+          meCabinetEnabled,
+          maintenanceMode,
+          maintenanceMessage,
+        },
+        admin.email,
+      );
+
+      await auditAdmin(admin, null, "admin.featureFlags.update", "platformSetting", "feature_flags", {
+        registrationEnabled: saved.registrationEnabled,
+        exchangeEnabled: saved.exchangeEnabled,
+        meCabinetEnabled: saved.meCabinetEnabled,
+        maintenanceMode: saved.maintenanceMode,
+      });
+
+      revalidateAdmin();
+      revalidatePath("/");
+      revalidatePath("/register");
+      revalidatePath("/login");
+      revalidatePath("/exchange");
+      revalidatePath("/me", "layout");
+    },
+    { ok: "Настройки функций и режима техработ сохранены", permission: "system.manage" },
+  );
 }

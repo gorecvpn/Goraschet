@@ -14,6 +14,11 @@ export async function audit(
 }
 
 export const ACTION_LABEL: Record<string, string> = {
+  "admin.promo.create": "Создан промокод / партнёрский код",
+  "admin.promo.toggle": "Изменён статус промокода",
+  "admin.promo.delete": "Удалён промокод",
+  "admin.featureFlags.update": "Обновлены переключатели функций / режим техработ",
+  "promo.redeem": "Компания активировала промокод",
   "admin.dispute.open": "Открыт спор по сделке Мурабаха",
   "admin.dispute.review": "Спор по сделке взят в работу",
   "admin.dispute.notes": "Обновлены заметки арбитража",

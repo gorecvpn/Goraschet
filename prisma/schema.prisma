@@ -186,6 +186,7 @@ model Organization {
   selectedP2pDeals P2pDeal[] @relation("P2pSelectedOrg")
   platformFees     PlatformFeeAccrual[]
   invoices         SubscriptionInvoice[]
+  promoRedemptions PromoRedemption[]
 }
 
 model User {
@@ -1083,4 +1084,47 @@ model DealDispute {
 
   @@index([dealId])
   @@index([status])
+}
+
+/// Промокод или партнёрский код для скидки / бонусных дней триала
+model PromoCode {
+  id                  String            @id @default(cuid())
+  /// Уникальный код в верхнем регистре (например, GROZNY30, PARTNER10)
+  code                String            @unique
+  /// DISCOUNT_PERCENT | DISCOUNT_RUB | BONUS_TRIAL_DAYS
+  type                String
+  /// Значение: % скидки (1..100), сумма в ₽ или количество бонусных дней триала
+  value               Int
+  /// Название партнёра / кто привёл компанию
+  partnerName         String?
+  description         String?
+  /// null = безлимит
+  maxUses             Int?
+  usedCount           Int               @default(0)
+  expiresAt           DateTime?
+  active              Boolean           @default(true)
+  createdByAdminEmail String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  redemptions         PromoRedemption[]
+
+  @@index([active])
+  @@index([partnerName])
+}
+
+/// Активация промокода / партнёрского кода компанией
+model PromoRedemption {
+  id          String       @id @default(cuid())
+  promoCodeId String
+  promoCode   PromoCode    @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  discountRub Int          @default(0)
+  bonusDays   Int          @default(0)
+  appliedAt   DateTime     @default(now())
+
+  @@unique([promoCodeId, orgId])
+  @@index([orgId])
+  @@index([appliedAt])
 }

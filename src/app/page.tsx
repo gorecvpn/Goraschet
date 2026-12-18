@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { getFeatureFlags } from "@/lib/featureFlags";
+import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PLANS } from "@/lib/plans";
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
@@ -32,6 +34,8 @@ const PASTEL_ICON: Record<Pastel, string> = {
 };
 
 export default async function Landing() {
+  const flags = await getFeatureFlags();
+  if (flags.maintenanceMode) return <MaintenanceScreen message={flags.maintenanceMessage} />;
   if (await getCurrentUser()) redirect("/dashboard");
   const trialDays = process.env.TRIAL_DAYS ?? 7;
 

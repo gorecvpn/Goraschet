@@ -119,6 +119,7 @@ export const ADMIN_NAV_PERMISSION: Record<string, AdminPermission> = {
   "/admin": "dashboard",
   "/admin/companies": "companies.read",
   "/admin/billing": "billing.read",
+  "/admin/promos": "billing.read",
   "/admin/revenue": "revenue.read",
   "/admin/deals": "deals.read",
   "/admin/disputes": "disputes.read",

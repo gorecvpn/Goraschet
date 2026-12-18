@@ -20,6 +20,8 @@ import {
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { PassportVerificationInfo } from "@/components/PassportPhotoThumbs";
 import { Flash } from "@/components/Flash";
+import { getFeatureFlags } from "@/lib/featureFlags";
+import { FeatureDisabledNotice } from "@/components/MaintenanceScreen";
 import { SubmitButton } from "@/components/SubmitButton";
 import { OfferCalcForm } from "@/components/OfferCalcForm";
 import {
@@ -38,7 +40,20 @@ export default async function ExchangeDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ok?: string; err?: string }>;
 }) {
-  const u = await requireUser(["OWNER", "MANAGER"]);
+  const [u, flags] = await Promise.all([requireUser(["OWNER", "MANAGER"]), getFeatureFlags()]);
+  if (!flags.exchangeEnabled) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Биржа Мурабаха" />
+        <FeatureDisabledNotice
+          title="Биржа Мурабаха временно отключена администратором"
+          message="Доступ к заявкам на Бирже Мурабаха временно приостановлен администратором платформы."
+          backHref="/dashboard"
+          backLabel="На главную"
+        />
+      </div>
+    );
+  }
   const { id } = await params;
   const sp = await searchParams;
   const allowed = canAccessExchange(u.org);

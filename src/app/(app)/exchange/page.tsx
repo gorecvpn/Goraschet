@@ -12,6 +12,8 @@ import {
 } from "@/lib/p2p";
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { getFeatureFlags } from "@/lib/featureFlags";
+import { FeatureDisabledNotice } from "@/components/MaintenanceScreen";
 
 export const metadata = { title: "Биржа Мурабаха" };
 
@@ -20,7 +22,20 @@ export default async function ExchangePage({
 }: {
   searchParams: Promise<{ tab?: string; city?: string; q?: string; ok?: string; err?: string }>;
 }) {
-  const u = await requireUser(["OWNER", "MANAGER"]);
+  const [u, flags] = await Promise.all([requireUser(["OWNER", "MANAGER"]), getFeatureFlags()]);
+  if (!flags.exchangeEnabled) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Биржа Мурабаха" />
+        <FeatureDisabledNotice
+          title="Биржа Мурабаха временно отключена администратором"
+          message="Приём новых заявок и предложений на Бирже Мурабаха временно приостановлен. Все уже оформленные договоры работают в обычном режиме."
+          backHref="/dashboard"
+          backLabel="На главную"
+        />
+      </div>
+    );
+  }
   const sp = await searchParams;
   const tab = sp.tab === "offers" || sp.tab === "selected" ? sp.tab : "open";
   const city = (sp.city ?? "").trim();

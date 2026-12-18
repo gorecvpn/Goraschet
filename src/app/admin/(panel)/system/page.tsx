@@ -10,6 +10,9 @@ import { ACTION_LABEL } from "@/lib/audit";
 import { extractAuditActor, formatAuditDetails } from "@/lib/auditFormat";
 import { getBackupDirectoryStatus } from "@/lib/backups";
 import { getTelegramAlertsConfig, TELEGRAM_ALERT_EVENTS } from "@/lib/telegramAlerts";
+import { getFeatureFlagsWithMeta } from "@/lib/featureFlags";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { formatLimitValue, getBillingPlans } from "@/lib/billing";
@@ -21,6 +24,7 @@ import {
   adminDisableTotp,
   adminEnableTotp,
   adminRevokeOtherSessions,
+  adminSaveFeatureFlags,
   adminSaveTelegramAlerts,
   adminSendTestTelegramAlert,
   adminStartTotpSetup,
@@ -35,6 +39,9 @@ export default async function AdminSystemPage({
 }) {
   const sp = await searchParams;
   const me = await requirePlatformAdmin();
+  if (!hasAdminPermission(me.role, "system.manage")) {
+    return <AdminForbidden role={me.role} section="Система и бэкапы" />;
+  }
   const currentSession = await getCurrentAdminSession();
 
   const q = (sp.q ?? "").trim();
@@ -68,6 +75,7 @@ export default async function AdminSystemPage({
     auditLogs,
     backupStatus,
     telegramAlerts,
+    featureFlagsMeta,
   ] = await Promise.all([
     prisma.platformAdmin.count(),
     prisma.adminSession.findMany({
@@ -122,7 +130,9 @@ export default async function AdminSystemPage({
     }),
     getBackupDirectoryStatus(),
     getTelegramAlertsConfig(),
+    getFeatureFlagsWithMeta(),
   ]);
+  const flags = featureFlagsMeta.flags;
 
   const smsConfigured = Boolean(process.env.SMSRU_API_ID);
   const cronConfigured = Boolean(process.env.CRON_SECRET);
@@ -162,6 +172,118 @@ export default async function AdminSystemPage({
         title="Система, безопасность и аудит"
         subtitle="2FA (Google Authenticator), активные сессии администратора, состояние сервисов, чёрный список и журнал событий"
       />
+
+            {/* Feature Flags & Maintenance Mode */}
+      <div id="flags" className="scroll-mt-6">
+        <Card
+          title="Переключатели функций и режим техработ"
+          actions={
+            flags.maintenanceMode ? (
+              <Badge tone="red">РЕЖИМ ТЕХРАБОТ ВКЛЮЧЁН</Badge>
+            ) : (
+              <Badge tone="green">Платформа работает штатно</Badge>
+            )
+          }
+        >
+          <form action={adminSaveFeatureFlags} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
+                <input
+                  type="checkbox"
+                  name="registrationEnabled"
+                  defaultChecked={flags.registrationEnabled}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#0f241b] dark:text-white">
+                    Регистрация новых компаний
+                  </span>
+                  <span className="muted mt-0.5 block text-[11px]">
+                    Если выключить, форма /register покажет уведомление о паузе и заблокирует новые регистрации.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
+                <input
+                  type="checkbox"
+                  name="exchangeEnabled"
+                  defaultChecked={flags.exchangeEnabled}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#0f241b] dark:text-white">
+                    Биржа Мурабаха
+                  </span>
+                  <span className="muted mt-0.5 block text-[11px]">
+                    Управляет разделом /exchange и созданием новых сделок Мурабаха.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
+                <input
+                  type="checkbox"
+                  name="meCabinetEnabled"
+                  defaultChecked={flags.meCabinetEnabled}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#0f241b] dark:text-white">
+                    Кабинет покупателей и продавцов /me
+                  </span>
+                  <span className="muted mt-0.5 block text-[11px]">
+                    При отключении /me временно недоступен для физлиц.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="rounded-2xl border border-rose-300/70 bg-rose-50/75 p-4 dark:border-rose-500/30 dark:bg-rose-950/25">
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  name="maintenanceMode"
+                  defaultChecked={flags.maintenanceMode}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-rose-600"
+                />
+                <span>
+                  <span className="block text-sm font-bold text-rose-800 dark:text-rose-200">
+                    Режим технических работ
+                  </span>
+                  <span className="mt-0.5 block text-xs text-rose-700/90 dark:text-rose-300/80">
+                    Закрывает публичный сайт, вход/регистрацию, кабинет компаний и /me экраном «Идут техработы».
+                    Админ-панель на отдельном домене продолжает работать даже в режиме техработ (а также вход как компания в режиме поддержки).
+                  </span>
+                </span>
+              </label>
+
+              <label className="mt-3 block text-xs">
+                <span className="font-medium text-rose-900 dark:text-rose-200">
+                  Сообщение на экране техработ
+                </span>
+                <textarea
+                  name="maintenanceMessage"
+                  rows={2}
+                  maxLength={500}
+                  defaultValue={flags.maintenanceMessage}
+                  className="input mt-1 bg-white/90 dark:bg-slate-900/70"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <SubmitButton className="btn btn-sm">Сохранить переключатели</SubmitButton>
+              {featureFlagsMeta.updatedAt && (
+                <span className="muted text-[11px]">
+                  Обновлено {formatDateTime(featureFlagsMeta.updatedAt)}
+                  {featureFlagsMeta.updatedByAdminEmail ? " · " + featureFlagsMeta.updatedByAdminEmail : ""}
+                </span>
+              )}
+            </div>
+          </form>
+        </Card>
+      </div>
 
       {/* Security & 2FA Card */}
       <div id="security" className="scroll-mt-6">

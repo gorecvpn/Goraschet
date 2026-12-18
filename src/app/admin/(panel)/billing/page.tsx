@@ -59,7 +59,7 @@ export default async function AdminBillingPage({
   const now = new Date();
   const monthStart = startOfMonth(now);
 
-  const [plans, orgs, invoices, paidThisMonthAgg, paidTotalAgg, pendingAgg] = await Promise.all([
+  const [plans, orgs, invoices, paidThisMonthAgg, paidTotalAgg, pendingAgg, activePromos] = await Promise.all([
     getBillingPlans({ includeInactive: true }),
     prisma.organization.findMany({
       select: {
@@ -106,7 +106,16 @@ export default async function AdminBillingPage({
       _sum: { amountRub: true },
       _count: { id: true },
     }),
+      prisma.promoCode.findMany({
+      where: {
+        active: true,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      select: { code: true, type: true, value: true, partnerName: true, maxUses: true, usedCount: true },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
+  const usablePromos = activePromos.filter((p) => p.maxUses == null || p.usedCount < p.maxUses);
 
   const planByCode = new Map(plans.map((p) => [p.code.toLowerCase(), p]));
 
@@ -503,6 +512,12 @@ export default async function AdminBillingPage({
                   name: p.name,
                   priceMonthlyRub: p.priceMonthlyRub,
                   priceYearlyRub: p.priceYearlyRub,
+                }))}
+                promos={usablePromos.map((p) => ({
+                  code: p.code,
+                  type: p.type,
+                  value: p.value,
+                  partnerName: p.partnerName,
                 }))}
                 defaultOrgId={sp.orgId ?? ""}
                 returnTo={invoicesReturnTo}

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { PAYMENT_METHODS, suggestInvoiceAmountRub } from "@/lib/billingPure";
+import { applyPromoCalculation, formatPromoBenefit, normalizePromoCode } from "@/lib/promosPure";
 import { SubmitButton } from "./SubmitButton";
 
 export interface InvoiceFormOrg {
@@ -16,9 +17,17 @@ export interface InvoiceFormPlan {
   priceYearlyRub: number;
 }
 
+export interface InvoiceFormPromo {
+  code: string;
+  type: string;
+  value: number;
+  partnerName: string | null;
+}
+
 export function AdminInvoiceForm({
   orgs,
   plans,
+  promos = [],
   defaultOrgId = "",
   defaultPlanCode,
   returnTo = "/admin/billing?tab=invoices",
@@ -26,6 +35,7 @@ export function AdminInvoiceForm({
 }: {
   orgs: InvoiceFormOrg[];
   plans: InvoiceFormPlan[];
+  promos?: InvoiceFormPromo[];
   defaultOrgId?: string;
   defaultPlanCode?: string;
   returnTo?: string;
@@ -41,6 +51,7 @@ export function AdminInvoiceForm({
   const [amountRub, setAmountRub] = useState(
     initialPlan ? String(suggestInvoiceAmountRub(initialPlan, 1)) : "0",
   );
+  const [promoCode, setPromoCode] = useState("");
 
   function updateSuggested(nextPlanCode: string, nextMonths: number) {
     const p = plans.find((x) => x.code === nextPlanCode);
@@ -70,6 +81,13 @@ export function AdminInvoiceForm({
     setPeriodMonths(nextMonths);
     updateSuggested(planCode, nextMonths);
   }
+
+  const normalizedPromo = normalizePromoCode(promoCode);
+  const matchedPromo = normalizedPromo
+    ? promos.find((p) => p.code === normalizedPromo)
+    : undefined;
+  const parsedAmount = Math.max(0, parseInt(amountRub, 10) || 0);
+  const promoPreview = matchedPromo ? applyPromoCalculation(matchedPromo, parsedAmount) : null;
 
   const defaultDue = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 
@@ -130,7 +148,7 @@ export function AdminInvoiceForm({
       </label>
 
       <label className="block text-xs">
-        <span className="muted">Сумма, ₽ *</span>
+        <span className="muted">Сумма до скидки, ₽ *</span>
         <input
           name="amountRub"
           type="number"
@@ -141,6 +159,30 @@ export function AdminInvoiceForm({
           onChange={(e) => setAmountRub(e.target.value)}
           className="input mt-1 tabular-nums"
         />
+      </label>
+
+      <label className="block text-xs">
+        <span className="muted">Промокод (опционально)</span>
+        <select
+          name="promoCode"
+          value={promoCode}
+          onChange={(e) => setPromoCode(e.target.value)}
+          className="input mt-1"
+        >
+          <option value="">Без промокода</option>
+          {promos.map((p) => (
+            <option key={p.code} value={p.code}>
+              {p.code} ({formatPromoBenefit(p)}
+              {p.partnerName ? " · " + p.partnerName : ""})
+            </option>
+          ))}
+        </select>
+        {promoPreview && promoPreview.discountRub > 0 && (
+          <span className="mt-1 block font-medium text-[#116b35] dark:text-emerald-300">
+            Скидка −{promoPreview.discountRub.toLocaleString("ru-RU")} ₽ → к оплате{" "}
+            {promoPreview.finalAmountRub.toLocaleString("ru-RU")} ₽
+          </span>
+        )}
       </label>
 
       <label className="block text-xs">
@@ -159,11 +201,11 @@ export function AdminInvoiceForm({
         </select>
       </label>
 
-      <label className="block text-xs sm:col-span-2">
+      <label className="block text-xs">
         <span className="muted">Комментарий (опционально)</span>
         <input
           name="comment"
-          placeholder="Например: счёт на продление подписки по договору"
+          placeholder="Например: счёт на продление подписки"
           className="input mt-1"
         />
       </label>

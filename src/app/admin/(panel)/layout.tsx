@@ -23,7 +23,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
-  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount] = await Promise.all([
+  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount, activePromosCount] = await Promise.all([
     prisma.organization.findMany({
       select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
     }),
@@ -45,6 +45,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     prisma.platformFeeAccrual.count({ where: { status: "UNPAID" } }),
     prisma.subscriptionInvoice.count({ where: { status: "PENDING" } }),
     countActiveAnnouncements(),
+    prisma.promoCode.count({ where: { active: true } }).catch(() => 0),
   ]);
 
   const now = new Date();
@@ -56,6 +57,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const badges: Record<string, number> = {
     "/admin/companies": orgsForBilling.length,
     "/admin/billing": pendingInvoicesCount + urgentSubscriptionsCount,
+    "/admin/promos": activePromosCount,
     "/admin/deals": activeDealsCount,
     "/admin/disputes": openDisputesCount,
     "/admin/verification": verificationQueueCount,

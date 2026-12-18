@@ -3,6 +3,8 @@ import { requirePerson } from "@/lib/personAuth";
 import { Flash } from "@/components/Flash";
 import { P2pBuyForm } from "@/components/P2pBuyForm";
 import { createP2pDealAction } from "../actions";
+import { getFeatureFlags } from "@/lib/featureFlags";
+import { FeatureDisabledNotice } from "@/components/MaintenanceScreen";
 
 export const metadata = { title: "Покупаю в рассрочку · Сделка Мурабаха" };
 
@@ -11,7 +13,17 @@ export default async function MeBuyPage({
 }: {
   searchParams: Promise<{ seller?: string; err?: string; ok?: string }>;
 }) {
-  const person = await requirePerson();
+  const [person, flags] = await Promise.all([requirePerson(), getFeatureFlags()]);
+  if (!flags.exchangeEnabled) {
+    return (
+      <FeatureDisabledNotice
+        title="Биржа Мурабаха временно отключена администратором"
+        message="Оформление новых сделок Мурабаха временно приостановлено. Пожалуйста, попробуйте позже."
+        backHref="/me"
+        backLabel="← В кабинет"
+      />
+    );
+  }
   const sp = await searchParams;
 
   return (

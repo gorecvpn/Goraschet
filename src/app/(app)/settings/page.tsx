@@ -11,9 +11,10 @@ import { formatPhone } from "@/lib/normalize";
 import { DEFAULT_TEMPLATE, TEMPLATE_VARS } from "@/lib/contractTemplate";
 import { effectiveStatus, daysLeft, STATUS_LABEL } from "@/lib/subscription";
 import { formatLimitValue, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/billing";
+import { formatPromoBenefit } from "@/lib/promosPure";
 import { appUrl } from "@/lib/url";
 import type { Tariff } from "@prisma/client";
-import { saveOrg, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
+import { redeemPromoCodeAction, saveOrg, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
 import { disableBlacklist } from "../blacklist/actions";
 import Link from "next/link";
 
@@ -41,13 +42,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const u = await requireUser(["OWNER"]);
   const org = u.org;
-  const [tariffs, keys, hooks, deliveries, plan, invoices] = await Promise.all([
+  const [tariffs, keys, hooks, deliveries, plan, invoices, promoRedemptions] = await Promise.all([
     prisma.tariff.findMany({ where: { orgId: org.id }, orderBy: { minMonths: "asc" } }),
     prisma.apiKey.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" } }),
     prisma.webhook.findMany({ where: { orgId: org.id } }),
     prisma.webhookDelivery.findMany({ where: { webhook: { orgId: org.id } }, orderBy: { createdAt: "desc" }, take: 15 }),
     getPlanLimits(org.plan),
     prisma.subscriptionInvoice.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" }, take: 20 }),
+    prisma.promoRedemption.findMany({
+      where: { orgId: org.id },
+      include: { promoCode: { select: { code: true, type: true, value: true, partnerName: true } } },
+      orderBy: { appliedAt: "desc" },
+    }),
   ]);
   const st = effectiveStatus(org);
   return (
@@ -84,6 +90,40 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <div><div className="muted text-xs">Действует до</div>{formatDate(st === "TRIAL" ? org.trialEndsAt : org.paidUntil)}</div>
         </div>
         <p className="muted mt-3 text-sm">Лимиты: активных договоров — {formatLimitValue(plan.maxContracts)}, сотрудников — {formatLimitValue(plan.maxUsers)}, сделок Мурабаха — {formatLimitValue(plan.maxDeals)}, касс — {formatLimitValue(plan.maxCashboxes)}, инвесторов — {formatLimitValue(plan.maxInvestors)}; витрина — {plan.storefront ? "да" : "нет"}, API — {plan.api ? "да" : "нет"}, автонапоминания — {plan.autoReminders ? "да" : "нет"}. Продление и смену тарифа выполняет администратор платформы. Выгрузка данных доступна всегда.</p>
+        {/* Промокоды и партнёрский код */}
+        <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Промокод и партнёрская программа
+          </div>
+          {promoRedemptions.length > 0 && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              {promoRedemptions.map((r) => (
+                <span
+                  key={r.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-50/80 px-3 py-1 text-xs font-medium text-[#116b35] dark:border-emerald-400/20 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  <span className="font-mono font-bold">{r.promoCode.code}</span>
+                  <span>({formatPromoBenefit(r.promoCode)})</span>
+                  {r.promoCode.partnerName && (
+                    <span className="muted">· партнёр: {r.promoCode.partnerName}</span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+          <form action={redeemPromoCodeAction} className="flex flex-wrap items-center gap-2">
+            <input
+              name="promoCode"
+              required
+              minLength={3}
+              maxLength={32}
+              placeholder="Введите промокод или код партнёра"
+              className="input !w-64 font-mono text-sm uppercase"
+            />
+            <SubmitButton className="btn-sec btn-sm">Активировать</SubmitButton>
+          </form>
+        </div>
+
         {invoices.length > 0 && (
           <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
             <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Счета на подписку</div>

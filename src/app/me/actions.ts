@@ -28,6 +28,7 @@ import { parseRub } from "@/lib/money";
 import { opt, str } from "@/lib/form";
 import type { P2pFulfillmentMode } from "@prisma/client";
 import { assertNotBlacklisted } from "@/lib/antifraud";
+import { getFeatureFlags } from "@/lib/featureFlags";
 
 function fail(url: string, msg: string): never {
   const sep = url.includes("?") ? "&" : "?";
@@ -184,6 +185,10 @@ export async function updatePersonProfileAction(fd: FormData) {
 
 export async function createP2pDealAction(fd: FormData) {
   const me = await requirePerson();
+  const flags = await getFeatureFlags();
+  if (!flags.exchangeEnabled) {
+    fail("/me/buy", "Биржа Мурабаха временно отключена администратором");
+  }
   const sellerPublicId = parsePublicId(opt(fd, "sellerPublicId"));
   if (!sellerPublicId) fail("/me/buy", "Введите корректный 7-значный ID продавца");
 

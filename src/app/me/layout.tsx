@@ -5,10 +5,28 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { personLogoutAction } from "./actions";
 import { getActiveAnnouncements } from "@/lib/announcements";
 import { SystemBanners } from "@/components/SystemBanners";
+import { getFeatureFlags } from "@/lib/featureFlags";
+import { FeatureDisabledNotice, MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 export const dynamic = "force-dynamic";
 
 export default async function MeLayout({ children }: { children: React.ReactNode }) {
+  const flags = await getFeatureFlags();
+  if (flags.maintenanceMode) {
+    return <MaintenanceScreen message={flags.maintenanceMessage} />;
+  }
+  if (!flags.meCabinetEnabled) {
+    return (
+      <div className="flex min-h-screen items-center justify-center px-4 py-12">
+        <FeatureDisabledNotice
+          title="Кабинет /me временно недоступен"
+          message="Кабинет покупателей и продавцов временно отключён администратором платформы ГораСчёт. Пожалуйста, попробуйте позже."
+          backHref="/"
+          backLabel="На главную"
+        />
+      </div>
+    );
+  }
   const person = await getCurrentPerson();
   const announcements = person ? await getActiveAnnouncements("ME") : [];
 

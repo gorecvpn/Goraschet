@@ -109,6 +109,10 @@ describe("adminRbac — матрица прав администраторов",
     expect(canAccessAdminPath("MODERATOR", "/admin/disputes")).toBe(true);
     expect(canAccessAdminPath("MODERATOR", "/admin/billing")).toBe(false);
     expect(canAccessAdminPath("FINANCE", "/admin/billing")).toBe(true);
+    expect(canAccessAdminPath("FINANCE", "/admin/promos")).toBe(true);
+    expect(canAccessAdminPath("MODERATOR", "/admin/promos")).toBe(false);
+    expect(canAccessAdminPath("SUPPORT", "/admin/promos")).toBe(false);
+    expect(canAccessAdminPath("SUPERADMIN", "/admin/promos")).toBe(true);
     expect(canAccessAdminPath("FINANCE", "/admin/verification")).toBe(false);
     expect(canAccessAdminPath("SUPPORT", "/admin/audit")).toBe(true);
     expect(canAccessAdminPath("SUPPORT", "/admin/users")).toBe(false);

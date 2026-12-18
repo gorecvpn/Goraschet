@@ -7,11 +7,16 @@ import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { calcP2pOffer, canCompanyMarkPaid, canCompanyOffer } from "@/lib/p2p";
 import { finalizeP2pDealToContract } from "@/lib/p2pFinalize";
 import { frozenDealErrorMessage } from "@/lib/disputes";
+import { getFeatureFlags } from "@/lib/featureFlags";
 import { int, money, opt, percent } from "@/lib/form";
 import type { P2pFulfillmentMode } from "@prisma/client";
 
 export async function submitP2pOfferAction(dealId: string, fd: FormData) {
   return act("/exchange/" + dealId, async (u) => {
+    const flags = await getFeatureFlags();
+    if (!flags.exchangeEnabled) {
+      throw new Error("Биржа Мурабаха временно отключена администратором");
+    }
     if (!canAccessExchange(u.org)) {
       throw new Error("Доступ к бирже заявок отключён или подписка неактивна");
     }

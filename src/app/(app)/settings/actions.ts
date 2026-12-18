@@ -9,6 +9,7 @@ import { str, opt, int, percent, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
 import { newWebhookSecret, emitEvent } from "@/lib/webhooks";
 import { getPlan } from "@/lib/plans";
+import { redeemPromoForOrg } from "@/lib/promos";
 
 export async function saveOrg(fd: FormData) {
   return act("/settings", async (u) => {
@@ -119,4 +120,21 @@ export async function pingWebhooks() {
   return act("/settings#api", async (u) => {
     await emitEvent(u.orgId, "ping", { message: "Проверка связи" });
   }, { roles: ["OWNER"], ok: "Проверочное событие отправлено — смотрите журнал доставок" });
+}
+
+export async function redeemPromoCodeAction(fd: FormData) {
+  return act(
+    "/settings#subscription",
+    async (u) => {
+      const code = str(fd, "promoCode");
+      const res = await redeemPromoForOrg(code, u.orgId);
+      await audit(u, "promo.redeem", "promoCode", res.promoId, {
+        code: res.code,
+        partnerName: res.partnerName,
+        bonusDays: res.bonusDays,
+        discountRub: res.discountRub,
+      });
+    },
+    { roles: ["OWNER"], ok: "Промокод успешно активирован" },
+  );
 }

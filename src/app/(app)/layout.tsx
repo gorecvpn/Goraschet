@@ -11,11 +11,16 @@ import { prisma } from "@/lib/db";
 import { logoutAction } from "../(auth)/actions";
 import { getActiveAnnouncements } from "@/lib/announcements";
 import { SystemBanners } from "@/components/SystemBanners";
+import { getFeatureFlags } from "@/lib/featureFlags";
+import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const u = await requireUser();
+  const [u, flags] = await Promise.all([requireUser(), getFeatureFlags()]);
+  if (flags.maintenanceMode && !u.impersonatedBy) {
+    return <MaintenanceScreen message={flags.maintenanceMessage} />;
+  }
   const items = navFor(u.role);
   const [unread, openExchange, planLimits, pendingInvoices, announcements] = await Promise.all([
     u.role === "CASHIER" ? Promise.resolve(0) : prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } }),
