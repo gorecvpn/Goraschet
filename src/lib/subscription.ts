@@ -1,4 +1,4 @@
-import type { Organization, SubscriptionStatus } from "@prisma/client";
+import type { BillingModel, Organization, SubscriptionStatus } from "@prisma/client";
 
 export const STATUS_LABEL: Record<SubscriptionStatus, string> = {
   TRIAL: "Пробный период",
@@ -7,23 +7,38 @@ export const STATUS_LABEL: Record<SubscriptionStatus, string> = {
   BLOCKED: "Заблокировано",
 };
 
-/** Фактический статус с учётом дат: пробный период и оплаченный срок истекают сами. */
-export function effectiveStatus(org: Pick<Organization, "subscriptionStatus" | "trialEndsAt" | "paidUntil">, now = new Date()): SubscriptionStatus {
+type SubOrg = Pick<Organization, "subscriptionStatus" | "trialEndsAt" | "paidUntil"> & {
+  billingModel?: BillingModel;
+  exchangeEnabled?: boolean;
+};
+
+/** Фактический статус с учётом дат и модели биллинга: пробный период и оплаченный срок истекают сами. */
+export function effectiveStatus(org: SubOrg, now = new Date()): SubscriptionStatus {
   if (org.subscriptionStatus === "BLOCKED") return "BLOCKED";
   if (org.subscriptionStatus === "ACTIVE") {
+    if (org.billingModel === "SALES_PERCENT") return "ACTIVE";
     if (org.paidUntil && org.paidUntil < now) return "EXPIRED";
     return "ACTIVE";
   }
-  if (org.subscriptionStatus === "TRIAL") return org.trialEndsAt < now ? "EXPIRED" : "TRIAL";
+  if (org.subscriptionStatus === "TRIAL") {
+    if (org.billingModel === "SALES_PERCENT") return "TRIAL";
+    return org.trialEndsAt < now ? "EXPIRED" : "TRIAL";
+  }
   return "EXPIRED";
 }
 
-export function canWrite(org: Pick<Organization, "subscriptionStatus" | "trialEndsAt" | "paidUntil">, now = new Date()) {
+export function canWrite(org: SubOrg, now = new Date()) {
   const s = effectiveStatus(org, now);
   return s === "TRIAL" || s === "ACTIVE";
 }
 
-export function daysLeft(org: Pick<Organization, "subscriptionStatus" | "trialEndsAt" | "paidUntil">, now = new Date()): number | null {
+export function canAccessExchange(org: SubOrg, now = new Date()) {
+  if (org.exchangeEnabled === false) return false;
+  return canWrite(org, now);
+}
+
+export function daysLeft(org: SubOrg, now = new Date()): number | null {
+  if (org.billingModel === "SALES_PERCENT") return null;
   const s = effectiveStatus(org, now);
   const end = s === "TRIAL" ? org.trialEndsAt : s === "ACTIVE" ? org.paidUntil : null;
   if (!end) return null;

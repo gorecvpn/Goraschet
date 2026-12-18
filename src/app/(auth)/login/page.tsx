@@ -17,7 +17,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <label className="block"><span className="label">Пароль</span><input name="password" type="password" required autoComplete="current-password" className="input" /></label>
         <SubmitButton className="btn w-full py-3 text-sm">Войти в кабинет</SubmitButton>
       </form>
-      <p className="muted mt-6 text-center text-sm">Нет аккаунта? <Link href="/register" className="link">Создать компанию</Link></p>
+      <div className="mt-6 rounded-2xl border border-emerald-200/80 bg-[#f3f9f5] p-3.5 text-center dark:border-emerald-800/40 dark:bg-emerald-950/40">
+        <div className="text-xs font-semibold text-[#0d2118] dark:text-white">Хотите купить или продать в рассрочку?</div>
+        <Link href="/me/login" className="link mt-1 inline-block text-sm font-bold">
+          Вход для покупателей и продавцов (телефон + PIN) →
+        </Link>
+      </div>
+      <p className="muted mt-5 text-center text-sm">Нет аккаунта компании? <Link href="/register" className="link">Создать компанию</Link></p>
       <p className="mt-2 text-center text-xs text-[#6b8577] dark:text-emerald-200/45">Забыли пароль — владелец компании задаст новый в разделе «Сотрудники».</p>
     </div>
   );

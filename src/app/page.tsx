@@ -182,17 +182,29 @@ export default async function Landing() {
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link href="/register" className="btn rounded-2xl px-6 py-3">Начать бесплатно</Link>
+                <Link href="/me" className="inline-flex items-center justify-center rounded-2xl border border-emerald-300/35 bg-emerald-400/20 px-6 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-emerald-400/30">
+                  Кабинет покупателя и продавца
+                </Link>
                 <Link href="/kalkulyator" className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 px-6 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/18">
-                  Открыть калькулятор
+                  Калькулятор
                 </Link>
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5 lg:grid-cols-1">
               {[
-                ["01", "Покупатель", "Выбирает товар и срок на витрине, видит платёж и отправляет заявку."],
+                ["01", "Покупатель и продавец", "Вход по телефону и PIN, 7-значный ID: покупайте в рассрочку у любого продавца — компании на бирже предложат условия.", "/me"],
                 ["02", "Сотрудники", "Одобряют заявку, принимают оплаты в кассу и следят за сроками."],
                 ["03", "Инвестор", "Видит вклад, долю фактической прибыли и доступный баланс 24/7."],
-              ].map(([num, title, desc]) => (
+              ].map(([num, title, desc, href]) => (
+                href ? (
+                  <Link key={num} href={href} className="flex items-start gap-3 rounded-2xl border border-emerald-300/30 bg-white/[0.11] p-4 backdrop-blur-md transition hover:bg-white/[0.18]">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#19b965] text-xs font-extrabold text-white">{num}</span>
+                    <div>
+                      <div className="text-sm font-bold text-white">{title} →</div>
+                      <div className="mt-0.5 text-xs text-emerald-100/80">{desc}</div>
+                    </div>
+                  </Link>
+                ) : (
                 <div key={num} className="flex items-start gap-3 rounded-2xl border border-white/12 bg-white/[0.07] p-4 backdrop-blur-md">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#19b965] text-xs font-extrabold text-white">
                     {num}
@@ -202,6 +214,7 @@ export default async function Landing() {
                     <div className="mt-0.5 text-xs text-emerald-100/75">{desc}</div>
                   </div>
                 </div>
+                )
               ))}
             </div>
           </div>

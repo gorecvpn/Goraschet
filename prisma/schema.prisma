@@ -149,6 +149,16 @@ model Organization {
   investorShowOverdue      Boolean            @default(true)
   /// Скрыть чек-лист запуска на главной
   onboardingHidden         Boolean            @default(false)
+  /// Доступ к P2P-бирже заявок (/exchange)
+  exchangeEnabled          Boolean            @default(true)
+  /// Компания верифицирована администратором платформы (бейдж для покупателей)
+  exchangeVerified         Boolean            @default(false)
+  /// Модель биллинга компании: тариф, процент с продаж (симсара) или гибрид
+  billingModel             BillingModel       @default(SUBSCRIPTION)
+  /// Комиссия платформы с продаж в сотых долях процента (200 = 2.00%)
+  salesFeeBps              Int                @default(0)
+  /// База расчёта процента с продаж
+  salesFeeBase             SalesFeeBase       @default(TOTAL_WITH_MARKUP)
 
   products          Product[]
   suppliers         Supplier[]
@@ -172,6 +182,9 @@ model Organization {
   reminders Reminder[]
   blacklist BlacklistEntry[]
   auditLogs AuditLog[]
+  p2pOffers P2pOffer[]
+  selectedP2pDeals P2pDeal[] @relation("P2pSelectedOrg")
+  platformFees     PlatformFeeAccrual[]
 }
 
 model User {
@@ -202,6 +215,7 @@ model User {
   contacts  ContactLog[]
   auditLogs AuditLog[]
   salaries  SalaryAccrual[]
+  p2pOffers P2pOffer[]
 }
 
 model Session {
@@ -550,6 +564,8 @@ model Contract {
   reminders   Reminder[]
   application Application?
   fundings    ContractFunding[]
+  p2pDeal     P2pDeal?
+  platformFees PlatformFeeAccrual[]
 
   @@unique([orgId, number])
   @@index([orgId, status])
@@ -695,4 +711,206 @@ model AuditLog {
   createdAt DateTime     @default(now())
 
   @@index([orgId, createdAt])
+}
+
+// ─── P2P-биржа халяльной рассрочки (мурабаха) ───────────────────────────────
+
+enum P2pDealStatus {
+  WAITING_SELLER
+  DECLINED_BY_SELLER
+  OPEN_FOR_OFFERS
+  COMPANY_SELECTED
+  COMPLETED
+  CANCELLED
+}
+
+enum P2pOfferStatus {
+  PENDING
+  ACCEPTED
+  CLOSED
+  WITHDRAWN
+}
+
+enum P2pFulfillmentMode {
+  OFFICE
+  REMOTE
+  BOTH
+}
+
+model PersonAccount {
+  id                String          @id @default(cuid())
+  phone             String          @unique
+  publicId          String          @unique
+  pinHash           String
+  pinFailedAttempts Int             @default(0)
+  pinLockedUntil    DateTime?
+  fullName          String?
+  city              String?
+  passport          String?
+  address           String?
+  workplace         String?
+  monthlyIncome     Int?
+  blockedAt         DateTime?
+  blockReason       String?
+  adminNote         String?
+  mustResetPin      Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  sessions  PersonSession[]
+  buyDeals  P2pDeal[]       @relation("P2pBuyer")
+  sellDeals P2pDeal[]       @relation("P2pSeller")
+}
+
+model PersonSession {
+  id        String        @id @default(cuid())
+  personId  String
+  person    PersonAccount @relation(fields: [personId], references: [id], onDelete: Cascade)
+  tokenHash String        @unique
+  expiresAt DateTime
+  createdAt DateTime      @default(now())
+
+  @@index([personId])
+}
+
+model PhoneVerification {
+  id              String    @id @default(cuid())
+  phone           String
+  purpose         String
+  checkId         String
+  callPhone       String
+  callPhonePretty String
+  isMock          Boolean   @default(false)
+  status          String    @default("PENDING")
+  expiresAt       DateTime
+  verifiedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([phone, purpose, status])
+}
+
+model P2pDeal {
+  id                    String              @id @default(cuid())
+  code                  String              @unique
+  buyerId               String
+  buyer                 PersonAccount       @relation("P2pBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
+  sellerId              String
+  seller                PersonAccount       @relation("P2pSeller", fields: [sellerId], references: [id], onDelete: Restrict)
+  status                P2pDealStatus       @default(WAITING_SELLER)
+  itemName              String
+  itemCategory          String?
+  itemDescription       String?
+  /// Цена товара, копейки
+  itemPrice             Int
+  desiredTermMonths     Int
+  desiredIntervalDays   Int?
+  city                  String
+  /// Анкета покупателя (видна всем компаниям для проверки и одобрения)
+  buyerFullName         String
+  buyerPhone            String
+  buyerPassport         String?
+  buyerAddress          String?
+  buyerWorkplace        String?
+  buyerMonthlyIncome    Int?
+  buyerGuarantor        String?
+  buyerComment          String?
+  /// Подтверждение продавца
+  sellerConfirmedAt     DateTime?
+  sellerDeclineReason   String?
+  sellerSerialNumber    String?
+  sellerItemNotes       String?
+  sellerPhotoData       String?
+  /// Выбранная компания и формат оформления
+  selectedOfferId       String?             @unique
+  selectedOrgId         String?
+  selectedOrg           Organization?       @relation("P2pSelectedOrg", fields: [selectedOrgId], references: [id], onDelete: SetNull)
+  chosenFulfillmentMode P2pFulfillmentMode?
+  /// Шаги дистанционного оформления
+  buyerSignedAt         DateTime?
+  companyPaidSellerAt   DateTime?
+  sellerHandoverAt      DateTime?
+  buyerReceivedAt       DateTime?
+  /// Созданный договор в CRM выбранной компании
+  cancelledBy           String?
+  cancelReason          String?
+  contractId            String?             @unique
+  contract              Contract?           @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  offers       P2pOffer[]
+  platformFees PlatformFeeAccrual[]
+
+  @@index([status, city])
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([selectedOrgId])
+}
+
+model P2pOffer {
+  id              String             @id @default(cuid())
+  dealId          String
+  deal            P2pDeal            @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  orgId           String
+  org             Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdByUserId String?
+  createdByUser   User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  status          P2pOfferStatus     @default(PENDING)
+  itemPrice       Int
+  downPayment     Int                @default(0)
+  markupBp        Int                @default(0)
+  markup          Int
+  total           Int
+  termMonths      Int
+  intervalDays    Int?
+  paymentAmount   Int
+  fulfillmentMode P2pFulfillmentMode @default(BOTH)
+  officeAddress   String?
+  managerContact  String?
+  comment         String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([dealId, orgId])
+  @@index([orgId, status])
+}
+
+enum BillingModel {
+  SUBSCRIPTION
+  SALES_PERCENT
+  HYBRID
+}
+
+enum SalesFeeBase {
+  ITEM_PRICE
+  TOTAL_WITH_MARKUP
+  MARKUP_ONLY
+}
+
+enum PlatformFeeStatus {
+  UNPAID
+  PAID
+  WAIVED
+}
+
+/// Начисление комиссии платформы с завершённой сделки (халяльная симсара)
+model PlatformFeeAccrual {
+  id         String            @id @default(cuid())
+  orgId      String
+  org        Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  dealId     String?
+  deal       P2pDeal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  contractId String?
+  contract   Contract?         @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  feeBase    SalesFeeBase
+  baseAmount Int
+  feeBps     Int
+  feeAmount  Int
+  status     PlatformFeeStatus @default(UNPAID)
+  paidAt     DateTime?
+  note       String?
+  createdAt  DateTime          @default(now())
+
+  @@index([orgId, status])
+  @@index([createdAt])
 }

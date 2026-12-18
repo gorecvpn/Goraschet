@@ -14,8 +14,11 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   const items = navFor(u.role, isSuperAdmin(u));
-  const unread = u.role === "CASHIER" ? 0 : await prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } });
-  const badges = { "/inbox": unread };
+  const [unread, openExchange] = await Promise.all([
+    u.role === "CASHIER" ? Promise.resolve(0) : prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } }),
+    u.role === "OWNER" || u.role === "MANAGER" ? prisma.p2pDeal.count({ where: { status: "OPEN_FOR_OFFERS" } }) : Promise.resolve(0),
+  ]);
+  const badges = { "/inbox": unread, "/exchange": openExchange };
   const st = effectiveStatus(u.org);
   const left = daysLeft(u.org);
   const banner =

@@ -20,6 +20,9 @@ export function PublicHeader() {
           <Link href="/#plans" className="rounded-full px-3.5 py-1.5 font-medium text-[#355245] transition hover:bg-emerald-50 hover:text-[#0d2118] dark:text-emerald-100/80 dark:hover:bg-emerald-900/40 dark:hover:text-white">
             Тарифы
           </Link>
+          <Link href="/me" className="rounded-full px-3.5 py-1.5 font-semibold text-[#138a40] transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-900/40">
+            Покупателям
+          </Link>
           <Link href="/kalkulyator" className="rounded-full px-3.5 py-1.5 font-medium text-[#355245] transition hover:bg-emerald-50 hover:text-[#0d2118] dark:text-emerald-100/80 dark:hover:bg-emerald-900/40 dark:hover:text-white">
             Калькулятор
           </Link>
@@ -30,6 +33,9 @@ export function PublicHeader() {
 
         <div className="sber-pill flex items-center gap-1.5 p-1.5">
           <div className="hidden sm:block"><ThemeToggle /></div>
+          <Link href="/me" className="btn-sec rounded-full px-3 py-1.5 text-xs sm:px-4 sm:py-2 sm:text-sm md:hidden">
+            Купить / Продать
+          </Link>
           <Link href="/login" className="btn rounded-full px-4 py-1.5 text-xs sm:px-5 sm:py-2 sm:text-sm">
             Войти
           </Link>
