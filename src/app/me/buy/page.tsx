@@ -4,7 +4,7 @@ import { Flash } from "@/components/Flash";
 import { P2pBuyForm } from "@/components/P2pBuyForm";
 import { createP2pDealAction } from "../actions";
 
-export const metadata = { title: "Покупаю в рассрочку · P2P" };
+export const metadata = { title: "Покупаю в рассрочку · Сделка Мурабаха" };
 
 export default async function MeBuyPage({
   searchParams,

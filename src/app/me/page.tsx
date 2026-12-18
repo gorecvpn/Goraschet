@@ -70,7 +70,7 @@ export default async function MePage({
         <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-2">
             <span className="inline-flex items-center rounded-full bg-white/12 px-3 py-1 text-xs font-semibold text-emerald-200 backdrop-blur">
-              Халяльная P2P-рассрочка (мурабаха) · 0% штрафов
+              Халяльная рассрочка Мурабаха · 0% штрафов
             </span>
             <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               {person.fullName || "Личный кабинет"}

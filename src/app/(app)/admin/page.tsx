@@ -173,7 +173,7 @@ export default async function AdminPage({
 
       <PageHeader
         title="Админ платформы"
-        subtitle="Управление компаниями, тарифами / % с продаж, P2P-пользователями и сделками"
+        subtitle="Управление компаниями, тарифами / % с продаж, участниками Мурабаха и сделками"
         actions={
           <form className="flex gap-2">
             <input type="hidden" name="tab" value={tab} />
@@ -185,8 +185,8 @@ export default async function AdminPage({
 
       <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Компаний" value={orgs.length} accent="mint" />
-        <Stat label="Физлиц (P2P)" value={peopleCount} accent="sky" />
-        <Stat label="P2P-сделок" value={dealsCount} accent="lavender" />
+        <Stat label="Физлиц (Мурабаха)" value={peopleCount} accent="sky" />
+        <Stat label="Сделок Мурабаха" value={dealsCount} accent="lavender" />
         <Stat
           label="Комиссии к оплате"
           value={formatRub(unpaidFeesTotal)}
@@ -200,8 +200,8 @@ export default async function AdminPage({
       <div className="no-print flex gap-1.5 overflow-x-auto pb-1">
         {[
           ["orgs", `Компании (${orgs.length})`],
-          ["people", `Физлица P2P (${peopleCount})`],
-          ["deals", `P2P-сделки (${dealsCount})`],
+          ["people", `Физлица (Мурабаха) (${peopleCount})`],
+          ["deals", `Сделки Мурабаха (${dealsCount})`],
           ["fees", `Комиссии платформы`],
         ].map(([k, label]) => (
           <Link
@@ -248,8 +248,8 @@ export default async function AdminPage({
                 <th>Компания</th>
                 <th>Статус</th>
                 <th>Биллинг / %</th>
-                <th>Биржа P2P</th>
-                <th>P2P объём / комиссия</th>
+                <th>Биржа Мурабаха</th>
+                <th>Объём Мурабаха / комиссия</th>
                 <th>Активность</th>
                 <th></th>
               </tr>
@@ -374,7 +374,7 @@ export default async function AdminPage({
         </Card>
       )}
 
-      {/* TAB 2: P2P INDIVIDUALS */}
+      {/* TAB 2: MURABAHA INDIVIDUALS */}
       {tab === "people" && (
         <Card>
           <div className="no-print mb-3 flex gap-1 overflow-x-auto">
@@ -498,7 +498,7 @@ export default async function AdminPage({
         </Card>
       )}
 
-      {/* TAB 3: P2P DEALS MODERATION */}
+      {/* TAB 3: MURABAHA DEALS MODERATION */}
       {tab === "deals" && (
         <Card>
           <div className="no-print mb-3 flex gap-1 overflow-x-auto">
@@ -516,7 +516,7 @@ export default async function AdminPage({
             ))}
           </div>
           {deals.length === 0 ? (
-            <Empty>P2P-сделок пока нет.</Empty>
+            <Empty>Сделок Мурабаха пока нет.</Empty>
           ) : (
             <Table>
               <thead>
@@ -582,7 +582,7 @@ export default async function AdminPage({
             ))}
           </div>
           {fees.length === 0 ? (
-            <Empty>Начислений комиссий пока нет. Они создаются автоматически при завершении P2P-сделок у компаний с моделью «Процент с продаж» или «Гибрид».</Empty>
+            <Empty>Начислений комиссий пока нет. Они создаются автоматически при завершении сделок Мурабаха у компаний с моделью «Процент с продаж» или «Гибрид».</Empty>
           ) : (
             <Table>
               <thead>

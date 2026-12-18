@@ -19,7 +19,7 @@ export default async function MeRegisterPage({ searchParams }: { searchParams: P
           Бесплатный звонок 8-800 · 7-значный ID
         </span>
         <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#0d2118] dark:text-white">
-          Регистрация в P2P-кабинете
+          Регистрация в кабинете «Сделка Мурабаха»
         </h1>
         <p className="muted mt-1 mb-6 text-sm">
           Подтвердите номер бесплатным звонком и придумайте 6-значный PIN — вы сразу получите свой 7-значный ID и QR-код.

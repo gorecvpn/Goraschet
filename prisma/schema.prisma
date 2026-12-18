@@ -149,7 +149,7 @@ model Organization {
   investorShowOverdue      Boolean            @default(true)
   /// Скрыть чек-лист запуска на главной
   onboardingHidden         Boolean            @default(false)
-  /// Доступ к P2P-бирже заявок (/exchange)
+  /// Доступ к Бирже Мурабаха (/exchange)
   exchangeEnabled          Boolean            @default(true)
   /// Компания верифицирована администратором платформы (бейдж для покупателей)
   exchangeVerified         Boolean            @default(false)
@@ -713,7 +713,7 @@ model AuditLog {
   @@index([orgId, createdAt])
 }
 
-// ─── P2P-биржа халяльной рассрочки (мурабаха) ───────────────────────────────
+// ─── Биржа Мурабаха халяльной рассрочки ───────────────────────────────
 
 enum P2pDealStatus {
   WAITING_SELLER

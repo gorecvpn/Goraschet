@@ -8,7 +8,7 @@ import { contractState } from "@/lib/stats";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
 import { CASH_TX_LABEL } from "@/lib/cash";
 import { formatPhone } from "@/lib/normalize";
-import { audit } from "@/lib/audit";
+import { audit, ACTION_LABEL } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +62,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
     ]);
     sheets.push({ name: "Инвесторы", header: ["Имя", "Телефон", "Доля, %", "Заметки"], rows: inv.map((i) => [i.name, i.phone, i.profitShareBp / 100, i.notes]) });
     sheets.push({ name: "Чёрный список", header: ["ФИО", "Телефон", "Паспорт", "Причина", "Долг", "Дата"], rows: bl.map((b) => [b.fullName, b.phone, b.passport, b.reason, b.amountDue ? rub(b.amountDue) : null, formatDate(b.createdAt)]) });
-    sheets.push({ name: "Журнал", header: ["Когда", "Кто", "Действие", "Объект", "Подробности"], rows: logs.map((l) => [l.createdAt.toISOString(), l.user?.name ?? "", l.action, l.entity, l.details ? JSON.stringify(l.details) : ""]) });
+    sheets.push({ name: "Журнал", header: ["Когда", "Кто", "Действие", "Объект", "Подробности"], rows: logs.map((l) => [l.createdAt.toISOString(), l.user?.name ?? "", ACTION_LABEL[l.action] ?? l.action, l.entity, l.details ? JSON.stringify(l.details) : ""]) });
   }
   if (!sheets.length) return new Response("Неизвестный тип выгрузки", { status: 404 });
   await audit(u, "settings.update", "export", null, { type, format });

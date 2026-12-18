@@ -52,4 +52,9 @@ export const ACTION_LABEL: Record<string, string> = {
   "settings.update": "Изменены настройки",
   "tariff.update": "Изменены тарифы наценки",
   "subscription.update": "Изменена подписка",
+  "p2p.offer.submit": "Отправлено предложение по сделке Мурабаха",
+  "p2p.offer.withdraw": "Отозвано предложение по сделке Мурабаха",
+  "p2p.buyout.paid": "Выкуп у продавца по сделке Мурабаха оплачен",
+  "p2p.contract.create": "Оформлен договор по сделке Мурабаха",
+  "admin.p2p.cancel": "Сделка Мурабаха отменена администратором",
 };

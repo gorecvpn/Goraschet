@@ -57,7 +57,7 @@ export function generateDealCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const c1 = chars[Math.floor(Math.random() * chars.length)];
   const c2 = chars[Math.floor(Math.random() * chars.length)];
-  return `P2P-${num}${c1}${c2}`;
+  return `MS-${num}${c1}${c2}`;
 }
 
 // ─── Расчёт предложения мурабахи (без процентов и штрафов) ──────────────────
@@ -139,7 +139,7 @@ export function calcPlatformFee(input: PlatformFeeCalcInput): PlatformFeeCalcRes
   };
 }
 
-// ─── Гарды переходов состояний P2P-сделки ────────────────────────────────────
+// ─── Гарды переходов состояний сделки Мурабаха ────────────────────────────────────
 
 export function canSellerRespond(status: P2pDealStatus): boolean {
   return status === "WAITING_SELLER";

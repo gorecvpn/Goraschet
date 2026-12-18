@@ -13,7 +13,7 @@ import {
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 
-export const metadata = { title: "Биржа заявок (P2P)" };
+export const metadata = { title: "Биржа Мурабаха" };
 
 export default async function ExchangePage({
   searchParams,
@@ -80,7 +80,7 @@ export default async function ExchangePage({
       <Flash ok={sp.ok} err={sp.err} />
 
       <PageHeader
-        title="Биржа заявок (P2P)"
+        title="Биржа Мурабаха"
         subtitle="Подтверждённые продавцами заявки на халяльную рассрочку (мурабаха)"
         actions={
           <form className="flex flex-wrap gap-2">

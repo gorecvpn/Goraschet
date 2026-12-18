@@ -16,7 +16,7 @@ export interface FinalizeP2pDealOptions {
 }
 
 /**
- * Атомарно переводит P2P-сделку в реальный договор (Contract + ScheduleItem[]) в CRM выбранной компании,
+ * Атомарно переводит сделку Мурабаха в реальный договор (Contract + ScheduleItem[]) в CRM выбранной компании,
  * начисляет комиссию платформы (если у компании модель SALES_PERCENT или HYBRID) и пишет AuditLog.
  */
 export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): Promise<{ contractId: string; contractNumber: number }> {
@@ -79,7 +79,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
           workplace: deal.buyerWorkplace,
           guarantor: deal.buyerGuarantor,
           managerId: opts.actorUserId,
-          notes: `Создан из P2P-сделки ${deal.code} (ID покупателя: ${deal.buyer.publicId})`,
+          notes: `Создан из сделки Мурабаха ${deal.code} (ID покупателя: ${deal.buyer.publicId})`,
         },
       });
     }
@@ -104,7 +104,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
           deal.itemCategory ? "Категория: " + deal.itemCategory : null,
           deal.sellerSerialNumber ? "Серийный №: " + deal.sellerSerialNumber : null,
           deal.itemDescription,
-          `P2P-сделка ${deal.code} · Продавец ID ${deal.seller.publicId} (${deal.seller.fullName || deal.seller.phone})`,
+          `Сделка Мурабаха ${deal.code} · Продавец ID ${deal.seller.publicId} (${deal.seller.fullName || deal.seller.phone})`,
         ]
           .filter(Boolean)
           .join("\n"),
@@ -117,7 +117,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
         termMonths: offer.termMonths,
         startDate,
         firstDueDate,
-        notes: `Оформлено через P2P-биржу (${deal.code})`,
+        notes: `Оформлено через Биржу Мурабаха (${deal.code})`,
         schedule: {
           create: schedule.map((s) => ({
             index: s.index,
@@ -139,7 +139,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
           kind: "DOWN_PAYMENT",
           amount: offer.downPayment,
           date: startDate,
-          note: "Первый взнос по P2P-сделке " + deal.code,
+          note: "Первый взнос по сделке Мурабаха " + deal.code,
         },
       });
       if (cashboxId) {
@@ -152,7 +152,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
             date: startDate,
             paymentId: pay.id,
             userId: opts.actorUserId,
-            note: "Первый взнос №" + number + " (P2P " + deal.code + ") — " + client.fullName,
+            note: "Первый взнос №" + number + " (Мурабаха " + deal.code + ") — " + client.fullName,
           },
         });
       }
@@ -167,7 +167,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
           amount: -deal.itemPrice,
           date: startDate,
           userId: opts.actorUserId,
-          note: "Выкуп товара у продавца по P2P-сделке " + deal.code + " (договор №" + number + ")",
+          note: "Выкуп товара у продавца по сделке Мурабаха " + deal.code + " (договор №" + number + ")",
         },
       });
     }
@@ -201,7 +201,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
           baseAmount: fee.baseAmount,
           feeBps: fee.feeBps,
           feeAmount: fee.feeAmount,
-          note: `Комиссия платформы по P2P-сделке ${deal.code} (договор №${number})`,
+          note: `Комиссия платформы по сделке Мурабаха ${deal.code} (договор №${number})`,
         },
       });
     }

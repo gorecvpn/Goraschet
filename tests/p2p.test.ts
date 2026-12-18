@@ -15,6 +15,7 @@ import {
   formatPublicId,
   formatRuPhone,
   generatePublicIdCandidate,
+  generateDealCode,
   isValidPin,
   isValidRuPhone,
   normalizeRuPhone,
@@ -23,7 +24,7 @@ import {
 import { checkSmsRuCallcheck, isSmsRuConfigured, startSmsRuCallcheck } from "../src/lib/smsru";
 import { canAccessExchange, effectiveStatus } from "../src/lib/subscription";
 
-describe("P2P phone normalization & validation", () => {
+describe("Murabaha phone normalization & validation", () => {
   it("normalizes all Russian phone formats to 79XXXXXXXXX", () => {
     expect(normalizeRuPhone("+7 (999) 123-45-67")).toBe("79991234567");
     expect(normalizeRuPhone("8 999 123 45 67")).toBe("79991234567");
@@ -122,7 +123,7 @@ describe("SMS.RU Callcheck client", () => {
   });
 });
 
-describe("Murabaha P2P offer calculation", () => {
+describe("Murabaha offer calculation", () => {
   it("calculates fixed Murabaha markup, total, and periodic payments accurately", () => {
     // 100 000 ₽ item, 20 000 ₽ down payment, 25% markup on remainder (80 000 ₽ -> 20 000 ₽), 10 payments
     const calc = calcP2pOffer({
@@ -214,7 +215,7 @@ describe("Exchange access & billing status", () => {
   });
 });
 
-describe("P2P deal state machine guards", () => {
+describe("Murabaha deal state machine guards", () => {
   it("enforces seller confirmation, buyer cancel, company offers, and selection rules", () => {
     expect(canSellerRespond("WAITING_SELLER")).toBe(true);
     expect(canSellerRespond("OPEN_FOR_OFFERS")).toBe(false);
@@ -309,5 +310,14 @@ describe("P2P deal state machine guards", () => {
         sellerHandoverAt: t,
       }).ok,
     ).toBe(true);
+  });
+});
+
+describe("Murabaha deal code prefix", () => {
+  it("generates codes with the MS- prefix (MS-9548YG format)", () => {
+    for (let i = 0; i < 200; i++) {
+      const code = generateDealCode();
+      expect(code).toMatch(/^MS-\d{4}[A-Z]{2}$/);
+    }
   });
 });

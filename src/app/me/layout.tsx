@@ -19,7 +19,7 @@ export default async function MeLayout({ children }: { children: React.ReactNode
               <span className="block truncate text-sm font-bold tracking-tight text-[#0d2118] dark:text-white sm:text-base">
                 ГораСчёт
               </span>
-              <span className="muted hidden text-[10px] font-medium sm:block">P2P-рассрочка · Покупатель и продавец</span>
+              <span className="muted hidden text-[10px] font-medium sm:block">Сделка Мурабаха · Покупатель и продавец</span>
             </div>
           </Link>
 

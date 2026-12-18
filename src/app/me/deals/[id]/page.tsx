@@ -30,7 +30,7 @@ import {
   sellerDeclineDealAction,
 } from "../../actions";
 
-export const metadata = { title: "P2P-сделка" };
+export const metadata = { title: "Сделка Мурабаха" };
 
 export default async function MeDealDetailPage({
   params,
