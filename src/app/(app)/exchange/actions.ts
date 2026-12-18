@@ -6,6 +6,7 @@ import { canAccessExchange } from "@/lib/subscription";
 import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { calcP2pOffer, canCompanyMarkPaid, canCompanyOffer } from "@/lib/p2p";
 import { finalizeP2pDealToContract } from "@/lib/p2pFinalize";
+import { frozenDealErrorMessage } from "@/lib/disputes";
 import { int, money, opt, percent } from "@/lib/form";
 import type { P2pFulfillmentMode } from "@prisma/client";
 
@@ -16,6 +17,7 @@ export async function submitP2pOfferAction(dealId: string, fd: FormData) {
     }
     const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
     if (!deal) throw new Error("Заявка не найдена");
+    if (deal.frozen) throw new Error(frozenDealErrorMessage(deal.frozenReason));
     if (!canCompanyOffer(deal.status)) {
       throw new Error("Заявка больше не принимает предложения");
     }
@@ -113,7 +115,7 @@ export async function markCompanyPaidSellerAction(dealId: string) {
       );
     }
     const updated = await prisma.p2pDeal.updateMany({
-      where: { id: dealId, selectedOrgId: u.orgId, status: "COMPANY_SELECTED", companyPaidSellerAt: null },
+      where: { id: dealId, selectedOrgId: u.orgId, status: "COMPANY_SELECTED", companyPaidSellerAt: null, frozen: false },
       data: { companyPaidSellerAt: new Date() },
     });
     if (updated.count !== 1) throw new Error("Не удалось отметить оплату");

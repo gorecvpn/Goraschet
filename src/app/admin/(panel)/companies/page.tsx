@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -22,7 +24,10 @@ export default async function AdminCompaniesPage({
   searchParams: Promise<{ q?: string; f?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "companies.read")) {
+    return <AdminForbidden role={admin.role} section="Компании" />;
+  }
 
   const q = (sp.q ?? "").trim();
   const f = sp.f ?? "all";

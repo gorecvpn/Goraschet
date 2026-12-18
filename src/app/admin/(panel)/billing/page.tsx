@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -43,7 +45,10 @@ export default async function AdminBillingPage({
     err?: string;
   }>;
 }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "billing.read")) {
+    return <AdminForbidden role={admin.role} section="Тарифы и биллинг" />;
+  }
   await ensureDefaultBillingPlans();
 
   const sp = await searchParams;

@@ -2,6 +2,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { NavLink } from "./NavLink";
+import { canAccessAdminPath } from "@/lib/adminRbac";
 
 export type AdminNavItem = {
   href: string;
@@ -18,6 +19,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin/billing", label: "Тарифы и биллинг", icon: "◈", group: "Платформа", badgeTone: "amber" },
   { href: "/admin/revenue", label: "Доходы и комиссии", icon: "₽", group: "Платформа", badgeTone: "amber" },
   { href: "/admin/deals", label: "Сделки Мурабаха", icon: "⇄", group: "Сделки и люди", badgeTone: "emerald" },
+  { href: "/admin/disputes", label: "Споры", icon: "⚖", group: "Сделки и люди", badgeTone: "rose" },
   { href: "/admin/verification", label: "На проверке", icon: "✓", group: "Сделки и люди", badgeTone: "rose" },
   { href: "/admin/people", label: "Физлица и паспорта", icon: "☺", group: "Сделки и люди", badgeTone: "rose" },
   { href: "/admin/contracts", label: "Договоры и заявки", icon: "▤", group: "Сделки и люди" },
@@ -34,17 +36,18 @@ const BADGE_CLASS = {
   amber: "bg-amber-500 text-white shadow-sm",
 };
 
-export function AdminNavLinks({ badges = {} }: { badges?: Record<string, number> }) {
-  const groups = [...new Set(ADMIN_NAV.map((i) => i.group))];
+export function AdminNavLinks({ badges = {}, adminRole }: { badges?: Record<string, number>; adminRole?: string | null }) {
+  const visibleNav = adminRole ? ADMIN_NAV.filter((i) => canAccessAdminPath(adminRole, i.href)) : ADMIN_NAV;
+  const groups = [...new Set(visibleNav.map((i) => i.group))];
   return (
-    <nav className="flex flex-col gap-3.5" aria-label="Навигация супер-админа">
+    <nav className="flex flex-col gap-3.5" aria-label="Навигация панели администратора">
       {groups.map((g) => (
         <div key={g}>
           <div className="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-[#6b8577] dark:text-emerald-200/45">
             {g}
           </div>
           <div className="flex flex-col gap-0.5">
-            {ADMIN_NAV.filter((i) => i.group === g).map((n) => {
+            {visibleNav.filter((i) => i.group === g).map((n) => {
               const count = badges[n.href] ?? 0;
               const tone = n.badgeTone ?? "emerald";
               return (

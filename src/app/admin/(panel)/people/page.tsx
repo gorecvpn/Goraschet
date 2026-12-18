@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -28,7 +30,10 @@ export default async function AdminPeoplePage({
   searchParams: Promise<{ q?: string; f?: string; filter?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "people.read")) {
+    return <AdminForbidden role={admin.role} section="Физлица и паспорта" />;
+  }
 
   const q = (sp.q ?? "").trim();
   const f = (sp.f ?? sp.filter ?? "all").toLowerCase();

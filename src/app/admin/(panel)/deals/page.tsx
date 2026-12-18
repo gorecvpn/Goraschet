@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -14,7 +16,7 @@ import {
   P2P_DEAL_STATUS_TONE,
   P2P_OFFER_STATUS_LABEL,
 } from "@/lib/p2p";
-import { adminCancelP2pDeal } from "../../actions";
+import { adminCancelP2pDeal, adminToggleDealFreeze } from "../../actions";
 import type { P2pDealStatus, P2pFulfillmentMode } from "@prisma/client";
 
 export const metadata = { title: "Сделки Мурабаха" };
@@ -40,7 +42,12 @@ export default async function AdminDealsPage({
   searchParams: Promise<{ q?: string; f?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "deals.read")) {
+    return <AdminForbidden role={admin.role} section="Сделки Мурабаха" />;
+  }
+  const canWriteDeals = hasAdminPermission(admin.role, "deals.write");
+  const canWriteDisputes = hasAdminPermission(admin.role, "disputes.write");
 
   const q = (sp.q ?? "").trim();
   const f = sp.f ?? "all";
@@ -68,6 +75,7 @@ export default async function AdminDealsPage({
           : {}),
       },
       include: {
+        disputes: { where: { status: { in: ["OPEN", "IN_REVIEW"] } }, select: { id: true } },
         buyer: { select: { publicId: true, phone: true } },
         seller: { select: { publicId: true, phone: true, fullName: true } },
         selectedOrg: { select: { id: true, name: true } },
@@ -256,26 +264,58 @@ export default async function AdminDealsPage({
                       )}
                     </td>
                     <td>
-                      <Badge tone={P2P_DEAL_STATUS_TONE[d.status]}>{P2P_DEAL_STATUS_LABEL[d.status]}</Badge>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge tone={P2P_DEAL_STATUS_TONE[d.status]}>{P2P_DEAL_STATUS_LABEL[d.status]}</Badge>
+                        {d.frozen && <Badge tone="red">Заморожена</Badge>}
+                        {d.disputes.length > 0 && (
+                          <Link href={"/admin/disputes?q=" + encodeURIComponent(d.code)}>
+                            <Badge tone="amber">Споров: {d.disputes.length}</Badge>
+                          </Link>
+                        )}
+                      </div>
+                      {d.frozen && d.frozenReason && (
+                        <div className="mt-1 max-w-[180px] text-[11px] text-rose-600 dark:text-rose-400">
+                          {d.frozenReason}
+                        </div>
+                      )}
                       {d.cancelReason && <div className="muted mt-1 max-w-[180px] text-[11px]">{d.cancelReason}</div>}
                     </td>
                     <td className="text-right">
-                      {d.status !== "COMPLETED" && d.status !== "CANCELLED" && (
-                        <Modal trigger="Отменить" title={"Отменить сделку " + d.code} triggerClass="btn-danger btn-sm">
-                          <form action={adminCancelP2pDeal.bind(null, d.id)} className="space-y-3">
-                            <p className="muted text-xs">
-                              Сделка будет переведена в статус «Отменена», а все активные предложения компаний будут закрыты.
-                            </p>
-                            <input
-                              name="reason"
-                              required
-                              placeholder="Причина отмены..."
-                              className="input"
-                            />
-                            <SubmitButton className="btn-danger w-full">Отменить сделку</SubmitButton>
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {canWriteDisputes && (
+                          <Link
+                            href={"/admin/disputes?dealCode=" + encodeURIComponent(d.code)}
+                            className="btn-sec btn-sm"
+                          >
+                            Открыть спор
+                          </Link>
+                        )}
+                        {canWriteDisputes && (
+                          <form action={adminToggleDealFreeze.bind(null, d.id)}>
+                            <input type="hidden" name="returnTo" value="/admin/deals" />
+                            <input type="hidden" name="frozenReason" value="Заморожено администратором" />
+                            <SubmitButton className="btn-sec btn-sm">
+                              {d.frozen ? "Разморозить" : "Заморозить"}
+                            </SubmitButton>
                           </form>
-                        </Modal>
-                      )}
+                        )}
+                        {canWriteDeals && d.status !== "COMPLETED" && d.status !== "CANCELLED" && (
+                          <Modal trigger="Отменить" title={"Отменить сделку " + d.code} triggerClass="btn-danger btn-sm">
+                            <form action={adminCancelP2pDeal.bind(null, d.id)} className="space-y-3">
+                              <p className="muted text-xs">
+                                Сделка будет переведена в статус «Отменена», а все активные предложения компаний будут закрыты.
+                              </p>
+                              <input
+                                name="reason"
+                                required
+                                placeholder="Причина отмены..."
+                                className="input"
+                              />
+                              <SubmitButton className="btn-danger w-full">Отменить сделку</SubmitButton>
+                            </form>
+                          </Modal>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

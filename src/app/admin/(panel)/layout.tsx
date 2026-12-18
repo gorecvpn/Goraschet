@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { ADMIN_ROLE_LABEL, normalizeAdminRole } from "@/lib/adminRbac";
 import { prisma } from "@/lib/db";
 import { computeSubscriptionStatus } from "@/lib/billing";
 import { countActiveAnnouncements } from "@/lib/announcements";
@@ -22,12 +23,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
-  const [orgsForBilling, activeDealsCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount] = await Promise.all([
+  const [orgsForBilling, activeDealsCount, openDisputesCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount] = await Promise.all([
     prisma.organization.findMany({
       select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
     }),
     prisma.p2pDeal.count({
       where: { status: { in: ["WAITING_SELLER", "OPEN_FOR_OFFERS", "COMPANY_SELECTED"] } },
+    }),
+    prisma.dealDispute.count({
+      where: { status: { in: ["OPEN", "IN_REVIEW"] } },
     }),
     prisma.personAccount.count({ where: { verificationStatus: "PENDING" } }),
     prisma.personAccount.count({
@@ -53,6 +57,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/companies": orgsForBilling.length,
     "/admin/billing": pendingInvoicesCount + urgentSubscriptionsCount,
     "/admin/deals": activeDealsCount,
+    "/admin/disputes": openDisputesCount,
     "/admin/verification": verificationQueueCount,
     "/admin/people": pendingPeopleCount,
     "/admin/revenue": unpaidFeesCount,
@@ -85,6 +90,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               </Link>
             </div>
             <div className="muted truncate">{admin.email}</div>
+            <div className="mt-1">
+              <span className="inline-flex rounded-full bg-emerald-100/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200">
+                {ADMIN_ROLE_LABEL[normalizeAdminRole(admin.role)]}
+              </span>
+            </div>
         </div>
       </div>
       <a
@@ -124,7 +134,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </div>
           </Link>
           <div className="flex-1 overflow-y-auto px-2.5 pb-4">
-            <AdminNavLinks badges={badges} />
+            <AdminNavLinks badges={badges} adminRole={admin.role} />
           </div>
           {userFooter}
         </div>
@@ -133,7 +143,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <div className="min-w-0 flex-1">
         <header className="no-print sticky top-0 z-30 p-3 pb-0 md:hidden">
           <AdminMobileMenu>
-            <AdminNavLinks badges={badges} />
+            <AdminNavLinks badges={badges} adminRole={admin.role} />
             <div className="mt-3">{userFooter}</div>
           </AdminMobileMenu>
         </header>

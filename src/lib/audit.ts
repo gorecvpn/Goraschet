@@ -14,6 +14,15 @@ export async function audit(
 }
 
 export const ACTION_LABEL: Record<string, string> = {
+  "admin.dispute.open": "Открыт спор по сделке Мурабаха",
+  "admin.dispute.review": "Спор по сделке взят в работу",
+  "admin.dispute.notes": "Обновлены заметки арбитража",
+  "admin.dispute.resolve": "Зафиксировано решение по спору",
+  "admin.dispute.reject": "Спор по сделке отклонён",
+  "admin.deal.freeze": "Сделка Мурабаха заморожена арбитражем",
+  "admin.deal.unfreeze": "Сделка Мурабаха разморожена",
+  "admin.impersonate.start": "Вход в кабинет компании (режим поддержки)",
+  "admin.impersonate.stop": "Выход из режима поддержки",
   "admin.announcement.create": "Создано системное объявление",
   "admin.announcement.update": "Изменено системное объявление",
   "admin.announcement.enable": "Включено системное объявление",

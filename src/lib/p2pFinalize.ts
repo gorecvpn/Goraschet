@@ -7,6 +7,7 @@ import { audit } from "./audit";
 import { calcPlatformFee, canFinalizeDeal } from "./p2p";
 import { normalizePassport, normalizePhone } from "./normalize";
 import { assertNotBlacklisted } from "./antifraud";
+import { frozenDealErrorMessage } from "./disputes";
 
 export interface FinalizeP2pDealOptions {
   dealId: string;
@@ -31,6 +32,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
       },
     });
     if (!deal) throw new Error("Сделка не найдена");
+    if (deal.frozen) throw new Error(frozenDealErrorMessage(deal.frozenReason));
     if (deal.selectedOrgId !== opts.orgId || !deal.selectedOfferId) {
       throw new Error("Эта сделка закреплена за другой компанией");
     }
@@ -53,7 +55,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
 
     // Атомарная защита от двойного оформления
     const lock = await tx.p2pDeal.updateMany({
-      where: { id: deal.id, status: "COMPANY_SELECTED", contractId: null, selectedOrgId: opts.orgId },
+      where: { id: deal.id, status: "COMPANY_SELECTED", contractId: null, selectedOrgId: opts.orgId, frozen: false },
       data: { status: "COMPLETED", companyPaidSellerAt: deal.companyPaidSellerAt ?? new Date() },
     });
     if (lock.count !== 1) throw new Error("Сделка уже оформлена или изменила статус");

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { BarChart } from "@/components/BarChart";
@@ -26,7 +28,10 @@ export default async function AdminRevenuePage({
   searchParams: Promise<{ status?: string; orgId?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "revenue.read")) {
+    return <AdminForbidden role={admin.role} section="Доходы и комиссии" />;
+  }
 
   const rawStatus = (sp.status ?? "all").toUpperCase();
   const statusFilter: "all" | PlatformFeeStatus =

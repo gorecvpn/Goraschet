@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import { prisma } from "@/lib/db";
 import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
 import { audit } from "@/lib/audit";
 import { getBackupDir, isValidBackupFilename } from "@/lib/backups";
 

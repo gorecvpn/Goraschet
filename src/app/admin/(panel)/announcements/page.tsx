@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -52,7 +54,10 @@ export default async function AdminAnnouncementsPage({
 }: {
   searchParams: Promise<{ edit?: string; ok?: string; err?: string }>;
 }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "announcements.read")) {
+    return <AdminForbidden role={admin.role} section="Системные баннеры" />;
+  }
   const sp = await searchParams;
   const now = new Date();
 

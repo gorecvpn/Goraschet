@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -30,6 +32,7 @@ import {
   adminMarkInvoicePaid,
   adminUpdateStaffUser,
   toggleOrgStatus,
+  adminStartImpersonation,
   updateSubscription,
 } from "../../../actions";
 
@@ -44,7 +47,12 @@ export default async function AdminCompanyDetailPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "companies.read")) {
+    return <AdminForbidden role={admin.role} section="Карточка компании" />;
+  }
+  const canWriteCompany = hasAdminPermission(admin.role, "companies.write");
+  const canImpersonate = hasAdminPermission(admin.role, "impersonate");
 
   const org = await prisma.organization.findUnique({
     where: { id },
@@ -171,14 +179,21 @@ export default async function AdminCompanyDetailPage({
             <Link href="/admin/companies" className="btn-sec btn-sm">
               ← Все компании
             </Link>
-            {st === "BLOCKED" ? (
-              <form action={toggleOrgStatus.bind(null, org.id, "ACTIVE", returnTo)}>
-                <SubmitButton className="btn btn-sm">Активировать</SubmitButton>
+            {canImpersonate && org.users.some((u) => u.active) && (
+              <form action={adminStartImpersonation.bind(null, org.id)}>
+                <SubmitButton className="btn btn-sm">Войти как компания</SubmitButton>
               </form>
-            ) : (
-              <form action={toggleOrgStatus.bind(null, org.id, "BLOCKED", returnTo)}>
-                <SubmitButton className="btn-danger btn-sm">Заблокировать</SubmitButton>
-              </form>
+            )}
+            {canWriteCompany && (
+              st === "BLOCKED" ? (
+                <form action={toggleOrgStatus.bind(null, org.id, "ACTIVE", returnTo)}>
+                  <SubmitButton className="btn btn-sm">Активировать</SubmitButton>
+                </form>
+              ) : (
+                <form action={toggleOrgStatus.bind(null, org.id, "BLOCKED", returnTo)}>
+                  <SubmitButton className="btn-danger btn-sm">Заблокировать</SubmitButton>
+                </form>
+              )
             )}
           </div>
         }

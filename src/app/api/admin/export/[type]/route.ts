@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
 import { toCsv } from "@/lib/csv";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { ACTION_LABEL } from "@/lib/audit";
@@ -25,6 +26,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
   }
 
   const { type } = await params;
+  const billingExportTypes = new Set(["invoices", "fees", "companies", "contracts", "revenue", "billing"]);
+  const canExport =
+    hasAdminPermission(admin.role, "export.all") ||
+    (billingExportTypes.has(type) && hasAdminPermission(admin.role, "export.billing"));
+  if (!canExport) {
+    return NextResponse.json({ error: "Недостаточно прав для экспорта этого раздела" }, { status: 403 });
+  }
   let rows: (string | number | null | undefined)[][] = [];
   const filename = "goraschet-" + type + ".csv";
 

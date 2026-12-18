@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -33,7 +35,10 @@ export default async function AdminEntitiesPage({
   searchParams: Promise<{ tab?: string; q?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "entities.read")) {
+    return <AdminForbidden role={admin.role} section="База и финансы" />;
+  }
 
   const tab: TabKey = TABS.some(([k]) => k === sp.tab) ? (sp.tab as TabKey) : "payments";
   const q = (sp.q ?? "").trim();

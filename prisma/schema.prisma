@@ -854,6 +854,8 @@ model P2pDeal {
   /// Созданный договор в CRM выбранной компании
   cancelledBy           String?
   cancelReason          String?
+  frozen                Boolean             @default(false)
+  frozenReason          String?
   contractId            String?             @unique
   contract              Contract?           @relation(fields: [contractId], references: [id], onDelete: SetNull)
   createdAt             DateTime            @default(now())
@@ -861,6 +863,7 @@ model P2pDeal {
 
   offers       P2pOffer[]
   platformFees PlatformFeeAccrual[]
+  disputes     DealDispute[]
 
   @@index([status, city])
   @@index([buyerId, createdAt])
@@ -941,6 +944,7 @@ model PlatformAdmin {
   email          String         @unique
   name           String
   passwordHash   String
+  role           String         @default("SUPERADMIN")
   active         Boolean        @default(true)
   failedAttempts Int            @default(0)
   lockedUntil    DateTime?
@@ -1061,4 +1065,22 @@ model PlatformSetting {
   value               String
   updatedByAdminEmail String?
   updatedAt           DateTime @updatedAt
+}
+
+model DealDispute {
+  id                   String    @id @default(cuid())
+  dealId               String
+  deal                 P2pDeal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  status               String    @default("OPEN")
+  reason               String
+  openedBy             String
+  adminNotes           String?
+  resolution           String?
+  resolvedByAdminEmail String?
+  resolvedAt           DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([dealId])
+  @@index([status])
 }

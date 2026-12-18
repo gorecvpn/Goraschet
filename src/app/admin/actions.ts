@@ -39,6 +39,14 @@ import {
 } from "@/lib/announcementsPure";
 import { assertNotBlacklisted, isAntifraudType, normalizeByType, validateBlacklistValue, type AntifraudType } from "@/lib/antifraud";
 import { saveTelegramAlertsConfig, sendAdminTelegramAlert, sendTestTelegramAlert } from "@/lib/telegramAlerts";
+import { requireAdminPermission } from "@/lib/adminAuth";
+import { isValidAdminRole, normalizeAdminRole, type AdminPermission } from "@/lib/adminRbac";
+import { DISPUTE_OPENED_BY_OPTIONS } from "@/lib/disputes";
+import {
+  IMPERSONATION_HANDOFF_TTL_MS,
+  buildImpersonationEnterUrl,
+  signImpersonationToken,
+} from "@/lib/impersonation";
 
 async function assertValidPlanCode(code: string): Promise<string> {
   const normalized = code.trim().toLowerCase();
@@ -325,6 +333,8 @@ export async function adminCreatePlatformAdmin(fd: FormData) {
       const name = str(fd, "name");
       const email = checkEmail(str(fd, "email"));
       const password = (fd.get("password") ?? "").toString();
+      const rawRole = opt(fd, "role") ?? "SUPPORT";
+      if (!isValidAdminRole(rawRole)) throw new Error("Неверная роль администратора");
       if (password.length < 10) throw new Error("Пароль администратора платформы — минимум 10 символов");
       if (await prisma.platformAdmin.findUnique({ where: { email } })) {
         throw new Error("Администратор с таким e-mail уже существует");
@@ -333,14 +343,19 @@ export async function adminCreatePlatformAdmin(fd: FormData) {
         data: {
           name,
           email,
+          role: rawRole,
           passwordHash: await hashPassword(password),
           active: true,
         },
       });
-      await auditAdmin(admin, null, "admin.platform_admin.create", "platformAdmin", created.id, { email, name });
+      await auditAdmin(admin, null, "admin.platform_admin.create", "platformAdmin", created.id, {
+        email,
+        name,
+        role: rawRole,
+      });
       revalidateAdmin();
     },
-    { ok: "Администратор платформы создан" },
+    { ok: "Администратор платформы создан", permission: "users.manage" },
   );
 }
 
@@ -352,14 +367,28 @@ export async function adminUpdatePlatformAdmin(targetId: string, fd: FormData) {
       const name = str(fd, "name");
       const active = bool(fd, "active");
       const newPassword = opt(fd, "newPassword");
+      const rawRole = opt(fd, "role") ?? target.role;
+      if (!isValidAdminRole(rawRole)) throw new Error("Неверная роль администратора");
+      const targetRole = normalizeAdminRole(target.role);
+
       if (targetId === admin.id && !active) {
         throw new Error("Нельзя отключить собственный аккаунт администратора");
       }
-      if (target.active && !active) {
-        const activeCount = await prisma.platformAdmin.count({ where: { active: true } });
-        if (activeCount <= 1) throw new Error("Нельзя отключить последнего активного администратора платформы");
+      if (targetId === admin.id && rawRole !== "SUPERADMIN") {
+        throw new Error("Нельзя понизить роль собственного аккаунта супер-админа");
       }
-      const data: { name: string; active: boolean; passwordHash?: string } = { name, active };
+      const losingSuperadmin = target.active && targetRole === "SUPERADMIN" && (!active || rawRole !== "SUPERADMIN");
+      if (losingSuperadmin) {
+        const superCount = await prisma.platformAdmin.count({ where: { active: true, role: "SUPERADMIN" } });
+        if (superCount <= 1) {
+          throw new Error("Нельзя отключить или понизить последнего активного супер-админа");
+        }
+      }
+      const data: { name: string; active: boolean; role: string; passwordHash?: string } = {
+        name,
+        active,
+        role: rawRole,
+      };
       if (newPassword) {
         if (newPassword.length < 10) throw new Error("Пароль администратора — минимум 10 символов");
         data.passwordHash = await hashPassword(newPassword);
@@ -369,11 +398,12 @@ export async function adminUpdatePlatformAdmin(targetId: string, fd: FormData) {
       await auditAdmin(admin, null, "admin.platform_admin.update", "platformAdmin", targetId, {
         email: target.email,
         active,
+        role: rawRole,
         passwordReset: Boolean(newPassword),
       });
       revalidateAdmin();
     },
-    { ok: "Данные администратора обновлены" },
+    { ok: "Данные администратора обновлены", permission: "users.manage" },
   );
 }
 
@@ -389,7 +419,7 @@ export async function adminUnlockPlatformAdmin(targetId: string) {
       await auditAdmin(admin, null, "admin.platform_admin.unlock", "platformAdmin", targetId, { email: target.email });
       revalidateAdmin();
     },
-    { ok: "Блокировка входа снята" },
+    { ok: "Блокировка входа снята", permission: "users.manage" },
   );
 }
 
@@ -400,15 +430,15 @@ export async function adminDeletePlatformAdmin(targetId: string) {
       if (targetId === admin.id) throw new Error("Нельзя удалить собственный аккаунт администратора");
       const target = await prisma.platformAdmin.findUnique({ where: { id: targetId } });
       if (!target) throw new Error("Администратор не найден");
-      if (target.active) {
-        const activeCount = await prisma.platformAdmin.count({ where: { active: true } });
-        if (activeCount <= 1) throw new Error("Нельзя удалить последнего активного администратора платформы");
+      if (target.active && normalizeAdminRole(target.role) === "SUPERADMIN") {
+        const superCount = await prisma.platformAdmin.count({ where: { active: true, role: "SUPERADMIN" } });
+        if (superCount <= 1) throw new Error("Нельзя удалить последнего активного супер-админа");
       }
       await prisma.platformAdmin.delete({ where: { id: targetId } });
       await auditAdmin(admin, null, "admin.platform_admin.delete", "platformAdmin", targetId, { email: target.email });
       revalidateAdmin();
     },
-    { ok: "Администратор платформы удалён" },
+    { ok: "Администратор платформы удалён", permission: "users.manage" },
   );
 }
 
@@ -459,7 +489,7 @@ export async function updateSubscription(orgId: string, fd: FormData) {
       });
       revalidateAdmin();
     },
-    { ok: "Настройки компании обновлены" },
+    { ok: "Настройки компании обновлены" , permission: "companies.write" },
   );
 }
 
@@ -475,7 +505,7 @@ export async function toggleOrgStatus(orgId: string, nextStatus: "ACTIVE" | "BLO
       await auditAdmin(admin, orgId, "admin.org.status", "organization", orgId, { nextStatus });
       revalidateAdmin();
     },
-    { ok: nextStatus === "BLOCKED" ? "Компания заблокирована" : "Компания активирована" },
+    { ok: nextStatus === "BLOCKED" ? "Компания заблокирована" : "Компания активирована" , permission: "companies.write" },
   );
 }
 
@@ -504,7 +534,7 @@ export async function adminUpdateStaffUser(userId: string, fd: FormData) {
       });
       revalidateAdmin();
     },
-    { ok: "Данные пользователя обновлены" },
+    { ok: "Данные пользователя обновлены" , permission: "users.manage" },
   );
 }
 
@@ -521,7 +551,7 @@ export async function adminToggleUserActive(userId: string, nextActive: boolean)
       });
       revalidateAdmin();
     },
-    { ok: nextActive ? "Пользователь активирован" : "Пользователь отключён" },
+    { ok: nextActive ? "Пользователь активирован" : "Пользователь отключён" , permission: "users.manage" },
   );
 }
 
@@ -542,7 +572,7 @@ export async function adminBlockPerson(personId: string, fd: FormData) {
       await auditAdmin(admin, null, "admin.person.block", "personAccount", personId, { reason });
       revalidateAdmin();
     },
-    { ok: "Пользователь заблокирован, сессии завершены" },
+    { ok: "Пользователь заблокирован, сессии завершены" , permission: "people.write" },
   );
 }
 
@@ -557,7 +587,7 @@ export async function adminUnblockPerson(personId: string) {
       await auditAdmin(admin, null, "admin.person.unblock", "personAccount", personId);
       revalidateAdmin();
     },
-    { ok: "Пользователь разблокирован" },
+    { ok: "Пользователь разблокирован" , permission: "people.write" },
   );
 }
 
@@ -572,7 +602,7 @@ export async function adminUnlockPersonPin(personId: string) {
       await auditAdmin(admin, null, "admin.person.unlock_pin", "personAccount", personId);
       revalidateAdmin();
     },
-    { ok: "Блокировка PIN снята" },
+    { ok: "Блокировка PIN снята" , permission: "people.write" },
   );
 }
 
@@ -604,7 +634,7 @@ export async function adminResetPersonPin(personId: string, fd: FormData) {
       }
       revalidateAdmin();
     },
-    { ok: "PIN-код сброшен" },
+    { ok: "PIN-код сброшен" , permission: "people.write" },
   );
 }
 
@@ -623,7 +653,7 @@ export async function adminEditPerson(personId: string, fd: FormData) {
       await auditAdmin(admin, null, "admin.person.edit", "personAccount", personId);
       revalidateAdmin();
     },
-    { ok: "Профиль физлица обновлён" },
+    { ok: "Профиль физлица обновлён" , permission: "people.write" },
   );
 }
 
@@ -643,7 +673,7 @@ export async function adminVerifyPerson(personId: string) {
       await auditAdmin(admin, null, "admin.person.verify", "personAccount", personId);
       revalidateAdmin();
     },
-    { ok: "Физлицо верифицировано" },
+    { ok: "Физлицо верифицировано" , permission: "people.write" },
   );
 }
 
@@ -659,7 +689,7 @@ export async function adminRejectPersonVerification(personId: string, fd: FormDa
       await auditAdmin(admin, null, "admin.person.reject_verification", "personAccount", personId, { reason: note });
       revalidateAdmin();
     },
-    { ok: "Верификация отклонена" },
+    { ok: "Верификация отклонена" , permission: "people.write" },
   );
 }
 
@@ -677,7 +707,7 @@ export async function adminDeletePerson(personId: string) {
       await auditAdmin(admin, null, "admin.person.delete", "personAccount", personId);
       revalidateAdmin();
     },
-    { ok: "Пользователь удалён" },
+    { ok: "Пользователь удалён" , permission: "companies.delete" },
   );
 }
 
@@ -702,7 +732,7 @@ export async function adminCancelP2pDeal(dealId: string, fd: FormData) {
       await auditAdmin(admin, deal.selectedOrgId, "admin.p2p.cancel", "p2pDeal", dealId, { code: deal.code, reason });
       revalidateAdmin();
     },
-    { ok: "Сделка отменена" },
+    { ok: "Сделка отменена" , permission: "deals.write" },
   );
 }
 
@@ -720,7 +750,7 @@ export async function adminUpdateFeeStatus(feeId: string, nextStatus: "PAID" | "
       });
       revalidateAdmin();
     },
-    { ok: nextStatus === "PAID" ? "Комиссия отмечена оплаченной" : "Комиссия списана" },
+    { ok: nextStatus === "PAID" ? "Комиссия отмечена оплаченной" : "Комиссия списана" , permission: "revenue.write" },
   );
 }
 
@@ -737,7 +767,7 @@ export async function adminDeleteBlacklistEntry(entryId: string) {
       });
       revalidateAdmin();
     },
-    { ok: "Запись удалена из чёрного списка" },
+    { ok: "Запись удалена из чёрного списка" , permission: "verification" },
   );
 }
 
@@ -837,7 +867,7 @@ export async function adminCreateCompany(fd: FormData) {
       revalidateAdmin();
       return "/admin/companies/" + org.id;
     },
-    { ok: "Компания и владелец созданы" },
+    { ok: "Компания и владелец созданы" , permission: "companies.delete" },
   );
 }
 
@@ -851,7 +881,7 @@ export async function adminDeleteCompany(orgId: string) {
       await prisma.organization.delete({ where: { id: orgId } });
       revalidateAdmin();
     },
-    { ok: "Компания удалена вместе со всеми её данными" },
+    { ok: "Компания удалена вместе со всеми её данными" , permission: "companies.delete" },
   );
 }
 
@@ -883,7 +913,7 @@ export async function adminUpdateCompanyInfo(orgId: string, fd: FormData) {
       await auditAdmin(admin, orgId, "admin.org.info", "organization", orgId, { ...data });
       revalidateAdmin();
     },
-    { ok: "Данные компании сохранены" },
+    { ok: "Данные компании сохранены" , permission: "companies.write" },
   );
 }
 
@@ -919,7 +949,7 @@ export async function adminCreateUser(fd: FormData) {
       await auditAdmin(admin, orgId, "admin.user.create", "user", created.id, { email, role });
       revalidateAdmin();
     },
-    { ok: "Пользователь создан" },
+    { ok: "Пользователь создан" , permission: "users.manage" },
   );
 }
 
@@ -938,7 +968,7 @@ export async function adminDeleteUser(userId: string, returnTo?: string) {
       await auditAdmin(admin, target.orgId, "admin.user.delete", "user", userId, { email: target.email });
       revalidateAdmin();
     },
-    { ok: "Пользователь удалён" },
+    { ok: "Пользователь удалён" , permission: "users.manage" },
   );
 }
 
@@ -965,7 +995,7 @@ export async function adminSetContractStatus(contractId: string, next: "CLOSED" 
       await auditAdmin(admin, c.orgId, "admin.contract." + next.toLowerCase(), "contract", contractId, { number: c.number, from: c.status, reason });
       revalidateAdmin();
     },
-    { ok: next === "CLOSED" ? "Договор закрыт" : next === "CANCELLED" ? "Договор отменён" : "Договор снова действующий" },
+    { ok: next === "CLOSED" ? "Договор закрыт" : next === "CANCELLED" ? "Договор отменён" : "Договор снова действующий" , permission: "system.manage" },
   );
 }
 
@@ -988,7 +1018,7 @@ export async function adminSetApplicationStatus(appId: string, fd: FormData) {
       await auditAdmin(admin, a.orgId, "admin.application.status", "application", appId, { from: a.status, to: status });
       revalidateAdmin();
     },
-    { ok: "Статус заявки изменён" },
+    { ok: "Статус заявки изменён" , permission: "system.manage" },
   );
 }
 
@@ -1003,7 +1033,7 @@ export async function adminDeleteApplication(appId: string, returnTo?: string) {
       await auditAdmin(admin, a.orgId, "admin.application.delete", "application", appId, { fullName: a.fullName, status: a.status });
       revalidateAdmin();
     },
-    { ok: "Заявка удалена" },
+    { ok: "Заявка удалена" , permission: "system.manage" },
   );
 }
 
@@ -1017,7 +1047,7 @@ export async function adminResolveMessage(messageId: string) {
       await auditAdmin(admin, m.orgId, "admin.message.resolve", "clientMessage", messageId);
       revalidateAdmin();
     },
-    { ok: "Обращение отмечено решённым" },
+    { ok: "Обращение отмечено решённым" , permission: "system.manage" },
   );
 }
 
@@ -1029,7 +1059,7 @@ export async function adminRevokeApiKey(keyId: string) {
       await auditAdmin(admin, k.orgId, "admin.apikey.revoke", "apiKey", keyId, { name: k.name, prefix: k.prefix });
       revalidateAdmin();
     },
-    { ok: "API-ключ отозван" },
+    { ok: "API-ключ отозван" , permission: "system.manage" },
   );
 }
 
@@ -1043,7 +1073,7 @@ export async function adminDeleteApiKey(keyId: string) {
       await auditAdmin(admin, k.orgId, "admin.apikey.delete", "apiKey", keyId, { name: k.name, prefix: k.prefix });
       revalidateAdmin();
     },
-    { ok: "API-ключ удалён" },
+    { ok: "API-ключ удалён" , permission: "system.manage" },
   );
 }
 
@@ -1055,7 +1085,7 @@ export async function adminToggleWebhook(webhookId: string, active: boolean) {
       await auditAdmin(admin, w.orgId, active ? "admin.webhook.enable" : "admin.webhook.disable", "webhook", webhookId, { url: w.url });
       revalidateAdmin();
     },
-    { ok: active ? "Вебхук включён" : "Вебхук отключён" },
+    { ok: active ? "Вебхук включён" : "Вебхук отключён" , permission: "system.manage" },
   );
 }
 
@@ -1069,7 +1099,7 @@ export async function adminDeleteWebhook(webhookId: string) {
       await auditAdmin(admin, w.orgId, "admin.webhook.delete", "webhook", webhookId, { url: w.url });
       revalidateAdmin();
     },
-    { ok: "Вебхук удалён" },
+    { ok: "Вебхук удалён" , permission: "system.manage" },
   );
 }
 
@@ -1095,7 +1125,7 @@ export async function adminAddBlacklistEntry(fd: FormData) {
       await auditAdmin(admin, orgId, "admin.blacklist.add", "blacklistEntry", entry.id, { fullName, phone });
       revalidateAdmin();
     },
-    { ok: "Запись добавлена в чёрный список" },
+    { ok: "Запись добавлена в чёрный список" , permission: "verification" },
   );
 }
 
@@ -1179,7 +1209,7 @@ export async function adminCreateBillingPlan(fd: FormData) {
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Тарифный план создан" },
+    { ok: "Тарифный план создан" , permission: "billing.write" },
   );
 }
 
@@ -1243,7 +1273,7 @@ export async function adminSaveBillingPlan(planId: string, fd: FormData) {
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Тарифный план обновлён" },
+    { ok: "Тарифный план обновлён" , permission: "billing.write" },
   );
 }
 
@@ -1266,7 +1296,7 @@ export async function adminDeleteBillingPlan(planId: string) {
       });
       revalidateAdmin();
     },
-    { ok: "Тарифный план удалён" },
+    { ok: "Тарифный план удалён" , permission: "billing.write" },
   );
 }
 
@@ -1315,7 +1345,7 @@ export async function adminCreateInvoice(fd: FormData) {
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Счёт выставлен" },
+    { ok: "Счёт выставлен" , permission: "billing.write" },
   );
 }
 
@@ -1386,7 +1416,7 @@ export async function adminMarkInvoicePaid(invoiceId: string, returnTo?: string)
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Счёт оплачен, подписка компании продлена" },
+    { ok: "Счёт оплачен, подписка компании продлена" , permission: "billing.write" },
   );
 }
 
@@ -1409,7 +1439,7 @@ export async function adminCancelInvoice(invoiceId: string, returnTo?: string) {
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Счёт отменён" },
+    { ok: "Счёт отменён" , permission: "billing.write" },
   );
 }
 
@@ -1440,7 +1470,7 @@ export async function adminExtendOrg30Days(orgId: string, returnTo?: string) {
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Подписка продлена на 30 дней" },
+    { ok: "Подписка продлена на 30 дней" , permission: "companies.write" },
   );
 }
 
@@ -1466,7 +1496,7 @@ export async function adminVerificationApprove(personId: string, fd: FormData) {
       await auditAdmin(admin, null, "admin.person.verify", "personAccount", personId, { source: "verification_queue" });
       revalidateAdmin();
     },
-    { ok: "Паспорт подтверждён, физлицо верифицировано" },
+    { ok: "Паспорт подтверждён, физлицо верифицировано" , permission: "verification" },
   );
 }
 
@@ -1488,7 +1518,7 @@ export async function adminVerificationReject(personId: string, fd: FormData) {
       });
       revalidateAdmin();
     },
-    { ok: "Верификация отклонена" },
+    { ok: "Верификация отклонена" , permission: "verification" },
   );
 }
 
@@ -1545,7 +1575,7 @@ export async function adminVerificationBlacklist(personId: string, fd: FormData)
       });
       revalidateAdmin();
     },
-    { ok: "Физлицо внесено в чёрный список, верификация отклонена, аккаунт заблокирован" },
+    { ok: "Физлицо внесено в чёрный список, верификация отклонена, аккаунт заблокирован" , permission: "verification" },
   );
 }
 
@@ -1576,7 +1606,7 @@ export async function adminAddAntifraudEntry(fd: FormData) {
       });
       revalidateAdmin();
     },
-    { ok: "Запись сохранена в чёрном списке" },
+    { ok: "Запись сохранена в чёрном списке" , permission: "verification" },
   );
 }
 
@@ -1594,7 +1624,7 @@ export async function adminToggleAntifraudEntry(entryId: string) {
       });
       revalidateAdmin();
     },
-    { ok: "Статус записи изменён" },
+    { ok: "Статус записи изменён" , permission: "verification" },
   );
 }
 
@@ -1612,7 +1642,7 @@ export async function adminDeleteAntifraudEntry(entryId: string) {
       });
       revalidateAdmin();
     },
-    { ok: "Запись удалена из чёрного списка" },
+    { ok: "Запись удалена из чёрного списка" , permission: "verification" },
   );
 }
 
@@ -1685,7 +1715,7 @@ export async function adminSaveAnnouncement(fd: FormData) {
       revalidatePath("/", "layout");
       return "/admin/announcements";
     },
-    { ok: id ? "Объявление обновлено" : "Объявление создано" },
+    { ok: id ? "Объявление обновлено" : "Объявление создано" , permission: "announcements.write" },
   );
 }
 
@@ -1703,7 +1733,7 @@ export async function adminToggleAnnouncement(id: string) {
       revalidateAdmin();
       revalidatePath("/", "layout");
     },
-    { ok: "Статус объявления изменён" },
+    { ok: "Статус объявления изменён" , permission: "announcements.write" },
   );
 }
 
@@ -1720,7 +1750,7 @@ export async function adminDeleteAnnouncement(id: string) {
       revalidateAdmin();
       revalidatePath("/", "layout");
     },
-    { ok: "Объявление удалено" },
+    { ok: "Объявление удалено" , permission: "announcements.write" },
   );
 }
 
@@ -1754,7 +1784,7 @@ export async function adminSaveTelegramAlerts(fd: FormData) {
       });
       revalidateAdmin();
     },
-    { ok: "Настройки Telegram-алертов сохранены" },
+    { ok: "Настройки Telegram-алертов сохранены" , permission: "system.manage" },
   );
 }
 
@@ -1769,6 +1799,259 @@ export async function adminSendTestTelegramAlert() {
       });
       revalidateAdmin();
     },
-    { ok: "Тестовое сообщение отправлено в Telegram" },
+    { ok: "Тестовое сообщение отправлено в Telegram", permission: "system.manage" },
   );
+}
+
+// ───────────────────────── Арбитраж по сделкам Мурабаха ─────────────────────────
+
+export async function adminOpenDealDispute(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/disputes");
+  return adminAct(
+    back,
+    async (admin) => {
+      const dealIdRaw = opt(fd, "dealId");
+      const dealCodeRaw = opt(fd, "dealCode")?.trim().toUpperCase();
+      const deal = dealIdRaw
+        ? await prisma.p2pDeal.findUnique({ where: { id: dealIdRaw } })
+        : dealCodeRaw
+          ? await prisma.p2pDeal.findUnique({ where: { code: dealCodeRaw } })
+          : null;
+      if (!deal) throw new Error("Сделка Мурабаха не найдена. Проверьте код сделки (например, MS-...)");
+
+      const reason = str(fd, "reason").trim();
+      if (reason.length < 3) throw new Error("Укажите причину спора");
+
+      const openedByRaw = opt(fd, "openedBy") ?? "Администратор";
+      const openedBy =
+        openedByRaw === "Администратор"
+          ? "Администратор: " + admin.email
+          : (DISPUTE_OPENED_BY_OPTIONS as readonly string[]).includes(openedByRaw)
+            ? openedByRaw
+            : "Администратор: " + admin.email;
+
+      const freezeDeal = bool(fd, "freezeDeal");
+      const adminNotes = opt(fd, "adminNotes");
+
+      const dispute = await prisma.$transaction(async (tx) => {
+        const created = await tx.dealDispute.create({
+          data: {
+            dealId: deal.id,
+            status: "OPEN",
+            reason,
+            openedBy,
+            adminNotes,
+          },
+        });
+        if (freezeDeal) {
+          await tx.p2pDeal.update({
+            where: { id: deal.id },
+            data: { frozen: true, frozenReason: reason.slice(0, 300) },
+          });
+        }
+        return created;
+      });
+
+      await auditAdmin(admin, deal.selectedOrgId, "admin.dispute.open", "dealDispute", dispute.id, {
+        dealId: deal.id,
+        dealCode: deal.code,
+        openedBy,
+        reason,
+        freezeDeal,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Спор по сделке Мурабаха открыт", permission: "disputes.write" },
+  );
+}
+
+export async function adminStartDisputeReview(disputeId: string) {
+  return adminAct(
+    "/admin/disputes",
+    async (admin) => {
+      const dispute = await prisma.dealDispute.findUnique({
+        where: { id: disputeId },
+        include: { deal: { select: { id: true, code: true, selectedOrgId: true } } },
+      });
+      if (!dispute) throw new Error("Спор не найден");
+      await prisma.dealDispute.update({
+        where: { id: disputeId },
+        data: { status: "IN_REVIEW" },
+      });
+      await auditAdmin(admin, dispute.deal.selectedOrgId, "admin.dispute.review", "dealDispute", disputeId, {
+        dealId: dispute.deal.id,
+        dealCode: dispute.deal.code,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Спор взят в работу", permission: "disputes.write" },
+  );
+}
+
+export async function adminUpdateDisputeNotes(disputeId: string, fd: FormData) {
+  return adminAct(
+    "/admin/disputes",
+    async (admin) => {
+      const dispute = await prisma.dealDispute.findUnique({
+        where: { id: disputeId },
+        include: { deal: { select: { id: true, code: true, selectedOrgId: true } } },
+      });
+      if (!dispute) throw new Error("Спор не найден");
+      const adminNotes = opt(fd, "adminNotes");
+      await prisma.dealDispute.update({
+        where: { id: disputeId },
+        data: { adminNotes },
+      });
+      await auditAdmin(admin, dispute.deal.selectedOrgId, "admin.dispute.notes", "dealDispute", disputeId, {
+        dealId: dispute.deal.id,
+        dealCode: dispute.deal.code,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Заметки арбитража сохранены", permission: "disputes.write" },
+  );
+}
+
+export async function adminResolveDispute(disputeId: string, fd: FormData) {
+  return adminAct(
+    "/admin/disputes",
+    async (admin) => {
+      const dispute = await prisma.dealDispute.findUnique({
+        where: { id: disputeId },
+        include: { deal: { select: { id: true, code: true, selectedOrgId: true } } },
+      });
+      if (!dispute) throw new Error("Спор не найден");
+      const resolution = str(fd, "resolution").trim();
+      if (resolution.length < 3) throw new Error("Укажите итоговое решение арбитража");
+      const unfreeze = bool(fd, "unfreeze");
+
+      await prisma.$transaction(async (tx) => {
+        await tx.dealDispute.update({
+          where: { id: disputeId },
+          data: {
+            status: "RESOLVED",
+            resolution,
+            resolvedByAdminEmail: admin.email,
+            resolvedAt: new Date(),
+          },
+        });
+        if (unfreeze) {
+          await tx.p2pDeal.update({
+            where: { id: dispute.deal.id },
+            data: { frozen: false, frozenReason: null },
+          });
+        }
+      });
+
+      await auditAdmin(admin, dispute.deal.selectedOrgId, "admin.dispute.resolve", "dealDispute", disputeId, {
+        dealId: dispute.deal.id,
+        dealCode: dispute.deal.code,
+        resolution,
+        unfreeze,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Решение по спору зафиксировано", permission: "disputes.write" },
+  );
+}
+
+export async function adminRejectDispute(disputeId: string, fd: FormData) {
+  return adminAct(
+    "/admin/disputes",
+    async (admin) => {
+      const dispute = await prisma.dealDispute.findUnique({
+        where: { id: disputeId },
+        include: { deal: { select: { id: true, code: true, selectedOrgId: true } } },
+      });
+      if (!dispute) throw new Error("Спор не найден");
+      const resolution = str(fd, "resolution").trim();
+      if (resolution.length < 3) throw new Error("Укажите причину отклонения спора");
+      const unfreeze = bool(fd, "unfreeze");
+
+      await prisma.$transaction(async (tx) => {
+        await tx.dealDispute.update({
+          where: { id: disputeId },
+          data: {
+            status: "REJECTED",
+            resolution,
+            resolvedByAdminEmail: admin.email,
+            resolvedAt: new Date(),
+          },
+        });
+        if (unfreeze) {
+          await tx.p2pDeal.update({
+            where: { id: dispute.deal.id },
+            data: { frozen: false, frozenReason: null },
+          });
+        }
+      });
+
+      await auditAdmin(admin, dispute.deal.selectedOrgId, "admin.dispute.reject", "dealDispute", disputeId, {
+        dealId: dispute.deal.id,
+        dealCode: dispute.deal.code,
+        resolution,
+        unfreeze,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Спор отклонён", permission: "disputes.write" },
+  );
+}
+
+export async function adminToggleDealFreeze(dealId: string, fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/disputes");
+  return adminAct(
+    back,
+    async (admin) => {
+      const deal = await prisma.p2pDeal.findUnique({
+        where: { id: dealId },
+        select: { id: true, code: true, frozen: true, selectedOrgId: true },
+      });
+      if (!deal) throw new Error("Сделка не найдена");
+      const nextFrozen = !deal.frozen;
+      const reason = nextFrozen ? (opt(fd, "frozenReason") ?? "Заморожено арбитражем") : null;
+      await prisma.p2pDeal.update({
+        where: { id: dealId },
+        data: { frozen: nextFrozen, frozenReason: reason },
+      });
+      await auditAdmin(
+        admin,
+        deal.selectedOrgId,
+        nextFrozen ? "admin.deal.freeze" : "admin.deal.unfreeze",
+        "p2pDeal",
+        dealId,
+        { dealCode: deal.code, frozen: nextFrozen, reason },
+      );
+      revalidateAdmin();
+    },
+    { ok: "Статус заморозки сделки обновлён", permission: "disputes.write" },
+  );
+}
+
+// ───────────────────────── Режим поддержки («войти как компания») ─────────────────────────
+
+export async function adminStartImpersonation(orgId: string) {
+  const admin = await requireAdminPermission("impersonate");
+  const org = await prisma.organization.findUnique({
+    where: { id: orgId },
+    select: { id: true, name: true },
+  });
+  if (!org) {
+    redirect("/admin/companies?err=" + encodeURIComponent("Компания не найдена"));
+  }
+  const activeUserCount = await prisma.user.count({ where: { orgId: org.id, active: true } });
+  if (activeUserCount === 0) {
+    redirect("/admin/companies/" + org.id + "?err=" + encodeURIComponent("В компании нет активных сотрудников для входа"));
+  }
+  const token = signImpersonationToken(
+    {
+      kind: "handoff",
+      orgId: org.id,
+      orgName: org.name,
+      adminId: admin.id,
+      adminEmail: admin.email,
+    },
+    IMPERSONATION_HANDOFF_TTL_MS,
+  );
+  redirect(buildImpersonationEnterUrl(token));
 }

@@ -2,6 +2,8 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -60,7 +62,10 @@ export default async function AdminVerificationPage({
 }: {
   searchParams: Promise<{ tab?: string; f?: string; q?: string; type?: string; active?: string; ok?: string; err?: string }>;
 }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "verification")) {
+    return <AdminForbidden role={admin.role} section="Очередь верификации и антифрод" />;
+  }
   const sp = await searchParams;
   const tab = sp.tab === "blacklist" ? "blacklist" : "queue";
   const f = sp.f === "rejected" || sp.f === "verified" ? sp.f : "pending";

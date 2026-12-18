@@ -4,6 +4,7 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { Prisma, type PlatformAdmin, type Role } from "@prisma/client";
 import { requireUser, type CurrentUser } from "./auth";
 import { requirePlatformAdmin } from "./adminAuth";
+import { assertAdminPermission, type AdminPermission } from "./adminRbac";
 import { assertWritable, assertRole } from "./access";
 
 function withParam(url: string, k: string, v: string) {
@@ -51,11 +52,12 @@ export async function act(
 export async function adminAct(
   back: string,
   fn: (admin: PlatformAdmin) => Promise<string | void>,
-  opts: { ok?: string } = {},
+  opts: { ok?: string; permission?: AdminPermission } = {},
 ): Promise<never> {
   const admin = await requirePlatformAdmin();
   let dest: string;
   try {
+    if (opts.permission) assertAdminPermission(admin.role, opts.permission);
     const r = await fn(admin);
     dest = withParam(r ?? back, "ok", opts.ok ?? "Сохранено");
   } catch (e) {

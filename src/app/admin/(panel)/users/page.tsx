@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getLockoutRemainingMinutes, requirePlatformAdmin } from "@/lib/adminAuth";
+import { ADMIN_ROLES, ADMIN_ROLE_DESC, ADMIN_ROLE_LABEL, hasAdminPermission, normalizeAdminRole } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -28,6 +30,9 @@ export default async function AdminUsersPage({
 }) {
   const sp = await searchParams;
   const me = await requirePlatformAdmin();
+  if (!hasAdminPermission(me.role, "users.manage")) {
+    return <AdminForbidden role={me.role} section="Администраторы и пользователи" />;
+  }
 
   const q = (sp.q ?? "").trim();
   const f = sp.f ?? "all";
@@ -94,6 +99,16 @@ export default async function AdminUsersPage({
                 <label className="block text-xs">
                   <span className="muted">E-mail *</span>
                   <input name="email" type="email" required className="input mt-1" />
+                </label>
+                <label className="block text-xs">
+                  <span className="muted">Роль в панели администратора *</span>
+                  <select name="role" defaultValue="SUPPORT" className="input mt-1">
+                    {ADMIN_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ADMIN_ROLE_LABEL[r]} — {ADMIN_ROLE_DESC[r].slice(0, 65)}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="block text-xs">
                   <span className="muted">Пароль (от 10 символов) *</span>
@@ -193,6 +208,9 @@ export default async function AdminUsersPage({
                     <td>
                       <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0f241b] dark:text-white">
                         <span>{adm.name}</span>
+                        <Badge tone={normalizeAdminRole(adm.role) === "SUPERADMIN" ? "green" : normalizeAdminRole(adm.role) === "MODERATOR" ? "amber" : normalizeAdminRole(adm.role) === "FINANCE" ? "blue" : "slate"}>
+                          {ADMIN_ROLE_LABEL[normalizeAdminRole(adm.role)]}
+                        </Badge>
                         {isMe && <Badge tone="slate">Вы</Badge>}
                       </div>
                       <div className="muted text-xs">{adm.email}</div>
@@ -226,6 +244,17 @@ export default async function AdminUsersPage({
                             <label className="block text-xs">
                               <span className="muted">Имя *</span>
                               <input name="name" required defaultValue={adm.name} className="input mt-1" />
+                            </label>
+                            <label className="block text-xs">
+                              <span className="muted">Роль администратора</span>
+                              <select name="role" defaultValue={normalizeAdminRole(adm.role)} disabled={isMe} className="input mt-1">
+                                {ADMIN_ROLES.map((r) => (
+                                  <option key={r} value={r}>
+                                    {ADMIN_ROLE_LABEL[r]}
+                                  </option>
+                                ))}
+                              </select>
+                              {isMe && <input type="hidden" name="role" value={normalizeAdminRole(adm.role)} />}
                             </label>
                             <label className="block text-xs">
                               <span className="muted">Новый пароль (необязательно, от 10 символов)</span>

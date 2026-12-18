@@ -86,8 +86,29 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const tab =
     "flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium text-[#567164] transition active:scale-95 aria-[current=page]:font-semibold aria-[current=page]:text-[#148f47] dark:text-emerald-100/55 dark:aria-[current=page]:text-emerald-300";
 
+  const impersonationBar = u.impersonatedBy ? (
+    <div className="no-print sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white shadow-md">
+      <div className="flex items-center gap-2">
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-[11px] font-bold">!</span>
+        <span>
+          Режим поддержки: вход в компанию «{u.org.name}» от имени {u.impersonatedBy.adminEmail}
+        </span>
+      </div>
+      <form method="POST" action="/api/support/impersonate/exit">
+        <button
+          type="submit"
+          className="rounded-xl bg-white px-3 py-1 text-xs font-bold text-rose-700 shadow-sm transition hover:bg-rose-50"
+        >
+          Выйти из режима поддержки
+        </button>
+      </form>
+    </div>
+  ) : null;
+
   return (
-    <div className="min-h-screen md:flex">
+    <div className="min-h-screen flex flex-col">
+      {impersonationBar}
+      <div className="flex-1 md:flex">
       <aside className="no-print hidden w-72 shrink-0 p-3 md:sticky md:top-0 md:flex md:h-screen">
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">
           <Link href="/dashboard" className="group flex items-center gap-2.5 px-5 py-4 font-bold tracking-tight text-[#0d2118] dark:text-white">
@@ -149,6 +170,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/debtors" className={tab}><span className="text-base">⚑</span>Должники</NavLink>
           <NavLink href="/clients" className={tab}><span className="text-base">☺</span>Клиенты</NavLink>
         </nav>
+      </div>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "crypto";
 import type { PlatformAdmin } from "@prisma/client";
 import { prisma } from "./db";
 import { hashPassword, verifyPassword } from "./auth";
+import { assertAdminPermission, type AdminPermission } from "./adminRbac";
 
 export { hashPassword, verifyPassword };
 
@@ -114,6 +115,12 @@ export async function getCurrentPlatformAdmin(): Promise<PlatformAdmin | null> {
 export async function requirePlatformAdmin(): Promise<PlatformAdmin> {
   const admin = await getCurrentPlatformAdmin();
   if (!admin) redirect("/admin/login");
+  return admin;
+}
+
+export async function requireAdminPermission(permission: AdminPermission): Promise<PlatformAdmin> {
+  const admin = await requirePlatformAdmin();
+  assertAdminPermission(admin.role, permission);
   return admin;
 }
 

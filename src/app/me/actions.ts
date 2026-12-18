@@ -23,6 +23,7 @@ import {
   parsePublicId,
 } from "@/lib/p2p";
 import { finalizeP2pDealToContract } from "@/lib/p2pFinalize";
+import { frozenDealErrorMessage } from "@/lib/disputes";
 import { parseRub } from "@/lib/money";
 import { opt, str } from "@/lib/form";
 import type { P2pFulfillmentMode } from "@prisma/client";
@@ -291,6 +292,7 @@ export async function cancelP2pDealAction(dealId: string) {
   const me = await requirePerson();
   const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
   if (!deal || deal.buyerId !== me.id) fail("/me", "Сделка не найдена");
+  if (deal.frozen) fail("/me/deals/" + dealId, frozenDealErrorMessage(deal.frozenReason));
   if (!canBuyerCancel(deal.status)) {
     fail("/me/deals/" + dealId, "Нельзя отменить сделку после выбора компании");
   }
@@ -311,6 +313,7 @@ export async function sellerConfirmDealAction(dealId: string, fd: FormData) {
   const me = await requirePerson();
   const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
   if (!deal || deal.sellerId !== me.id) fail("/me", "Сделка не найдена");
+  if (deal.frozen) fail("/me/deals/" + dealId, frozenDealErrorMessage(deal.frozenReason));
   if (!canSellerRespond(deal.status)) fail("/me/deals/" + dealId, "Сделка уже обработана");
 
   const photo = opt(fd, "sellerPhotoData");
@@ -336,6 +339,7 @@ export async function sellerDeclineDealAction(dealId: string, fd: FormData) {
   const me = await requirePerson();
   const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
   if (!deal || deal.sellerId !== me.id) fail("/me", "Сделка не найдена");
+  if (deal.frozen) fail("/me/deals/" + dealId, frozenDealErrorMessage(deal.frozenReason));
   if (!canSellerRespond(deal.status)) fail("/me/deals/" + dealId, "Сделка уже обработана");
 
   await prisma.p2pDeal.updateMany({
@@ -398,6 +402,7 @@ export async function buyerSignRemoteAction(dealId: string, fd: FormData) {
   const pin = (opt(fd, "pin") ?? "").trim();
   const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
   if (!deal || deal.buyerId !== me.id) fail("/me", "Сделка не найдена");
+  if (deal.frozen) fail("/me/deals/" + dealId, frozenDealErrorMessage(deal.frozenReason));
   if (!canBuyerSignRemote(deal)) fail("/me/deals/" + dealId, "Подписание на этом этапе недоступно");
 
   const check = await verifyPersonPinWithLockout(me, pin);
@@ -415,6 +420,7 @@ export async function sellerConfirmHandoverAction(dealId: string, fd: FormData) 
   const pin = (opt(fd, "pin") ?? "").trim();
   const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
   if (!deal || deal.sellerId !== me.id) fail("/me", "Сделка не найдена");
+  if (deal.frozen) fail("/me/deals/" + dealId, frozenDealErrorMessage(deal.frozenReason));
   if (!canSellerConfirmHandover(deal)) {
     fail("/me/deals/" + dealId, "Подтвердить передачу можно только после оплаты выкупа компанией");
   }
@@ -433,6 +439,7 @@ export async function buyerConfirmReceiptAction(dealId: string) {
   const me = await requirePerson();
   const deal = await prisma.p2pDeal.findUnique({ where: { id: dealId } });
   if (!deal || deal.buyerId !== me.id) fail("/me", "Сделка не найдена");
+  if (deal.frozen) fail("/me/deals/" + dealId, frozenDealErrorMessage(deal.frozenReason));
   if (!canBuyerConfirmReceipt(deal)) {
     fail("/me/deals/" + dealId, "Подтвердить получение товара можно после оплаты выкупа компанией");
   }

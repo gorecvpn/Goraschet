@@ -6,6 +6,8 @@ import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import type { Role } from "@prisma/client";
 import { prisma } from "./db";
+import { IMPERSONATION_COOKIE, verifyImpersonationToken } from "./impersonation";
+import { hasAdminPermission } from "./adminRbac";
 
 const COOKIE = "rs_session";
 const SESSION_DAYS = 30;
@@ -44,11 +46,41 @@ export async function destroySession() {
 
 export const getCurrentUser = cache(async () => {
   const jar = await cookies();
+
+  // Режим поддержки («войти как компания»): проверяем подписанную cookie и активного админа с правом impersonate
+  const impRaw = jar.get(IMPERSONATION_COOKIE)?.value;
+  if (impRaw) {
+    const payload = verifyImpersonationToken(impRaw, "session");
+    if (payload) {
+      const admin = await prisma.platformAdmin.findUnique({
+        where: { id: payload.adminId },
+        select: { id: true, email: true, role: true, active: true },
+      });
+      if (admin && admin.active && hasAdminPermission(admin.role, "impersonate")) {
+        const users = await prisma.user.findMany({
+          where: { orgId: payload.orgId, active: true },
+          include: { org: true },
+          orderBy: { createdAt: "asc" },
+        });
+        const target = users.find((x) => x.role === "OWNER") ?? users[0];
+        if (target) {
+          return {
+            ...target,
+            impersonatedBy: { adminId: admin.id, adminEmail: admin.email },
+          };
+        }
+      }
+    }
+  }
+
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;
   const s = await prisma.session.findUnique({ where: { tokenHash: sha(token) }, include: { user: { include: { org: true } } } });
   if (!s || s.expiresAt < new Date() || !s.user.active) return null;
-  return s.user;
+  return {
+    ...s.user,
+    impersonatedBy: null as { adminId: string; adminEmail: string } | null,
+  };
 });
 
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
+import { hasAdminPermission } from "@/lib/adminRbac";
+import { AdminForbidden } from "@/components/AdminForbidden";
 import { ACTION_LABEL } from "@/lib/audit";
 import {
   AUDIT_ACTOR_OPTIONS,
@@ -42,7 +44,10 @@ export default async function AdminAuditPage({
     page?: string;
   }>;
 }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
+  if (!hasAdminPermission(admin.role, "audit.read")) {
+    return <AdminForbidden role={admin.role} section="Журнал аудита" />;
+  }
   const sp = await searchParams;
 
   const q = (sp.q ?? "").trim();
