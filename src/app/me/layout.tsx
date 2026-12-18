@@ -31,8 +31,8 @@ export default async function MeLayout({ children }: { children: React.ReactNode
               >
                 ID {formatPublicId(person.publicId)}
               </Link>
-              <Link href="/me/buy" className="btn rounded-full px-3.5 py-1.5 text-xs">
-                Покупаю
+              <Link href="/me?tab=profile" className="btn rounded-full px-3.5 py-1.5 text-xs">
+                Профиль
               </Link>
               <div className="hidden sm:block">
                 <ThemeToggle />
