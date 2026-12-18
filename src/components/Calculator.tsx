@@ -16,7 +16,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
   const [down, setDown] = useState("20000");
   const [term, setTerm] = useState(6);
   const [useTariff, setUseTariff] = useState(tariffs.length > 0);
-  const [rate, setRate] = useState("4");
+  const [rate, setRate] = useState("15");
   const [base, setBase] = useState<MarkupBaseT>("REMAINDER");
   const [roundTo, setRoundTo] = useState(100);
   const [mode, setMode] = useState<"LAST" | "EQUAL">("LAST");
@@ -69,7 +69,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
                 <label className="block"><span className="label">Наценка за весь срок, %</span><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="input font-semibold tabular-nums" /></label>
                 <div className="flex gap-1 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]">
                   <button type="button" className={seg(base === "REMAINDER")} onClick={() => setBase("REMAINDER")}>от остатка после взноса</button>
-                  <button type="button" className={seg(base === "PRICE")} onClick={() => setBase("PRICE")}>от цены товара</button>
+                  <button type="button" className={seg(base === "PRICE")} onClick={() => setBase("PRICE")}>за весь срок</button>
                 </div>
               </>
             )}
