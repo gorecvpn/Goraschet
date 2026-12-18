@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PLANS } from "@/lib/plans";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 
 export const dynamic = "force-dynamic";
 
@@ -290,6 +291,7 @@ export default async function Landing() {
           </div>
         </div>
       </footer>
+      <PwaInstallPrompt />
     </div>
   );
 }
