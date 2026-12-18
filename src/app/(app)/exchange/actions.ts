@@ -22,8 +22,6 @@ export async function submitP2pOfferAction(dealId: string, fd: FormData) {
     const downPayment = money(fd, "downPayment");
     const markupBp = percent(fd, "markupPercent");
     const termMonths = int(fd, "termMonths");
-    const intervalRaw = opt(fd, "intervalDays");
-    const intervalDays = intervalRaw ? parseInt(intervalRaw, 10) || null : null;
     const modeRaw = opt(fd, "fulfillmentMode") ?? "BOTH";
     const fulfillmentMode: P2pFulfillmentMode =
       modeRaw === "OFFICE" || modeRaw === "REMOTE" || modeRaw === "BOTH" ? modeRaw : "BOTH";
@@ -32,7 +30,6 @@ export async function submitP2pOfferAction(dealId: string, fd: FormData) {
       itemPrice: deal.itemPrice,
       downPayment,
       termMonths,
-      intervalDays,
       markupBp,
       roundTo: u.org.roundTo,
     });
@@ -50,7 +47,7 @@ export async function submitP2pOfferAction(dealId: string, fd: FormData) {
         markup: calc.markup,
         total: calc.total,
         termMonths,
-        intervalDays,
+        intervalDays: null, // платежи всегда ежемесячные
         paymentAmount: calc.monthly,
         fulfillmentMode,
         officeAddress: opt(fd, "officeAddress"),
@@ -66,7 +63,7 @@ export async function submitP2pOfferAction(dealId: string, fd: FormData) {
         markup: calc.markup,
         total: calc.total,
         termMonths,
-        intervalDays,
+        intervalDays: null, // платежи всегда ежемесячные
         paymentAmount: calc.monthly,
         fulfillmentMode,
         officeAddress: opt(fd, "officeAddress"),

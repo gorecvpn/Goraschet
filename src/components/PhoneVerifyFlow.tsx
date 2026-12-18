@@ -202,7 +202,7 @@ export function PhoneVerifyFlow({
               </label>
               <label className="block">
                 <span className="label">Город</span>
-                <input name="city" required placeholder="Например, Махачкала" className="input" />
+                <input name="city" required placeholder="Например, Грозный" className="input" />
               </label>
             </>
           )}

@@ -201,7 +201,7 @@ export default async function MePage({
                         {formatRub(d.contract ? d.contract.total : d.itemPrice)}
                       </div>
                       <div className="muted text-xs">
-                        {d.contract ? "Итого по договору" : `Цена товара · ${d.desiredTermMonths} плат.`}
+                        {d.contract ? "Итого по договору" : `Цена товара · ${d.desiredTermMonths} мес.`}
                       </div>
                     </div>
                   </div>

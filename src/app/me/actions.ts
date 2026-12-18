@@ -184,8 +184,6 @@ export async function createP2pDealAction(fd: FormData) {
   if (itemPrice <= 0) fail("/me/buy", "Цена товара должна быть больше нуля");
 
   const desiredTermMonths = Math.max(1, Math.min(60, parseInt(opt(fd, "desiredTermMonths") ?? "6", 10) || 6));
-  const intervalRaw = opt(fd, "desiredIntervalDays");
-  const desiredIntervalDays = intervalRaw ? parseInt(intervalRaw, 10) || null : null;
 
   const buyerPassport = opt(fd, "buyerPassport");
   const buyerAddress = opt(fd, "buyerAddress");
@@ -231,7 +229,7 @@ export async function createP2pDealAction(fd: FormData) {
         itemDescription: opt(fd, "itemDescription"),
         itemPrice,
         desiredTermMonths,
-        desiredIntervalDays,
+        desiredIntervalDays: null, // платежи всегда ежемесячные
         city,
         buyerFullName,
         buyerPhone: me.phone,

@@ -273,9 +273,3 @@ export const PLATFORM_FEE_STATUS_LABEL: Record<PlatformFeeStatus, string> = {
   WAIVED: "Списана",
 };
 
-export function intervalLabel(intervalDays: number | null | undefined): string {
-  if (!intervalDays) return "в месяц";
-  if (intervalDays === 7) return "в неделю";
-  if (intervalDays === 14) return "раз в 2 недели";
-  return `раз в ${intervalDays} дн.`;
-}

@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { generateSchedule } from "./money";
-import { addDays, addMonths, todayDate } from "./dates";
+import { addMonths, todayDate } from "./dates";
 import { recalcContract } from "./contracts";
 import { audit } from "./audit";
 import { calcPlatformFee, canFinalizeDeal } from "./p2p";
@@ -85,11 +85,10 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
     }
 
     const startDate = todayDate();
-    const firstDueDate = offer.intervalDays
-      ? addDays(startDate, offer.intervalDays)
-      : addMonths(startDate, 1, startDate.getUTCDate());
+    // Платежи всегда ежемесячные
+    const firstDueDate = addMonths(startDate, 1, startDate.getUTCDate());
     const financed = offer.total - offer.downPayment;
-    const schedule = generateSchedule(financed, offer.termMonths, firstDueDate, org.roundTo, offer.intervalDays);
+    const schedule = generateSchedule(financed, offer.termMonths, firstDueDate, org.roundTo);
 
     const contract = await tx.contract.create({
       data: {
@@ -97,7 +96,7 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
         number,
         clientId: client.id,
         managerId: opts.actorUserId ?? offer.createdByUserId,
-        intervalDays: offer.intervalDays,
+        intervalDays: null,
         markupPeriod: "TERM",
         markupBase: "REMAINDER",
         productName: deal.itemName,

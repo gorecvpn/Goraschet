@@ -101,19 +101,11 @@ export function P2pBuyForm({
             <input name="itemPrice" required inputMode="decimal" placeholder="85 000" className="input tabular-nums" />
           </label>
           <label className="block">
-            <span className="label">Желаемый срок (число платежей)</span>
+            <span className="label">Желаемый срок, месяцев</span>
             <select name="desiredTermMonths" defaultValue="6" className="input">
               {[2, 3, 4, 5, 6, 9, 10, 12, 18, 24].map((m) => (
-                <option key={m} value={m}>{m} платежей</option>
+                <option key={m} value={m}>{m} мес.</option>
               ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">Периодичность платежей</span>
-            <select name="desiredIntervalDays" defaultValue="" className="input">
-              <option value="">Раз в месяц</option>
-              <option value="14">Раз в 2 недели</option>
-              <option value="7">Раз в неделю</option>
             </select>
           </label>
           <label className="block sm:col-span-2">
@@ -137,7 +129,7 @@ export function P2pBuyForm({
           </label>
           <label className="block">
             <span className="label">Город</span>
-            <input name="city" required defaultValue={defaults.city} placeholder="Махачкала" className="input" />
+            <input name="city" required defaultValue={defaults.city} placeholder="Грозный" className="input" />
           </label>
           <label className="block">
             <span className="label">Паспорт (серия и номер)</span>

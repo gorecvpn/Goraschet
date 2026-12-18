@@ -13,7 +13,6 @@ import {
   canFinalizeDeal,
   formatPublicId,
   formatRuPhone,
-  intervalLabel,
   P2P_DEAL_STATUS_LABEL,
   P2P_DEAL_STATUS_TONE,
   P2P_FULFILLMENT_LABEL,
@@ -120,7 +119,7 @@ export default async function ExchangeDetailPage({
         <Card title="Товар и продавец">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
             <div><dt className="muted text-xs">Цена выкупа</dt><dd className="text-base font-extrabold text-[#138a40] tabular-nums dark:text-emerald-400">{formatRub(deal.itemPrice)}</dd></div>
-            <div><dt className="muted text-xs">Желаемый срок</dt><dd className="font-semibold">{deal.desiredTermMonths} плат. ({intervalLabel(deal.desiredIntervalDays)})</dd></div>
+            <div><dt className="muted text-xs">Желаемый срок</dt><dd className="font-semibold">{deal.desiredTermMonths} мес. (ежемесячно)</dd></div>
             <div><dt className="muted text-xs">Продавец</dt><dd className="font-semibold">{deal.seller.fullName || "Без имени"}</dd></div>
             <div><dt className="muted text-xs">Телефон / ID продавца</dt><dd className="tabular-nums">{formatRuPhone(deal.seller.phone)} · <span className="font-mono">{formatPublicId(deal.seller.publicId)}</span></dd></div>
             {deal.sellerSerialNumber && <div className="col-span-2"><dt className="muted text-xs">Серийный № / IMEI</dt><dd className="font-mono">{deal.sellerSerialNumber}</dd></div>}
@@ -151,7 +150,6 @@ export default async function ExchangeDetailPage({
             action={submitP2pOfferAction.bind(null, deal.id)}
             itemPriceKopecks={deal.itemPrice}
             defaultTermMonths={deal.desiredTermMonths}
-            defaultIntervalDays={deal.desiredIntervalDays}
             existing={myOffer && myOffer.status === "PENDING" ? myOffer : null}
           />
         </Card>

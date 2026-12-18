@@ -7,18 +7,15 @@ export function OfferCalcForm({
   action,
   itemPriceKopecks,
   defaultTermMonths,
-  defaultIntervalDays,
   existing,
 }: {
   action: (fd: FormData) => Promise<void>;
   itemPriceKopecks: number;
   defaultTermMonths: number;
-  defaultIntervalDays: number | null;
   existing?: {
     downPayment: number;
     markupBp: number;
     termMonths: number;
-    intervalDays: number | null;
     fulfillmentMode: string;
     officeAddress: string | null;
     managerContact: string | null;
@@ -28,7 +25,6 @@ export function OfferCalcForm({
   const [downRub, setDownRub] = useState(existing ? String(existing.downPayment / 100) : "0");
   const [markupPct, setMarkupPct] = useState(existing ? String(existing.markupBp / 100) : "20");
   const [term, setTerm] = useState(String(existing?.termMonths ?? defaultTermMonths));
-  const [interval, setInterval] = useState(existing?.intervalDays ? String(existing.intervalDays) : defaultIntervalDays ? String(defaultIntervalDays) : "");
   const [mode, setMode] = useState(existing?.fulfillmentMode ?? "BOTH");
 
   const preview = useMemo(() => {
@@ -68,7 +64,7 @@ export function OfferCalcForm({
           />
         </label>
         <label className="block">
-          <span className="label">Срок (число платежей)</span>
+          <span className="label">Срок, месяцев (платёж раз в месяц)</span>
           <input
             name="termMonths"
             type="number"
@@ -79,14 +75,6 @@ export function OfferCalcForm({
             onChange={(e) => setTerm(e.target.value)}
             className="input tabular-nums"
           />
-        </label>
-        <label className="block">
-          <span className="label">Периодичность платежей</span>
-          <select name="intervalDays" value={interval} onChange={(e) => setInterval(e.target.value)} className="input">
-            <option value="">Ежемесячно</option>
-            <option value="14">Раз в 2 недели</option>
-            <option value="7">Раз в неделю</option>
-          </select>
         </label>
         <label className="block sm:col-span-2">
           <span className="label">Формат оформления и выкупа</span>
@@ -101,7 +89,7 @@ export function OfferCalcForm({
           <input
             name="officeAddress"
             defaultValue={existing?.officeAddress ?? ""}
-            placeholder="г. Махачкала, ул. ..."
+            placeholder="г. Грозный, ул. ..."
             className="input"
           />
         </label>
@@ -142,7 +130,7 @@ export function OfferCalcForm({
             <div className="text-sm font-extrabold text-emerald-300 tabular-nums">{formatRub(preview.total)}</div>
           </div>
           <div>
-            <div className="text-[11px] text-emerald-100/70">Платёж ({preview.n}×)</div>
+            <div className="text-[11px] text-emerald-100/70">Платёж в месяц ({preview.n} мес.)</div>
             <div className="text-sm font-extrabold tabular-nums">{formatRub(preview.payment)}</div>
           </div>
         </div>

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { str, opt, money, optMoney, percent, int, date, bool, optDate } from "@/lib/form";
-import { calcContract, generateSchedule, overdueInfo, validateInterval, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
+import { calcContract, generateSchedule, overdueInfo, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { autoFundContract } from "@/lib/funding";
 import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
 import { recalcContract } from "@/lib/contracts";
@@ -58,8 +58,8 @@ export async function createContract(fd: FormData) {
     }
     const roundTo = int(fd, "roundTo", u.org.roundTo);
     const mode = opt(fd, "mode") === "EQUAL" ? "EQUAL" : "LAST";
-    const intervalDays = opt(fd, "termUnit") === "DAYS" ? int(fd, "intervalDays") : null;
-    validateInterval(termMonths, intervalDays);
+    // Платежи всегда ежемесячные: шаг в днях больше не выбирается
+    const intervalDays = null;
     const calc = calcContract({ price, downPayment, termMonths, markupBp, period, base, markupOverride, roundTo, mode, intervalDays });
     const startDate = date(fd, "startDate");
     const firstDueDate = date(fd, "firstDueDate");

@@ -12,7 +12,6 @@ import {
   canSellerRespond,
   formatPublicId,
   formatRuPhone,
-  intervalLabel,
   P2P_DEAL_STATUS_LABEL,
   P2P_DEAL_STATUS_TONE,
   P2P_FULFILLMENT_LABEL,
@@ -95,7 +94,7 @@ export default async function MeDealDetailPage({
             {deal.itemName}
           </h1>
           <div className="muted mt-0.5 text-xs">
-            {deal.city} · Цена товара: <strong>{formatRub(deal.itemPrice)}</strong> · Желаемый срок: {deal.desiredTermMonths} плат. ({intervalLabel(deal.desiredIntervalDays)})
+            {deal.city} · Цена товара: <strong>{formatRub(deal.itemPrice)}</strong> · Желаемый срок: {deal.desiredTermMonths} мес. (ежемесячно)
           </div>
         </div>
         <Link href={isSeller ? "/me?tab=sell" : "/me?tab=buy"} className="btn-sec btn-sm">
@@ -220,7 +219,7 @@ export default async function MeDealDetailPage({
                       <div className="font-bold tabular-nums">{formatRub(o.downPayment)}</div>
                     </div>
                     <div>
-                      <div className="muted">Платёж ({o.termMonths}× {intervalLabel(o.intervalDays)})</div>
+                      <div className="muted">Платёж в месяц ({o.termMonths} мес.)</div>
                       <div className="font-extrabold text-[#138a40] tabular-nums dark:text-emerald-300">{formatRub(o.paymentAmount)}</div>
                     </div>
                   </div>
@@ -274,7 +273,7 @@ export default async function MeDealDetailPage({
             <div>
               <div className="muted">Итого договор / Платёж</div>
               <div className="mt-0.5 text-sm font-extrabold tabular-nums">
-                {formatRub(selectedOffer.total)} · {formatRub(selectedOffer.paymentAmount)} ({selectedOffer.termMonths}×)
+                {formatRub(selectedOffer.total)} · {formatRub(selectedOffer.paymentAmount)}/мес. ({selectedOffer.termMonths} мес.)
               </div>
               <div className="muted mt-0.5">Первый взнос: {formatRub(selectedOffer.downPayment)}</div>
             </div>

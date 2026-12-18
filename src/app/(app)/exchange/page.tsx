@@ -6,7 +6,6 @@ import { formatDate } from "@/lib/dates";
 import { formatRub } from "@/lib/money";
 import {
   formatPublicId,
-  intervalLabel,
   P2P_DEAL_STATUS_LABEL,
   P2P_DEAL_STATUS_TONE,
   P2P_OFFER_STATUS_LABEL,
@@ -162,7 +161,7 @@ export default async function ExchangePage({
                         {formatRub(d.itemPrice)}
                       </div>
                       <div className="muted text-xs">
-                        {d.desiredTermMonths} плат. ({intervalLabel(d.desiredIntervalDays)}) · Предложений: {activeOffers}
+                        {d.desiredTermMonths} мес. · Предложений: {activeOffers}
                       </div>
                     </div>
                   </div>
@@ -193,7 +192,7 @@ export default async function ExchangePage({
                   </div>
                   <div className="text-right">
                     <div className="text-lg font-extrabold tabular-nums">{formatRub(o.total)}</div>
-                    <div className="muted text-xs">{o.termMonths}× {formatRub(o.paymentAmount)}</div>
+                    <div className="muted text-xs">{o.termMonths} мес. × {formatRub(o.paymentAmount)}/мес.</div>
                   </div>
                 </div>
               </Link>

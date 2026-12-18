@@ -21,7 +21,6 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
   const [roundTo, setRoundTo] = useState(100);
   const [mode, setMode] = useState<"LAST" | "EQUAL">("LAST");
   const [clientView, setClientView] = useState(false);
-  const [interval, setInterval_] = useState(0);
   const priceK = Math.round(num(price) * 100), downK = Math.round(num(down) * 100);
   const tariff = useTariff ? pickTariff(tariffs, term, priceK, downK) : null;
   const res = useMemo(() => {
@@ -29,10 +28,10 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
       return calcContract({
         price: priceK, downPayment: downK, termMonths: term,
         markupBp: tariff ? tariff.markupBp : Math.round(num(rate) * 100),
-        period: tariff ? tariff.period : period, base: tariff ? tariff.base : base, roundTo, mode, intervalDays: interval || null,
+        period: tariff ? tariff.period : period, base: tariff ? tariff.base : base, roundTo, mode,
       });
     } catch (e) { return (e as Error).message; }
-  }, [priceK, downK, term, tariff, rate, period, base, roundTo, mode, interval]);
+  }, [priceK, downK, term, tariff, rate, period, base, roundTo, mode]);
 
   const seg = (active: boolean) =>
     "flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-95 " +
@@ -42,12 +41,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1 rounded-full bg-[#e4f3eb] p-1 text-xs dark:bg-[#13221c]">
-          {[[0, "раз в месяц"], [7, "каждую неделю"], [14, "раз в 2 недели"]].map(([v, l]) => (
-            <button key={v} type="button" className={seg(interval === v)} onClick={() => setInterval_(v as number)}>{l}</button>
-          ))}
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" onClick={() => setClientView(!clientView)} className={clientView ? "btn btn-sm rounded-full px-4" : "btn-sec btn-sm rounded-full px-4"}>
           {clientView ? "← Вернуть расчёт" : "Экран клиента"}
         </button>
@@ -65,7 +59,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="label mb-0">Срок</span>
                 <span className="rounded-full bg-[#e9fbf1] px-2.5 py-0.5 text-xs font-bold text-[#138a40] dark:bg-emerald-900/50 dark:text-emerald-300">
-                  {term} {interval ? "плат." : "мес."}
+                  {term} мес.
                 </span>
               </div>
               <input type="range" min={1} max={36} value={term} onChange={(e) => setTerm(parseInt(e.target.value, 10))} className="w-full accent-[#19b965]" />
@@ -125,7 +119,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
             <div className="space-y-4">
               <div className="sber-banner rounded-[24px] p-6">
                 <div className="relative z-10 text-xs font-semibold uppercase tracking-wider text-emerald-200/80">
-                  {interval ? "Платёж каждые " + interval + " дн." : "Платёж в месяц"}
+                  Платёж в месяц
                 </div>
                 <div className="relative z-10 mt-1 text-4xl font-extrabold tracking-tight">
                   <AnimatedRub value={res.monthly} />
@@ -179,11 +173,9 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
                 <Link
                   href={
                     "/contracts/new?price=" + num(price) + "&down=" + num(down) + "&term=" + term +
-                    (interval
-                      ? "&interval=" + interval + (tariff || priceK <= downK ? "" : "&markup=" + Math.round((res.markup * 10000) / (priceK - downK)) / 100)
-                      : tariff
-                        ? ""
-                        : "&markup=" + num(rate) * (period === "MONTH" ? term : 1) * (base === "PRICE" && priceK > downK ? priceK / (priceK - downK) : 1))
+                    (tariff
+                      ? ""
+                      : "&markup=" + num(rate) * (period === "MONTH" ? term : 1) * (base === "PRICE" && priceK > downK ? priceK / (priceK - downK) : 1))
                   }
                   className="btn w-full py-3"
                 >
