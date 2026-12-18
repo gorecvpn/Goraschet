@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { calcContract, formatRub, formatBp, pickTariff, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
+import { calcContract, formatRub, formatBp, pickTariff, type MarkupBaseT } from "@/lib/money";
 import { AnimatedRub } from "./Motion";
 import type { TariffOpt } from "./ContractForm";
 import { MonthsPicker } from "./MonthsPicker";
