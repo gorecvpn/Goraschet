@@ -56,7 +56,7 @@ export function MobileMenu({ children }: { children: ReactNode }) {
       <div className={"sber-pill relative overflow-hidden rounded-[22px]"}>
         <div className="flex items-center justify-between px-4 py-2.5">
           <span className="flex items-center gap-2 font-bold tracking-tight text-[#0d2118] dark:text-white">
-            <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" /> Горасчёт
+            <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" /> ГораСчёт
           </span>
           <button
             type="button"

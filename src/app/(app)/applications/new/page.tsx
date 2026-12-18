@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { PageHeader, Card, Field } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
+import { MonthsPicker } from "@/components/MonthsPicker";
 import { createManualApplication } from "../actions";
 
 export const metadata = { title: "Новая заявка" };
@@ -26,7 +27,7 @@ export default async function NewApplication({ searchParams }: { searchParams: P
           <Field label="Товар *" className="sm:col-span-2"><input name="productName" required className="input" /></Field>
           <Field label="Цена, ₽ *"><input name="price" required inputMode="decimal" className="input" /></Field>
           <Field label="Первый взнос, ₽"><input name="downPayment" inputMode="decimal" className="input" /></Field>
-          <Field label="Срок, мес. *"><input name="termMonths" type="number" min={1} max={120} required defaultValue={6} className="input" /></Field>
+          <div className="sm:col-span-2"><MonthsPicker name="termMonths" label="Срок, мес. *" defaultValue={6} /></div>
           <Field label="Тариф"><select name="tariffId" className="input"><option value="">По умолчанию / автоматически</option>{tariffs.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
           <Field label="Или своя наценка за срок, %"><input name="markupPercent" inputMode="decimal" className="input" /></Field>
           {[1, 2].map((i) => (

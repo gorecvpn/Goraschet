@@ -12,7 +12,7 @@ export function openApiSpec(baseUrl: string) {
   const errResp = (d: string) => ({ description: d, content: { "application/json": { schema: err } } });
   return {
     openapi: "3.1.0",
-    info: { title: "Горасчёт API", version: "1.0.0", description: "Приём заявок на рассрочку из внешних систем (сайт, 1С, CRM). Все суммы — целые копейки." },
+    info: { title: "ГораСчёт API", version: "1.0.0", description: "Приём заявок на рассрочку из внешних систем (сайт, 1С, CRM). Все суммы — целые копейки." },
     servers: [{ url: baseUrl + "/api/v1" }],
     security: [{ bearer: [] }],
     components: {

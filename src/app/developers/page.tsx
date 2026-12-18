@@ -4,7 +4,7 @@ import { appUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "API для разработчиков — Горасчёт", description: "Приём заявок на рассрочку из сайта, 1С и CRM: REST API, вебхуки с подписью HMAC." };
+export const metadata = { title: "API для разработчиков — ГораСчёт", description: "Приём заявок на рассрочку из сайта, 1С и CRM: REST API, вебхуки с подписью HMAC." };
 
 function Code({ children }: { children: string }) {
   return <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs leading-relaxed text-slate-100"><code>{children}</code></pre>;
@@ -31,7 +31,7 @@ export default function Developers() {
       <main className="page-enter mx-auto max-w-4xl space-y-8 px-4 py-10">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">API для разработчиков</h1>
-          <p className="muted mt-2">Передавайте заявки на рассрочку с сайта, из 1С или CRM прямо в Горасчёт и получайте решение вебхуком. Доступно на тарифах «Про» и «Сеть».</p>
+          <p className="muted mt-2">Передавайте заявки на рассрочку с сайта, из 1С или CRM прямо в ГораСчёт и получайте решение вебхуком. Доступно на тарифах «Про» и «Сеть».</p>
           <p className="mt-2 text-sm">Спецификация OpenAPI: <a className="link" href="/api/v1/openapi.json">/api/v1/openapi.json</a></p>
         </div>
 

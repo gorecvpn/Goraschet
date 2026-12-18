@@ -16,7 +16,7 @@ export default function PublicCalculator() {
           Калькулятор рассрочки с наценкой
         </h1>
         <p className="muted mb-7 mt-2 max-w-2xl text-sm sm:text-base">
-          Посчитайте наценку, сумму договора и ежемесячный платёж. Расчёт тот же, что и при оформлении договора в Горасчёте.
+          Посчитайте наценку, сумму договора и ежемесячный платёж. Расчёт тот же, что и при оформлении договора в ГораСчёте.
         </p>
         <Calculator />
         <section className="mt-10 grid gap-4 md:grid-cols-2">
@@ -37,13 +37,13 @@ export default function PublicCalculator() {
               </p>
             </div>
             <div className="mt-5">
-              <Link href="/register" className="btn">Вести договоры в Горасчёте</Link>
+              <Link href="/register" className="btn">Вести договоры в ГораСчёте</Link>
             </div>
           </div>
         </section>
       </main>
       <footer className="mt-12 rounded-t-[28px] bg-[#161b1d] px-4 py-7 text-center text-xs text-slate-400">
-        Горасчёт · учёт рассрочки по-честному
+        ГораСчёт · учёт рассрочки по-честному
       </footer>
     </div>
   );

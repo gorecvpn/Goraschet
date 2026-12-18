@@ -72,7 +72,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
     return new Response(toCsv([s.header, ...s.rows]), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=" + fname + ".csv" } });
   }
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Горасчёт";
+  wb.creator = "ГораСчёт";
   for (const s of sheets) {
     const ws = wb.addWorksheet(s.name.slice(0, 31));
     ws.addRow(s.header).font = { bold: true };

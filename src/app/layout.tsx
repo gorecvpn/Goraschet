@@ -4,10 +4,10 @@ import { SwRegister } from "@/components/SwRegister";
 import { themeScript } from "@/components/ThemeToggle";
 
 export const metadata: Metadata = {
-  title: { default: "Горасчёт — учёт рассрочки", template: "%s · Горасчёт" },
+  title: { default: "ГораСчёт — учёт рассрочки", template: "%s · ГораСчёт" },
   description: "Учёт рассрочки без процентов и штрафов: договоры, график платежей, кассы, должники и напоминания.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Горасчёт", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "ГораСчёт", statusBarStyle: "default" },
   icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
 };
 

@@ -17,7 +17,7 @@ export default async function MeLayout({ children }: { children: React.ReactNode
             <img src="/icon.svg" alt="" className="h-7 w-7 shrink-0 rounded-lg" />
             <div className="min-w-0">
               <span className="block truncate text-sm font-bold tracking-tight text-[#0d2118] dark:text-white sm:text-base">
-                Горасчёт
+                ГораСчёт
               </span>
               <span className="muted hidden text-[10px] font-medium sm:block">P2P-рассрочка · Покупатель и продавец</span>
             </div>

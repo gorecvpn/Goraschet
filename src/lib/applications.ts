@@ -1,6 +1,6 @@
 import type { ApplicationSource, ApplicationStatus, Organization } from "@prisma/client";
 import { prisma } from "./db";
-import { calcContract, pickTariff, scoreApplication } from "./money";
+import { calcContract, pickStorefrontTariff, pickTariff, scoreApplication } from "./money";
 import { checkBlacklist } from "./blacklist";
 import { normalizePhone, normalizePassport } from "./normalize";
 import { emitEvent } from "./webhooks";
@@ -57,6 +57,9 @@ export async function createApplication(org: Organization, a: NewApplication) {
   // Без явного тарифа: по API действует тариф по умолчанию (переданная наценка игнорируется),
   // в ручной заявке введённая наценка имеет приоритет.
   if (!tariff) tariff = tariffs.find((t) => t.isDefault) ?? pickTariff(tariffs, a.termMonths, price, a.downPayment);
+  // Заявка с витрины: срок может быть любым (4, 6, 12, 24 или введённым вручную) — если ни один тариф не подошёл,
+  // берём ближайший активный тариф, чтобы заявка не отклонялась из-за срока.
+  if (!tariff && a.source === "FORM" && a.markupBp == null) tariff = pickStorefrontTariff(tariffs, a.termMonths, price, a.downPayment);
   if (!tariff && a.markupBp == null) throw new Error("Нет тарифа по умолчанию — укажите наценку");
   const useOwnMarkup = a.markupBp != null && (!tariff || (a.tariffId ? tariff.allowOverride : a.source !== "API"));
   const calc = calcContract({

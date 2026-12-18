@@ -9,6 +9,12 @@ import { parseRub } from "@/lib/money";
 import { canWrite } from "@/lib/subscription";
 import { getPlan } from "@/lib/plans";
 
+/** Срок с витрины: целое число месяцев от 1 до 60 (кнопки 4/6/12/24 или ручной ввод); пустое/неверное — 6. */
+function clampTermMonths(n: number): number {
+  if (!Number.isFinite(n) || n < 1) return 6;
+  return Math.min(60, Math.round(n));
+}
+
 const hits = new Map<string, number[]>();
 
 export async function submitStorefront(code: string, fd: FormData) {
@@ -35,7 +41,7 @@ export async function submitStorefront(code: string, fd: FormData) {
       items: product ? [{ name: product.name, quantity: 1, price: product.price, externalId: product.sku }] : [],
       price,
       downPayment: parseRub((fd.get("down") ?? "0").toString()),
-      termMonths: parseInt((fd.get("term") ?? "6").toString(), 10) || 6,
+      termMonths: clampTermMonths(parseInt((fd.get("term") ?? "6").toString(), 10)),
       note: (fd.get("note") ?? "").toString().slice(0, 1000) || null,
     });
   } catch (e) {

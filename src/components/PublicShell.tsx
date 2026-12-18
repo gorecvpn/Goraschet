@@ -15,7 +15,7 @@ export function PublicShell({ org, children }: { org: string; children: ReactNod
       </header>
       <main className="page-enter mx-auto w-full max-w-3xl flex-1 p-4 sm:p-6">{children}</main>
       <footer className="mt-12 rounded-t-[28px] bg-[#161b1d] px-4 py-7 text-center text-xs text-slate-400">
-        <div className="mx-auto max-w-3xl">Рассрочка без процентов и штрафов · Горасчёт</div>
+        <div className="mx-auto max-w-3xl">Рассрочка без процентов и штрафов · ГораСчёт</div>
       </footer>
     </div>
   );

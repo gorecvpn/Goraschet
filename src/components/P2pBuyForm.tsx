@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { SubmitButton } from "./SubmitButton";
+import { MonthsPicker } from "./MonthsPicker";
 
 interface LookupResult {
   found: boolean;
@@ -100,18 +101,11 @@ export function P2pBuyForm({
             <span className="label">Цена товара, ₽</span>
             <input name="itemPrice" required inputMode="decimal" placeholder="85 000" className="input tabular-nums" />
           </label>
-          <label className="block">
-            <span className="label">Желаемый срок, месяцев</span>
-            <select name="desiredTermMonths" defaultValue="6" className="input">
-              {[2, 3, 4, 5, 6, 9, 10, 12, 18, 24].map((m) => (
-                <option key={m} value={m}>{m} мес.</option>
-              ))}
-            </select>
-          </label>
           <label className="block sm:col-span-2">
             <span className="label">Описание / состояние товара</span>
             <textarea name="itemDescription" rows={2} placeholder="Цвет, состояние, комплект..." className="input" />
           </label>
+          <MonthsPicker name="desiredTermMonths" label="Желаемый срок, месяцев" defaultValue={6} className="sm:col-span-2" />
         </div>
       </div>
 

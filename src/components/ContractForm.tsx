@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { calcContract, generateSchedule, pickTariff, parseRub, formatRub, formatBp, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { parseDate, formatDate, addMonths, toISODate } from "@/lib/dates";
+import { MonthsPicker } from "./MonthsPicker";
 import { SubmitButton } from "./SubmitButton";
 
 type Opt = { id: string; name: string };
@@ -111,14 +112,9 @@ export function ContractForm(p: ContractFormProps) {
         <section className="card space-y-3">
           <h2 className="font-semibold">Условия рассрочки</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block"><span className="label">Первый взнос, ₽</span><input name="downPayment" inputMode="decimal" value={down} onChange={(e) => setDown(e.target.value)} className="input" /></label>
-            <label className="block"><span className="label">Срок, месяцев *</span><input name="termMonths" type="number" min={1} max={120} required value={term} onChange={(e) => setTerm(parseInt(e.target.value || "1", 10))} className="input" /></label>
+            <label className="block sm:max-w-xs"><span className="label">Первый взнос, ₽</span><input name="downPayment" inputMode="decimal" value={down} onChange={(e) => setDown(e.target.value)} className="input" /></label>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {[3, 4, 6, 8, 10, 12, 18, 24].map((n) => (
-              <button key={n} type="button" onClick={() => setTerm(n)} className={"rounded-lg border px-2.5 py-1 text-xs transition active:scale-95 " + (term === n ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 dark:border-slate-700")}>{n} мес</button>
-            ))}
-          </div>
+          <MonthsPicker name="termMonths" label="Срок, месяцев *" value={term} onChange={setTerm} />
           <label className="block"><span className="label">Тариф наценки</span>
             <select className="input" value={tariffSel} onChange={(e) => setTariffSel(e.target.value)}>
               <option value="auto">Подобрать автоматически{tariffSel === "auto" && tariff ? " — " + tariff.name : ""}</option>

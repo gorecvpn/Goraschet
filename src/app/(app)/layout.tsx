@@ -60,7 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">
           <Link href="/dashboard" className="group flex items-center gap-2.5 px-5 py-4 font-bold tracking-tight text-[#0d2118] dark:text-white">
             <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl transition-transform duration-300 group-hover:scale-105" />
-            <span className="text-base">Горасчёт</span>
+            <span className="text-base">ГораСчёт</span>
           </Link>
           <div className="flex-1 overflow-y-auto px-2.5 pb-4">
             <NavLinks items={items} badges={badges} />

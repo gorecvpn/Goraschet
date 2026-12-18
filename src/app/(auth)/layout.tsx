@@ -11,7 +11,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="absolute right-4 top-4"><ThemeToggle /></div>
       <Link href="/" className="sber-pill page-enter mb-6 flex items-center gap-2.5 px-4 py-2 pr-5 font-bold tracking-tight text-[#0d2118] transition hover:-translate-y-0.5 dark:text-white">
         <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl" />
-        <span className="text-base">Горасчёт</span>
+        <span className="text-base">ГораСчёт</span>
       </Link>
       <div className="page-enter relative w-full max-w-md">{children}</div>
     </div>

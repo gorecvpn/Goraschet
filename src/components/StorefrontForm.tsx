@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { calcContract, pickTariff, formatRub } from "@/lib/money";
+import { calcContract, pickStorefrontTariff, formatRub } from "@/lib/money";
+import { MonthsPicker, TERM_MAX, TERM_MIN } from "./MonthsPicker";
 import type { TariffOpt } from "./ContractForm";
 import { SubmitButton } from "./SubmitButton";
 
@@ -14,11 +15,10 @@ export function StorefrontForm({ action, products, tariffs, roundTo, color }: { 
   const product = products.find((p) => p.id === sel);
   const price = product ? product.price : Math.round((parseFloat(custom.replace(",", ".")) || 0) * 100);
   const downK = Math.round((parseFloat(down.replace(",", ".")) || 0) * 100);
-  const tariff = pickTariff(tariffs, term, price, downK) ?? tariffs.find((t) => t.isDefault) ?? null;
+  const tariff = pickStorefrontTariff(tariffs, term, price, downK);
   const calc = useMemo(() => {
     try { return tariff ? calcContract({ price, downPayment: downK, termMonths: term, markupBp: tariff.markupBp, period: tariff.period, base: tariff.base, roundTo }) : null; } catch { return null; }
   }, [price, downK, term, tariff, roundTo]);
-  const terms = [...new Set(tariffs.flatMap((t) => [t.minMonths, t.maxMonths]).concat([3, 6, 12]))].filter((n) => tariffs.some((t) => t.minMonths <= n && n <= t.maxMonths)).sort((a, b) => a - b);
   return (
     <form action={action} className="space-y-4">
       <input type="text" name="website" className="hidden" tabIndex={-1} autoComplete="off" />
@@ -41,10 +41,8 @@ export function StorefrontForm({ action, products, tariffs, roundTo, color }: { 
           <input name="price" required inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Цена, ₽" className="input" />
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block"><span className="label">Первый взнос, ₽</span><input name="down" inputMode="decimal" value={down} onChange={(e) => setDown(e.target.value)} className="input" /></label>
-        <label className="block"><span className="label">Срок, мес.</span><select name="term" value={term} onChange={(e) => setTerm(parseInt(e.target.value, 10))} className="input">{(terms.length ? terms : [3, 6, 12]).map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-      </div>
+      <label className="block sm:max-w-xs"><span className="label">Первый взнос, ₽</span><input name="down" inputMode="decimal" value={down} onChange={(e) => setDown(e.target.value)} className="input" /></label>
+      <MonthsPicker name="term" label="Срок, мес." value={term} onChange={(n) => setTerm(Math.min(TERM_MAX, Math.max(TERM_MIN, n)))} />
       {calc && (
         <div key={calc.monthly} className="page-enter rounded-2xl p-4 text-white shadow-lg" style={{ background: color }}>
           <div className="text-sm opacity-80">Платёж в месяц</div>

@@ -53,7 +53,7 @@ export default async function Landing() {
             </span>
 
             <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-[#0d2118] dark:text-white sm:text-5xl lg:text-[56px] lg:leading-[1.06]">
-              Горасчёт{" "}
+              ГораСчёт{" "}
               <span className="bg-gradient-to-r from-[#21a038] via-[#19b965] to-[#12b5a6] bg-clip-text text-transparent">
                 впечатляет
               </span>{" "}
@@ -137,7 +137,7 @@ export default async function Landing() {
       <section id="features" className="mx-auto max-w-6xl px-4 py-12 sm:py-16">
         <div className="mb-10 text-center">
           <h2 className="text-3xl font-extrabold tracking-tight text-[#0d2118] dark:text-white sm:text-4xl">
-            Что входит в Горасчёт
+            Что входит в ГораСчёт
           </h2>
           <p className="muted mx-auto mt-2.5 max-w-2xl text-sm sm:text-base">
             Все инструменты для работы магазина рассрочки уже внутри — без сложных настроек и скрытых комиссий.
@@ -278,7 +278,7 @@ export default async function Landing() {
           <div className="flex items-center gap-2.5">
             <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl" />
             <div>
-              <div className="font-bold text-white">Горасчёт</div>
+              <div className="font-bold text-white">ГораСчёт</div>
               <div className="text-xs text-slate-400">Учёт рассрочки по-честному · без процентов и штрафов</div>
             </div>
           </div>

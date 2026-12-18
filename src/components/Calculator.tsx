@@ -4,6 +4,7 @@ import Link from "next/link";
 import { calcContract, formatRub, formatBp, pickTariff, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { AnimatedRub } from "./Motion";
 import type { TariffOpt } from "./ContractForm";
+import { MonthsPicker } from "./MonthsPicker";
 
 const num = (s: string) => {
   const v = parseFloat(s.replace(/\s/g, "").replace(",", "."));
@@ -55,27 +56,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
               <label className="block"><span className="label">Первый взнос, ₽</span><input inputMode="decimal" value={down} onChange={(e) => setDown(e.target.value)} className="input text-lg font-bold tabular-nums" /></label>
             </div>
 
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="label mb-0">Срок</span>
-                <span className="rounded-full bg-[#e9fbf1] px-2.5 py-0.5 text-xs font-bold text-[#138a40] dark:bg-emerald-900/50 dark:text-emerald-300">
-                  {term} мес.
-                </span>
-              </div>
-              <input type="range" min={1} max={36} value={term} onChange={(e) => setTerm(parseInt(e.target.value, 10))} className="w-full accent-[#19b965]" />
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {[3, 6, 9, 12, 18, 24].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setTerm(n)}
-                    className={"sber-chip " + (term === n ? "sber-chip-active" : "")}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <MonthsPicker label="Срок, мес." value={term} onChange={setTerm} />
 
             {tariffs.length > 0 && (
               <label className="flex items-center gap-2 text-sm">

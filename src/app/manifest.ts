@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Горасчёт — учёт рассрочки",
-    short_name: "Горасчёт",
+    name: "ГораСчёт — учёт рассрочки",
+    short_name: "ГораСчёт",
     description: "Договоры, график платежей, кассы и должники — с телефона и компьютера",
     start_url: "/dashboard",
     display: "standalone",

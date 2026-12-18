@@ -10,7 +10,7 @@ export function PublicHeader() {
           className="sber-pill group flex items-center gap-2.5 px-3 py-2 pr-4 transition-transform duration-200 hover:-translate-y-0.5"
         >
           <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg transition-transform duration-300 group-hover:scale-105" />
-          <span className="text-sm font-bold tracking-tight text-[#0d2118] dark:text-white sm:text-base">Горасчёт</span>
+          <span className="text-sm font-bold tracking-tight text-[#0d2118] dark:text-white sm:text-base">ГораСчёт</span>
         </Link>
 
         <nav className="sber-pill hidden items-center gap-1 px-2 py-1.5 text-sm md:flex">

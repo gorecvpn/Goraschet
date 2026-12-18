@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { formatRub } from "@/lib/money";
 import { SubmitButton } from "./SubmitButton";
+import { MonthsPicker } from "./MonthsPicker";
 
 export function OfferCalcForm({
   action,
@@ -63,19 +64,13 @@ export function OfferCalcForm({
             className="input tabular-nums"
           />
         </label>
-        <label className="block">
-          <span className="label">Срок, месяцев (платёж раз в месяц)</span>
-          <input
-            name="termMonths"
-            type="number"
-            min={1}
-            max={60}
-            required
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            className="input tabular-nums"
-          />
-        </label>
+        <MonthsPicker
+          name="termMonths"
+          label="Срок, месяцев (платёж раз в месяц)"
+          className="sm:col-span-2"
+          value={Math.max(1, Math.min(60, parseInt(term, 10) || 1))}
+          onChange={(n) => setTerm(String(n))}
+        />
         <label className="block sm:col-span-2">
           <span className="label">Формат оформления и выкупа</span>
           <select name="fulfillmentMode" value={mode} onChange={(e) => setMode(e.target.value)} className="input">

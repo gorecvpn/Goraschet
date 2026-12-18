@@ -132,6 +132,24 @@ export function pickTariff<T extends TariffLike>(tariffs: T[], termMonths: numbe
   return ok[0] ?? null;
 }
 
+/**
+ * Тариф для витрины при любом сроке (в т.ч. введённом вручную):
+ * 1) подходящий по сроку и взносу; 2) тариф по умолчанию; 3) подходящий по сроку (даже если взнос меньше минимального);
+ * 4) тариф, чей диапазон сроков ближе всего к выбранному. Так предварительный расчёт на витрине не пропадает.
+ */
+export function pickStorefrontTariff<T extends TariffLike>(tariffs: T[], termMonths: number, price: number, downPayment: number): T | null {
+  const exact = pickTariff(tariffs, termMonths, price, downPayment);
+  if (exact) return exact;
+  const active = tariffs.filter((t) => t.active);
+  const def = active.find((t) => t.isDefault);
+  if (def) return def;
+  const inRange = active.filter((t) => t.minMonths <= termMonths && termMonths <= t.maxMonths);
+  if (inRange.length) return inRange.sort((x, y) => y.minDownBp - x.minDownBp)[0];
+  if (!active.length) return null;
+  const dist = (t: T) => (termMonths < t.minMonths ? t.minMonths - termMonths : termMonths > t.maxMonths ? termMonths - t.maxMonths : 0);
+  return [...active].sort((x, y) => dist(x) - dist(y) || y.minDownBp - x.minDownBp)[0];
+}
+
 /** Делит сумму на n платежей: все равные (округлённые до шага), разница — в последний. */
 export function splitAmounts(total: number, n: number, roundTo = 100): number[] {
   if (total <= 0) return [];
