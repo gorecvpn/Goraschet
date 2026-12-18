@@ -2,8 +2,12 @@ import { redirect } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { getCurrentUser, isSuperAdmin } from "@/lib/auth";
-import { adminLoginAction, adminLogoutAction } from "../actions";
+import {
+  getAllowedInitialAdminEmails,
+  getCurrentPlatformAdmin,
+  isInitialAdminSetupOpen,
+} from "@/lib/adminAuth";
+import { adminInitialSetupAction, adminLoginAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -12,13 +16,16 @@ export const metadata = { title: "Вход · Панель управления 
 export default async function AdminLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ err?: string; error?: string; ok?: string }>;
+  searchParams: Promise<{ err?: string; ok?: string; step?: string; email?: string }>;
 }) {
   const sp = await searchParams;
-  const u = await getCurrentUser();
-  if (u && isSuperAdmin(u)) redirect("/admin");
+  const admin = await getCurrentPlatformAdmin();
+  if (admin) redirect("/admin");
 
-  const forbidden = sp.error === "forbidden" || (!!u && !isSuperAdmin(u));
+  const setupOpen = await isInitialAdminSetupOpen();
+  const allowedEmails = getAllowedInitialAdminEmails();
+  const defaultEmail = sp.email ?? allowedEmails[0] ?? "";
+  const needs2fa = sp.step === "2fa";
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-10">
@@ -46,43 +53,129 @@ export default async function AdminLoginPage({
               style={{ background: "linear-gradient(135deg, #0e3627 0%, #19a957 100%)" }}
               aria-hidden
             >
-              ⚙
+              {setupOpen ? "★" : "⚙"}
             </div>
             <div>
-              <h1 className="text-2xl font-extrabold tracking-tight text-[#0d2118] dark:text-white">Панель управления</h1>
-              <p className="muted text-sm">Вход только для супер-администраторов ГораСчёт</p>
+              <h1 className="text-2xl font-extrabold tracking-tight text-[#0d2118] dark:text-white">
+                {setupOpen ? "Первичная настройка" : "Панель управления"}
+              </h1>
+              <p className="muted text-sm">
+                {setupOpen
+                  ? "Создание первого супер-администратора ГораСчёт"
+                  : "Вход только для администраторов платформы ГораСчёт"}
+              </p>
             </div>
           </div>
 
           <Flash err={sp.err} ok={sp.ok} />
-          {forbidden && !sp.err && (
-            <div className="mb-4 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
-              {u
-                ? "Вы вошли как " + u.email + ". Доступ разрешён только супер-администраторам — войдите под учётной записью администратора."
-                : "Доступ разрешён только супер-администраторам."}
-            </div>
-          )}
 
-          <form action={adminLoginAction} className="space-y-4">
-            <label className="block">
-              <span className="label">E-mail администратора</span>
-              <input name="email" type="email" required autoComplete="username" className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Пароль</span>
-              <input name="password" type="password" required autoComplete="current-password" className="input" />
-            </label>
-            <SubmitButton className="btn w-full py-3 text-sm">Войти в панель управления</SubmitButton>
-          </form>
+          {setupOpen ? (
+            <>
+              <div className="mb-4 rounded-2xl border border-emerald-300/70 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-200">
+                Одноразовая настройка отдельного аккаунта супер-администратора (изолирован от компаний и пользователей).
+                {allowedEmails.length > 0 && (
+                  <div className="mt-1 font-semibold">
+                    Разрешённый e-mail: {allowedEmails.join(", ")}
+                  </div>
+                )}
+              </div>
 
-          {u && (
-            <form action={adminLogoutAction} className="mt-3">
-              <SubmitButton className="btn-sec w-full">Выйти из текущего аккаунта</SubmitButton>
-            </form>
+              <form action={adminInitialSetupAction} className="space-y-4">
+                <label className="block">
+                  <span className="label">E-mail администратора *</span>
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    defaultValue={defaultEmail}
+                    autoComplete="username"
+                    className="input"
+                  />
+                </label>
+                <label className="block">
+                  <span className="label">Имя *</span>
+                  <input name="name" required minLength={2} placeholder="Например, Исмаил" className="input" />
+                </label>
+                <label className="block">
+                  <span className="label">Пароль (от 10 символов) *</span>
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    minLength={10}
+                    autoComplete="new-password"
+                    placeholder="Минимум 10 символов"
+                    className="input"
+                  />
+                </label>
+                <label className="block">
+                  <span className="label">Повторите пароль *</span>
+                  <input
+                    name="confirmPassword"
+                    type="password"
+                    required
+                    minLength={10}
+                    autoComplete="new-password"
+                    className="input"
+                  />
+                </label>
+                <SubmitButton className="btn w-full py-3 text-sm">Создать супер-админа и войти</SubmitButton>
+              </form>
+            </>
+          ) : (
+            <>
+              {needs2fa && !sp.err && (
+                <div className="mb-4 rounded-2xl border border-sky-300/70 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-200">
+                  Для этого аккаунта включена 2FA. Введите пароль и 6-значный код из Google Authenticator.
+                </div>
+              )}
+
+              <form action={adminLoginAction} className="space-y-4">
+                <label className="block">
+                  <span className="label">E-mail администратора</span>
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    defaultValue={sp.email ?? ""}
+                    autoComplete="username"
+                    className="input"
+                  />
+                </label>
+                <label className="block">
+                  <span className="label">Пароль</span>
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    className="input"
+                  />
+                </label>
+                <label className="block">
+                  <span className="label">
+                    {needs2fa ? "Код 2FA (Google Authenticator) *" : "Код 2FA (если включена)"}
+                  </span>
+                  <input
+                    name="totpCode"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9\s-]{6,9}"
+                    maxLength={9}
+                    required={needs2fa}
+                    autoFocus={needs2fa}
+                    autoComplete="one-time-code"
+                    placeholder="000 000"
+                    className="input font-mono tracking-widest"
+                  />
+                </label>
+                <SubmitButton className="btn w-full py-3 text-sm">Войти в панель управления</SubmitButton>
+              </form>
+            </>
           )}
 
           <p className="mt-6 text-center text-xs text-[#6b8577] dark:text-emerald-200/45">
-            Защищённая зона. Все действия администратора записываются в журнал событий.
+            Защищённая зона: блокировка после 5 неудачных попыток, отдельные сессии и 2FA.
           </p>
         </div>
       </div>

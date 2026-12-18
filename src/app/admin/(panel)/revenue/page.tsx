@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { requireSuperAdmin } from "@/lib/auth";
+import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { BarChart } from "@/components/BarChart";
@@ -26,7 +26,7 @@ export default async function AdminRevenuePage({
   searchParams: Promise<{ status?: string; orgId?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requireSuperAdmin();
+  await requirePlatformAdmin();
 
   const rawStatus = (sp.status ?? "all").toUpperCase();
   const statusFilter: "all" | PlatformFeeStatus =

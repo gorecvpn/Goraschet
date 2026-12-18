@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser, isSuperAdmin } from "@/lib/auth";
+import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
 import { toCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/dates";
 import { getPlan } from "@/lib/plans";
@@ -16,8 +16,8 @@ function rub(kopecks: number | null | undefined): string {
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ type: string }> }) {
-  const u = await getCurrentUser();
-  if (!u || !isSuperAdmin(u)) {
+  const admin = await getCurrentPlatformAdmin();
+  if (!admin) {
     return NextResponse.json({ error: "Доступ только для супер-админа" }, { status: 403 });
   }
 
@@ -218,14 +218,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ type: s
       orderBy: { createdAt: "desc" },
     });
     rows = [
-      ["Имя", "Email", "Телефон", "Компания", "Роль", "Супер-админ", "Активен", "Создан"],
+      ["Имя", "Email", "Телефон", "Компания", "Роль", "Активен", "Создан"],
       ...users.map((x) => [
         x.name,
         x.email,
         x.phone ?? "",
         x.org.name,
         ROLE_LABEL[x.role],
-        x.isSuperAdmin ? "Да" : "Нет",
         x.active ? "Да" : "Нет",
         formatDate(x.createdAt),
       ]),

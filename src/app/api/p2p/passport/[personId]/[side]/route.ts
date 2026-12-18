@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentPerson } from "@/lib/personAuth";
-import { getCurrentUser, isSuperAdmin } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/auth";
+import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
 import { parsePassportSide } from "@/lib/passport";
 
 export const dynamic = "force-dynamic";
@@ -25,12 +26,14 @@ function deny(status: number, msg: string) {
  *    или участвует в сделке с этим физлицом (как выбранная компания или через своё предложение).
  */
 async function canView(personId: string): Promise<"ok" | "unauth" | "forbidden"> {
+  const admin = await getCurrentPlatformAdmin();
+  if (admin) return "ok";
+
   const person = await getCurrentPerson();
   if (person && person.id === personId) return "ok";
 
   const u = await getCurrentUser();
   if (u) {
-    if (isSuperAdmin(u)) return "ok";
     if (u.role === "OWNER" || u.role === "MANAGER") {
       if (u.org.exchangeEnabled !== false) return "ok";
       const related = await prisma.p2pDeal.count({

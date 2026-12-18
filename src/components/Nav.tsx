@@ -1,7 +1,7 @@
 import type { Role } from "@prisma/client";
 import { NavLink } from "./NavLink";
 
-export type NavItem = { href: string; label: string; icon: string; roles?: Role[]; super?: boolean; external?: boolean; group: string };
+export type NavItem = { href: string; label: string; icon: string; roles?: Role[]; external?: boolean; group: string };
 
 export const NAV: NavItem[] = [
   { href: "/dashboard", label: "Главная", icon: "◎", group: "Работа" },
@@ -26,18 +26,10 @@ export const NAV: NavItem[] = [
   { href: "/audit", label: "Журнал действий", icon: "≡", roles: ["OWNER"], group: "Управление" },
   { href: "/export", label: "Выгрузка и импорт", icon: "⇅", roles: ["OWNER"], group: "Управление" },
   { href: "/settings", label: "Настройки", icon: "⚙", roles: ["OWNER"], group: "Управление" },
-  { href: "/admin", label: "Админ платформы", icon: "★", super: true, group: "Управление" },
 ];
 
-/**
- * adminDomain — значение ADMIN_DOMAIN. Если панель супер-админа вынесена на отдельный домен,
- * ссылка «Админ платформы» ведёт туда (внешняя), иначе — на внутренний /admin.
- */
-export function navFor(role: Role, isSuper: boolean, adminDomain?: string | null) {
-  const domain = (adminDomain ?? "").trim().toLowerCase();
-  return NAV.filter((n) => (n.super ? isSuper : !n.roles || n.roles.includes(role))).map((n) =>
-    n.super && domain ? { ...n, href: "https://" + domain + "/admin", external: true } : n,
-  );
+export function navFor(role: Role) {
+  return NAV.filter((n) => !n.roles || n.roles.includes(role));
 }
 
 export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Record<string, number> }) {

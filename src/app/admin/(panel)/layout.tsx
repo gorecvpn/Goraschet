@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSuperAdmin } from "@/lib/auth";
+import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { prisma } from "@/lib/db";
 import { AdminMobileMenu, AdminNavLinks } from "@/components/AdminShell";
 import { NavLink } from "@/components/NavLink";
@@ -16,7 +16,7 @@ export const metadata = {
 };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const u = await requireSuperAdmin();
+  const admin = await requirePlatformAdmin();
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
@@ -43,11 +43,25 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-sm font-bold text-white shadow-sm"
           style={{ background: "linear-gradient(135deg, #0e3627 0%, #19a957 100%)" }}
         >
-          {u.name.slice(0, 1).toUpperCase()}
-        </div>
-        <div className="min-w-0">
-          <div className="truncate font-semibold text-[#0f241b] dark:text-white">{u.name}</div>
-          <div className="muted truncate">{u.email}</div>
+          {admin.name.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="truncate font-semibold text-[#0d2118] dark:text-white">{admin.name}</div>
+              <Link
+                href="/admin/system#security"
+                title={admin.totpEnabled ? "2FA активна" : "Настроить 2FA (Google Authenticator)"}
+                className={
+                  "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold transition " +
+                  (admin.totpEnabled
+                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                    : "bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-300")
+                }
+              >
+                {admin.totpEnabled ? "2FA ✓" : "2FA выкл"}
+              </Link>
+            </div>
+            <div className="muted truncate">{admin.email}</div>
         </div>
       </div>
       <a

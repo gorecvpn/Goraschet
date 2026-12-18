@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { requireSuperAdmin } from "@/lib/auth";
+import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -22,7 +22,7 @@ export default async function AdminCompaniesPage({
   searchParams: Promise<{ q?: string; f?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requireSuperAdmin();
+  await requirePlatformAdmin();
 
   const q = (sp.q ?? "").trim();
   const f = sp.f ?? "all";

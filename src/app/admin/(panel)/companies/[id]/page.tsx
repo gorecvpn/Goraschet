@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireSuperAdmin } from "@/lib/auth";
+import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
@@ -42,7 +42,7 @@ export default async function AdminCompanyDetailPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  await requireSuperAdmin();
+  await requirePlatformAdmin();
 
   const org = await prisma.organization.findUnique({
     where: { id },
@@ -371,7 +371,6 @@ export default async function AdminCompanyDetailPage({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0f241b] dark:text-white">
                       <span>{usr.name}</span>
-                      {usr.isSuperAdmin && <Badge tone="blue">Супер-админ</Badge>}
                     </div>
                     <div className="muted text-xs">{usr.email}</div>
                   </div>

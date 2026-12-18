@@ -1,10 +1,10 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PlatformAdmin, type Role } from "@prisma/client";
 import { requireUser, type CurrentUser } from "./auth";
+import { requirePlatformAdmin } from "./adminAuth";
 import { assertWritable, assertRole } from "./access";
-import type { Role } from "@prisma/client";
 
 function withParam(url: string, k: string, v: string) {
   const [path, hash] = url.split("#");
@@ -37,6 +37,26 @@ export async function act(
     if (opts.roles) assertRole(u, opts.roles);
     if (!opts.readonly) assertWritable(u);
     const r = await fn(u);
+    dest = withParam(r ?? back, "ok", opts.ok ?? "Сохранено");
+  } catch (e) {
+    if (isRedirectError(e)) throw e;
+    dest = withParam(back, "err", errorMessage(e));
+  }
+  redirect(dest);
+}
+
+/**
+ * Обёртка для серверных действий панели супер-админа (PlatformAdmin).
+ */
+export async function adminAct(
+  back: string,
+  fn: (admin: PlatformAdmin) => Promise<string | void>,
+  opts: { ok?: string } = {},
+): Promise<never> {
+  const admin = await requirePlatformAdmin();
+  let dest: string;
+  try {
+    const r = await fn(admin);
     dest = withParam(r ?? back, "ok", opts.ok ?? "Сохранено");
   } catch (e) {
     if (isRedirectError(e)) throw e;

@@ -934,3 +934,34 @@ model PlatformFeeAccrual {
   @@index([orgId, status])
   @@index([createdAt])
 }
+
+model PlatformAdmin {
+  id             String         @id @default(cuid())
+  email          String         @unique
+  name           String
+  passwordHash   String
+  active         Boolean        @default(true)
+  failedAttempts Int            @default(0)
+  lockedUntil    DateTime?
+  totpSecret     String?
+  totpEnabled    Boolean        @default(false)
+  lastLoginAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  sessions       AdminSession[]
+}
+
+model AdminSession {
+  id        String        @id @default(cuid())
+  tokenHash String        @unique
+  adminId   String
+  admin     PlatformAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  ip        String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime      @default(now())
+
+  @@index([adminId])
+  @@index([expiresAt])
+}

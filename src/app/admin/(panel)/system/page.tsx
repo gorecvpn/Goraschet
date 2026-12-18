@@ -1,17 +1,27 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { requireSuperAdmin } from "@/lib/auth";
+import { getCurrentAdminSession, requirePlatformAdmin } from "@/lib/adminAuth";
+import { buildOtpAuthUri } from "@/lib/totp";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ACTION_LABEL } from "@/lib/audit";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { limitText, PLANS } from "@/lib/plans";
 import { Modal } from "@/components/Modal";
-import { adminAddBlacklistEntry, adminDeleteBlacklistEntry } from "../../actions";
+import {
+  adminAddBlacklistEntry,
+  adminCancelTotpSetup,
+  adminDeleteBlacklistEntry,
+  adminDisableTotp,
+  adminEnableTotp,
+  adminRevokeOtherSessions,
+  adminStartTotpSetup,
+} from "../../actions";
 
-export const metadata = { title: "Система и аудит" };
+export const metadata = { title: "Система, безопасность и аудит" };
 
 export default async function AdminSystemPage({
   searchParams,
@@ -19,11 +29,14 @@ export default async function AdminSystemPage({
   searchParams: Promise<{ q?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
-  await requireSuperAdmin();
+  const me = await requirePlatformAdmin();
+  const currentSession = await getCurrentAdminSession();
 
   const q = (sp.q ?? "").trim();
 
   const [
+    platformAdminsCount,
+    mySessions,
     orgsCount,
     usersCount,
     clientsCount,
@@ -48,6 +61,12 @@ export default async function AdminSystemPage({
     blacklistEntries,
     auditLogs,
   ] = await Promise.all([
+    prisma.platformAdmin.count(),
+    prisma.adminSession.findMany({
+      where: { adminId: me.id, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
     prisma.organization.count(),
     prisma.user.count(),
     prisma.client.count(),
@@ -97,14 +116,13 @@ export default async function AdminSystemPage({
   const smsConfigured = Boolean(process.env.SMSRU_API_ID);
   const cronConfigured = Boolean(process.env.CRON_SECRET);
   const adminDomain = (process.env.ADMIN_DOMAIN ?? "").trim().toLowerCase();
-  const envAdminsCount = (process.env.SUPERADMIN_EMAILS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean).length;
+  const pendingTotpUri = !me.totpEnabled && me.totpSecret ? buildOtpAuthUri(me.totpSecret, me.email, "GoraSchet") : null;
+  const otherSessionsCount = mySessions.filter((s) => s.id !== currentSession?.sessionId).length;
 
   const dbStats: [string, number][] = [
+    ["Админы платформы", platformAdminsCount],
     ["Компании", orgsCount],
-    ["Пользователи", usersCount],
+    ["Сотрудники", usersCount],
     ["Клиенты", clientsCount],
     ["Договоры", contractsCount],
     ["Оплаты", paymentsCount],
@@ -130,9 +148,165 @@ export default async function AdminSystemPage({
       <Flash ok={sp.ok} err={sp.err} />
 
       <PageHeader
-        title="Система и аудит"
-        subtitle="Состояние сервисов, объём базы данных, тарифная сетка, общий чёрный список и журнал событий"
+        title="Система, безопасность и аудит"
+        subtitle="2FA (Google Authenticator), активные сессии администратора, состояние сервисов, чёрный список и журнал событий"
       />
+
+      {/* Security & 2FA Card */}
+      <div id="security" className="scroll-mt-6">
+        <Card
+          title="Безопасность и 2FA (Google Authenticator)"
+          actions={
+            me.totpEnabled ? (
+              <Badge tone="green">2FA активна (Google Authenticator)</Badge>
+            ) : (
+              <Badge tone="amber">2FA отключена</Badge>
+            )
+          }
+        >
+          <div className="space-y-5">
+            {me.totpEnabled ? (
+              <div className="rounded-2xl border border-emerald-300/60 bg-emerald-50/70 p-4 dark:border-emerald-500/25 dark:bg-emerald-950/35">
+                <div className="text-sm font-semibold text-[#0d2118] dark:text-white">
+                  Двухфакторная защита включена для {me.email}
+                </div>
+                <p className="muted mt-1 text-xs">
+                  При каждом входе в панель управления требуется пароль и 6-значный код из Google Authenticator (защита от перебора: блокировка на 15 мин. после 5 ошибок).
+                </p>
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-xs font-semibold text-rose-700 hover:underline dark:text-rose-300">
+                    Отключить 2FA
+                  </summary>
+                  <form action={adminDisableTotp} className="mt-3 grid max-w-md gap-2.5">
+                    <label className="block text-xs">
+                      <span className="muted">Текущий пароль *</span>
+                      <input name="password" type="password" required autoComplete="current-password" className="input mt-1" />
+                    </label>
+                    <label className="block text-xs">
+                      <span className="muted">Текущий 6-значный код из Google Authenticator *</span>
+                      <input
+                        name="totpCode"
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        maxLength={9}
+                        placeholder="000 000"
+                        className="input mt-1 font-mono tracking-widest"
+                      />
+                    </label>
+                    <div>
+                      <SubmitButton className="btn-danger btn-sm">Подтвердить отключение 2FA</SubmitButton>
+                    </div>
+                  </form>
+                </details>
+              </div>
+            ) : pendingTotpUri && me.totpSecret ? (
+              <div className="rounded-2xl border border-sky-300/60 bg-sky-50/60 p-4 dark:border-sky-500/25 dark:bg-sky-950/30">
+                <div className="text-sm font-semibold text-[#0d2118] dark:text-white">
+                  Шаг 1. Отсканируйте QR-код в Google Authenticator (или другом TOTP-приложении)
+                </div>
+                <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start">
+                  <QrCodeSvg value={pendingTotpUri} size={172} />
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <div>
+                      <div className="muted text-xs">Или введите секретный ключ вручную (Base32):</div>
+                      <code className="mt-1 inline-block break-all rounded-xl border border-[#0f2d1e]/10 bg-white px-3 py-2 font-mono text-xs font-bold tracking-wider text-[#0d2118] dark:border-emerald-400/20 dark:bg-emerald-950/60 dark:text-emerald-200">
+                        {me.totpSecret}
+                      </code>
+                    </div>
+                    <form action={adminEnableTotp} className="space-y-2.5">
+                      <label className="block max-w-xs text-xs">
+                        <span className="muted font-semibold">Шаг 2. Введите 6-значный код для подтверждения *</span>
+                        <input
+                          name="totpCode"
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          maxLength={9}
+                          placeholder="000 000"
+                          className="input mt-1 font-mono tracking-widest"
+                        />
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <SubmitButton className="btn btn-sm">Включить 2FA</SubmitButton>
+                      </div>
+                    </form>
+                    <form action={adminCancelTotpSetup}>
+                      <SubmitButton className="btn-sec btn-sm">Отмена</SubmitButton>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/60 bg-amber-50/60 p-4 dark:border-amber-500/25 dark:bg-amber-950/30">
+                <div className="max-w-xl">
+                  <div className="text-sm font-semibold text-[#0d2118] dark:text-white">
+                    Рекомендуем включить 2FA через Google Authenticator
+                  </div>
+                  <p className="muted mt-0.5 text-xs">
+                    Даже если пароль окажется скомпрометирован, без одноразового кода с вашего телефона войти в панель управления будет невозможно.
+                  </p>
+                </div>
+                <form action={adminStartTotpSetup}>
+                  <SubmitButton className="btn btn-sm">Настроить 2FA</SubmitButton>
+                </form>
+              </div>
+            )}
+
+            {/* Active Admin Sessions */}
+            <div className="border-t border-[#0f2d1e]/[0.07] pt-4 dark:border-emerald-400/10">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-semibold text-[#0d2118] dark:text-white">
+                    Активные сессии ({mySessions.length})
+                  </div>
+                  <div className="muted text-xs">Отдельные cookie-сессии для {me.email} (TTL 7 дней)</div>
+                </div>
+                {otherSessionsCount > 0 && (
+                  <form action={adminRevokeOtherSessions}>
+                    <SubmitButton className="btn-danger btn-sm">
+                      Завершить все другие сессии ({otherSessionsCount})
+                    </SubmitButton>
+                  </form>
+                )}
+              </div>
+              {mySessions.length === 0 ? (
+                <Empty>Активных сессий нет</Empty>
+              ) : (
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Сессия</th>
+                      <th>IP</th>
+                      <th>Устройство / браузер</th>
+                      <th>Создана</th>
+                      <th>Истекает</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {mySessions.map((s) => {
+                      const isCurrent = s.id === currentSession?.sessionId;
+                      return (
+                        <tr key={s.id}>
+                          <td>
+                            {isCurrent ? <Badge tone="green">Текущая</Badge> : <Badge tone="slate">Другая</Badge>}
+                          </td>
+                          <td className="font-mono text-xs">{s.ip || "—"}</td>
+                          <td className="muted max-w-xs truncate text-xs" title={s.userAgent ?? ""}>
+                            {s.userAgent || "—"}
+                          </td>
+                          <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(s.createdAt)}</td>
+                          <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(s.expiresAt)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )}
+            </div>
+          </div>
+        </Card>
+      </div>
 
       {/* Service Health */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -151,9 +325,10 @@ export default async function AdminSystemPage({
           accent="sky"
         />
         <Stat
-          label="Супер-админы в ENV"
-          value={envAdminsCount}
-          hint="SUPERADMIN_EMAILS (дополнительно к БД)"
+          label="Администраторы платформы"
+          value={platformAdminsCount}
+          hint="Отдельная таблица PlatformAdmin + AdminSession"
+          tone="good"
           accent="lavender"
         />
         <Stat
@@ -360,32 +535,42 @@ export default async function AdminSystemPage({
               </tr>
             </thead>
             <tbody>
-              {auditLogs.map((a) => (
-                <tr key={a.id}>
-                  <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(a.createdAt)}</td>
-                  <td className="text-xs font-semibold text-[#0f241b] dark:text-white">
-                    {ACTION_LABEL[a.action] ?? a.action}
-                  </td>
-                  <td>
-                    <Link
-                      href={"/admin/companies/" + a.org.id}
-                      className="text-xs font-semibold text-[#116b35] hover:underline dark:text-emerald-300"
-                    >
-                      {a.org.name}
-                    </Link>
-                  </td>
-                  <td className="text-xs">
-                    {a.user ? (
-                      <>
-                        {a.user.name} <span className="muted">({a.user.email})</span>
-                      </>
-                    ) : (
-                      <span className="muted">Система / Супер-админ</span>
-                    )}
-                  </td>
-                  <td className="muted font-mono text-[11px]">{a.entity}</td>
-                </tr>
-              ))}
+              {auditLogs.map((a) => {
+                const detailsObj = a.details && typeof a.details === "object" && !Array.isArray(a.details)
+                  ? (a.details as Record<string, unknown>)
+                  : null;
+                const adminEmail = typeof detailsObj?.adminEmail === "string" ? detailsObj.adminEmail : null;
+                return (
+                  <tr key={a.id}>
+                    <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(a.createdAt)}</td>
+                    <td className="text-xs font-semibold text-[#0f241b] dark:text-white">
+                      {ACTION_LABEL[a.action] ?? a.action}
+                    </td>
+                    <td>
+                      <Link
+                        href={"/admin/companies/" + a.org.id}
+                        className="text-xs font-semibold text-[#116b35] hover:underline dark:text-emerald-300"
+                      >
+                        {a.org.name}
+                      </Link>
+                    </td>
+                    <td className="text-xs">
+                      {a.user ? (
+                        <>
+                          {a.user.name} <span className="muted">({a.user.email})</span>
+                        </>
+                      ) : adminEmail ? (
+                        <>
+                          Супер-админ <span className="muted">({adminEmail})</span>
+                        </>
+                      ) : (
+                        <span className="muted">Система / Супер-админ</span>
+                      )}
+                    </td>
+                    <td className="muted font-mono text-[11px]">{a.entity}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </Table>
         )}
