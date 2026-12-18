@@ -38,6 +38,7 @@ import {
   sanitizeAnnouncementLink,
 } from "@/lib/announcementsPure";
 import { assertNotBlacklisted, isAntifraudType, normalizeByType, validateBlacklistValue, type AntifraudType } from "@/lib/antifraud";
+import { parseAndValidateRequisites } from "@/lib/requisitesPure";
 import { saveTelegramAlertsConfig, sendAdminTelegramAlert, sendTestTelegramAlert } from "@/lib/telegramAlerts";
 import { applyPromoCalculation, normalizePromoCode, validatePromoCreateInput, validatePromoForUse } from "@/lib/promos";
 import { saveFeatureFlags } from "@/lib/featureFlags";
@@ -821,7 +822,12 @@ export async function adminCreateCompany(fd: FormData) {
       if (salesFeeBps < 0 || salesFeeBps > 5000) throw new Error("Комиссия с продаж — от 0 до 50%");
       const exchangeEnabled = bool(fd, "exchangeEnabled");
       const exchangeVerified = bool(fd, "exchangeVerified");
-      await assertNotBlacklisted({ phone }, "Создание компании недоступно");
+      const reqParsed = parseAndValidateRequisites({
+        legalName: opt(fd, "legalName"),
+        inn: opt(fd, "inn"),
+      });
+      if (!reqParsed.ok) throw new Error(reqParsed.error);
+      await assertNotBlacklisted({ phone, inn: reqParsed.data.inn }, "Создание компании недоступно");
       if (await prisma.user.findUnique({ where: { email } })) throw new Error("Пользователь с таким e-mail уже есть");
       const code = await makeUniqueOrgCode(name, opt(fd, "slug"));
       const dbPlan = await prisma.billingPlan.findUnique({ where: { code: plan.toLowerCase() }, select: { trialDays: true } });
@@ -833,6 +839,8 @@ export async function adminCreateCompany(fd: FormData) {
             name,
             phone,
             email,
+            legalName: reqParsed.data.legalName,
+            inn: reqParsed.data.inn,
             code,
             plan,
             subscriptionStatus: status,
@@ -895,10 +903,27 @@ export async function adminUpdateCompanyInfo(orgId: string, fd: FormData) {
       const name = str(fd, "companyName");
       const email = opt(fd, "email");
       const phone = opt(fd, "phone");
-      const data: { name: string; email: string | null; phone: string | null; code?: string; blacklistEnabled: boolean; storefrontEnabled: boolean } = {
+      const reqParsed = parseAndValidateRequisites({
+        legalName: opt(fd, "legalName"),
+        inn: opt(fd, "inn"),
+        kpp: opt(fd, "kpp"),
+        ogrn: opt(fd, "ogrn"),
+        legalAddress: opt(fd, "legalAddress"),
+        bankName: opt(fd, "bankName"),
+        bik: opt(fd, "bik"),
+        checkingAccount: opt(fd, "checkingAccount"),
+        corrAccount: opt(fd, "corrAccount"),
+        signerName: opt(fd, "signerName"),
+        signerTitle: opt(fd, "signerTitle"),
+        contractCity: opt(fd, "contractCity"),
+      });
+      if (!reqParsed.ok) throw new Error(reqParsed.error);
+      await assertNotBlacklisted({ phone, inn: reqParsed.data.inn }, "Сохранение данных компании недоступно");
+      const data: Prisma.OrganizationUpdateInput = {
         name,
         email: email ? checkEmail(email) : null,
         phone,
+        ...reqParsed.data,
         blacklistEnabled: bool(fd, "blacklistEnabled"),
         storefrontEnabled: bool(fd, "storefrontEnabled"),
       };

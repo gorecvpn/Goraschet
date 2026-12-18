@@ -38,6 +38,8 @@ export default async function AdminCompaniesPage({
       ? {
           OR: [
             { name: { contains: q, mode: "insensitive" } },
+            { legalName: { contains: q, mode: "insensitive" } },
+            { inn: { contains: q } },
             { code: { contains: q, mode: "insensitive" } },
             { email: { contains: q, mode: "insensitive" } },
             { phone: { contains: q } },
@@ -136,10 +138,16 @@ export default async function AdminCompaniesPage({
                     <input name="password" type="password" required minLength={6} placeholder="Минимум 6 символов" className="input mt-1" />
                   </label>
                 </div>
-                <label className="block text-xs">
-                  <span className="muted">Телефон</span>
-                  <input name="phone" className="input mt-1" />
-                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Телефон</span>
+                    <input name="phone" className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">ИНН (10 или 12 цифр)</span>
+                    <input name="inn" inputMode="numeric" maxLength={12} placeholder="необязательно" className="input mt-1 font-mono" />
+                  </label>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-xs">
                     <span className="muted">Тариф</span>
@@ -256,9 +264,13 @@ export default async function AdminCompaniesPage({
                       </Link>
                       <div className="muted text-xs">
                         Код: <span className="font-mono">{o.code}</span>
+                        {o.inn ? <> · ИНН <span className="font-mono">{o.inn}</span></> : ""}
                         {o.email ? " · " + o.email : ""}
                         {o.phone ? " · " + formatPhone(o.phone) : ""}
                       </div>
+                      {o.legalName && o.legalName !== o.name && (
+                        <div className="muted text-[11px]">{o.legalName}</div>
+                      )}
                       <div className="muted text-[11px]">
                         Создана: {formatDate(o.createdAt)}
                         {seen ? " · Активность: " + formatDate(seen) : ""}

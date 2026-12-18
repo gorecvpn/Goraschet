@@ -71,6 +71,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
         actions={
           <>
             <Badge tone={active ? (s.overdueAmount ? "red" : "green") : c.status === "CLOSED" ? "blue" : "slate"}>{active && s.overdueAmount ? "Просрочка " + s.overdueDays + " дн." : CONTRACT_STATUS_LABEL[c.status]}</Badge>
+            <a href={"/api/contracts/" + c.id + "/pdf"} className="btn">Скачать PDF договора</a>
+            <a href={"/api/contracts/" + c.id + "/pdf?inline=1"} target="_blank" rel="noopener noreferrer" className="btn-sec">Открыть PDF</a>
             <Link href={"/contracts/" + c.id + "/print"} className="btn-sec">Печать договора</Link>
             {active && <form action={remindNow.bind(null, c.id)}><SubmitButton className="btn-sec">Напомнить в WhatsApp</SubmitButton></form>}
           </>

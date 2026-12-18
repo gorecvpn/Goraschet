@@ -10,6 +10,8 @@ import { normalizePhone } from "@/lib/normalize";
 import { newWebhookSecret, emitEvent } from "@/lib/webhooks";
 import { getPlan } from "@/lib/plans";
 import { redeemPromoForOrg } from "@/lib/promos";
+import { assertNotBlacklisted } from "@/lib/antifraud";
+import { parseAndValidateRequisites } from "@/lib/requisitesPure";
 
 export async function saveOrg(fd: FormData) {
   return act("/settings", async (u) => {
@@ -18,6 +20,38 @@ export async function saveOrg(fd: FormData) {
     await prisma.organization.update({ where: { id: u.orgId }, data: { name: str(fd, "name"), phone: opt(fd, "phone") ? normalizePhone(opt(fd, "phone")) : null, email: opt(fd, "email"), contractPrefix: opt(fd, "contractPrefix") ?? "", roundTo, scoringMinIncomeRatio: Math.max(100, int(fd, "scoringRatio", 2) * 100) } });
     await audit(u, "settings.update", "organization", u.orgId, { section: "org" });
   }, { roles: ["OWNER"] });
+}
+
+export async function saveRequisites(fd: FormData) {
+  return act("/settings#requisites", async (u) => {
+    const parsed = parseAndValidateRequisites({
+      legalName: opt(fd, "legalName"),
+      inn: opt(fd, "inn"),
+      kpp: opt(fd, "kpp"),
+      ogrn: opt(fd, "ogrn"),
+      legalAddress: opt(fd, "legalAddress"),
+      bankName: opt(fd, "bankName"),
+      bik: opt(fd, "bik"),
+      checkingAccount: opt(fd, "checkingAccount"),
+      corrAccount: opt(fd, "corrAccount"),
+      signerName: opt(fd, "signerName"),
+      signerTitle: opt(fd, "signerTitle"),
+      contractCity: opt(fd, "contractCity"),
+    });
+    if (!parsed.ok) throw new Error(parsed.error);
+    if (parsed.data.inn) {
+      await assertNotBlacklisted({ inn: parsed.data.inn }, "Сохранение реквизитов недоступно");
+    }
+    await prisma.organization.update({
+      where: { id: u.orgId },
+      data: parsed.data,
+    });
+    await audit(u, "settings.update", "organization", u.orgId, {
+      section: "requisites",
+      legalName: parsed.data.legalName,
+      inn: parsed.data.inn,
+    });
+  }, { roles: ["OWNER"], ok: "Реквизиты ИП / ООО сохранены" });
 }
 
 export async function saveTariff(id: string | null, fd: FormData) {

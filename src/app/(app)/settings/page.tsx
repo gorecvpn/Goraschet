@@ -14,7 +14,7 @@ import { formatLimitValue, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/bil
 import { formatPromoBenefit } from "@/lib/promosPure";
 import { appUrl } from "@/lib/url";
 import type { Tariff } from "@prisma/client";
-import { redeemPromoCodeAction, saveOrg, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
+import { redeemPromoCodeAction, saveOrg, saveRequisites, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
 import { disableBlacklist } from "../blacklist/actions";
 import Link from "next/link";
 
@@ -61,7 +61,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Flash ok={sp.ok} err={sp.err} />
       <PageHeader title="Настройки" />
       <nav className="no-print flex gap-1 overflow-x-auto text-sm">
-        {[["#org", "Компания"], ["#subscription", "Подписка"], ["#tariffs", "Тарифы наценки"], ["#reminders", "Напоминания"], ["#template", "Шаблон договора"], ["#api", "API и вебхуки"]].map(([h, l]) => <a key={h} href={h} className="whitespace-nowrap rounded-xl px-3 py-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">{l}</a>)}
+        {[["#org", "Компания"], ["#requisites", "Реквизиты ИП/ООО"], ["#subscription", "Подписка"], ["#tariffs", "Тарифы наценки"], ["#reminders", "Напоминания"], ["#template", "Шаблон договора"], ["#api", "API и вебхуки"]].map(([h, l]) => <a key={h} href={h} className="whitespace-nowrap rounded-xl px-3 py-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">{l}</a>)}
       </nav>
 
       <Card title="Компания" className="scroll-mt-20" actions={<span id="org" />}>
@@ -81,6 +81,53 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>Общий чёрный список: {org.blacklistEnabled ? <Badge tone="green">подключён</Badge> : <Badge>не подключён</Badge>}</span>
           {org.blacklistEnabled ? <form action={disableBlacklist}><SubmitButton className="btn-sec btn-sm" confirm="Отключить общий чёрный список? Ваши записи перестанут быть видны другим.">Отключить</SubmitButton></form> : <Link href="/blacklist" className="btn-sec btn-sm">Подключить</Link>}
         </div>
+      </Card>
+
+      <Card title="Реквизиты ИП / ООО для договоров" className="scroll-mt-20" actions={<span id="requisites" />}>
+        <p className="muted mb-3 text-sm">
+          Эти реквизиты автоматически подставляются в готовый PDF договор Мурабаха, график платежей и акт приёма-передачи товара. ИНН проверяется по антифрод-базе платформы.
+        </p>
+        <form action={saveRequisites} className="grid gap-3 sm:grid-cols-2">
+          <Field label="Полное наименование (ИП / ООО)" className="sm:col-span-2">
+            <input name="legalName" defaultValue={org.legalName ?? ""} placeholder="ИП Исмаилов Исмаил Исмаилович или ООО «ГораСчёт»" className="input" />
+          </Field>
+          <Field label="ИНН (10 или 12 цифр)">
+            <input name="inn" inputMode="numeric" maxLength={12} defaultValue={org.inn ?? ""} placeholder="201400000000" className="input font-mono" />
+          </Field>
+          <Field label="КПП (9 цифр, для ООО)">
+            <input name="kpp" inputMode="numeric" maxLength={9} defaultValue={org.kpp ?? ""} placeholder="201401001" className="input font-mono" />
+          </Field>
+          <Field label="ОГРН (13 цифр) / ОГРНИП (15 цифр)">
+            <input name="ogrn" inputMode="numeric" maxLength={15} defaultValue={org.ogrn ?? ""} placeholder="320200000000001" className="input font-mono" />
+          </Field>
+          <Field label="Город заключения договора">
+            <input name="contractCity" defaultValue={org.contractCity ?? ""} placeholder="Грозный" className="input" />
+          </Field>
+          <Field label="Юридический адрес" className="sm:col-span-2">
+            <input name="legalAddress" defaultValue={org.legalAddress ?? ""} placeholder="364000, Чеченская Республика, г. Грозный, пр-т В.В. Путина, д. 1" className="input" />
+          </Field>
+          <Field label="Должность подписанта">
+            <input name="signerTitle" defaultValue={org.signerTitle ?? ""} placeholder="Индивидуальный предприниматель" className="input" />
+          </Field>
+          <Field label="ФИО подписанта">
+            <input name="signerName" defaultValue={org.signerName ?? ""} placeholder="Исмаилов Исмаил Исмаилович" className="input" />
+          </Field>
+          <Field label="Наименование банка">
+            <input name="bankName" defaultValue={org.bankName ?? ""} placeholder="ПАО Сбербанк" className="input" />
+          </Field>
+          <Field label="БИК банка (9 цифр)">
+            <input name="bik" inputMode="numeric" maxLength={9} defaultValue={org.bik ?? ""} placeholder="040702615" className="input font-mono" />
+          </Field>
+          <Field label="Расчётный счёт (р/с, 20 цифр)">
+            <input name="checkingAccount" inputMode="numeric" maxLength={20} defaultValue={org.checkingAccount ?? ""} placeholder="40802810000000000001" className="input font-mono" />
+          </Field>
+          <Field label="Корреспондентский счёт (к/с, 20 цифр)">
+            <input name="corrAccount" inputMode="numeric" maxLength={20} defaultValue={org.corrAccount ?? ""} placeholder="30101810907020000615" className="input font-mono" />
+          </Field>
+          <div className="sm:col-span-2">
+            <SubmitButton>Сохранить реквизиты</SubmitButton>
+          </div>
+        </form>
       </Card>
 
       <Card title="Подписка и счета" className="scroll-mt-20" actions={<span id="subscription" />}>

@@ -159,6 +159,30 @@ model Organization {
   salesFeeBps              Int                @default(0)
   /// База расчёта процента с продаж
   salesFeeBase             SalesFeeBase       @default(TOTAL_WITH_MARKUP)
+  /// Полное юридическое наименование (ИП Иванов И.И. / ООО «...»)
+  legalName                String?
+  /// ИНН организации / ИП (10 или 12 цифр)
+  inn                      String?
+  /// КПП (9 цифр, опционально для ООО)
+  kpp                      String?
+  /// ОГРН / ОГРНИП (13 или 15 цифр)
+  ogrn                     String?
+  /// Юридический адрес
+  legalAddress             String?
+  /// Наименование банка
+  bankName                 String?
+  /// БИК банка (9 цифр)
+  bik                      String?
+  /// Расчётный счёт (20 цифр)
+  checkingAccount          String?
+  /// Корреспондентский счёт (20 цифр)
+  corrAccount              String?
+  /// ФИО подписанта (руководитель / ИП)
+  signerName               String?
+  /// Должность подписанта (например, Индивидуальный предприниматель / Генеральный директор)
+  signerTitle              String?
+  /// Город заключения договора (по умолчанию «Грозный»)
+  contractCity             String?
 
   products          Product[]
   suppliers         Supplier[]
@@ -187,6 +211,8 @@ model Organization {
   platformFees     PlatformFeeAccrual[]
   invoices         SubscriptionInvoice[]
   promoRedemptions PromoRedemption[]
+
+  @@index([inn])
 }
 
 model User {

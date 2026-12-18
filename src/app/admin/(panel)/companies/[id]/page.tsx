@@ -251,6 +251,69 @@ export default async function AdminCompanyDetailPage({
               <span className="muted">E-mail</span>
               <input name="email" type="email" defaultValue={org.email ?? ""} className="input mt-1" />
             </label>
+            <div className="border-t border-[#0f2d1e]/[0.07] pt-3 dark:border-emerald-400/10">
+              <div className="mb-2 text-xs font-semibold text-[#116b35] dark:text-emerald-300">Реквизиты ИП / ООО</div>
+              <div className="space-y-2">
+                <label className="block text-xs">
+                  <span className="muted">Полное юридическое наименование</span>
+                  <input name="legalName" defaultValue={org.legalName ?? ""} placeholder="ИП / ООО «...»" className="input mt-1" />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">ИНН (10 или 12 цифр)</span>
+                    <input name="inn" inputMode="numeric" maxLength={12} defaultValue={org.inn ?? ""} className="input mt-1 font-mono" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">КПП (9 цифр)</span>
+                    <input name="kpp" inputMode="numeric" maxLength={9} defaultValue={org.kpp ?? ""} className="input mt-1 font-mono" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">ОГРН / ОГРНИП</span>
+                    <input name="ogrn" inputMode="numeric" maxLength={15} defaultValue={org.ogrn ?? ""} className="input mt-1 font-mono" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Город договора</span>
+                    <input name="contractCity" defaultValue={org.contractCity ?? ""} placeholder="Грозный" className="input mt-1" />
+                  </label>
+                </div>
+                <label className="block text-xs">
+                  <span className="muted">Юридический адрес</span>
+                  <input name="legalAddress" defaultValue={org.legalAddress ?? ""} placeholder="г. Грозный, ..." className="input mt-1" />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Должность подписанта</span>
+                    <input name="signerTitle" defaultValue={org.signerTitle ?? ""} placeholder="Индивидуальный предприниматель" className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">ФИО подписанта</span>
+                    <input name="signerName" defaultValue={org.signerName ?? ""} className="input mt-1" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Банк</span>
+                    <input name="bankName" defaultValue={org.bankName ?? ""} className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">БИК (9 цифр)</span>
+                    <input name="bik" inputMode="numeric" maxLength={9} defaultValue={org.bik ?? ""} className="input mt-1 font-mono" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Расчётный счёт (р/с, 20 цифр)</span>
+                    <input name="checkingAccount" inputMode="numeric" maxLength={20} defaultValue={org.checkingAccount ?? ""} className="input mt-1 font-mono" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Корр. счёт (к/с, 20 цифр)</span>
+                    <input name="corrAccount" inputMode="numeric" maxLength={20} defaultValue={org.corrAccount ?? ""} className="input mt-1 font-mono" />
+                  </label>
+                </div>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-4 pt-1 text-xs">
               <label className="flex items-center gap-2">
                 <input type="checkbox" name="blacklistEnabled" defaultChecked={org.blacklistEnabled} />

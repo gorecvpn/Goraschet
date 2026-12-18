@@ -19,7 +19,7 @@ export default async function PrintContract({ params }: { params: Promise<{ id: 
   });
   return (
     <div>
-      <div className="no-print mb-4 flex gap-2"><PrintButton /><Link href={"/contracts/" + c.id} className="btn-sec">Назад</Link>{u.role === "OWNER" && <Link href="/settings#template" className="btn-sec">Свой шаблон</Link>}</div>
+      <div className="no-print mb-4 flex flex-wrap gap-2"><a href={"/api/contracts/" + c.id + "/pdf"} className="btn">Скачать PDF договора</a><PrintButton /><Link href={"/contracts/" + c.id} className="btn-sec">Назад</Link>{u.role === "OWNER" && <Link href="/settings#template" className="btn-sec">Свой шаблон</Link>}</div>
       <article className="mx-auto max-w-3xl whitespace-pre-wrap rounded-2xl bg-white p-8 font-serif text-[13px] leading-relaxed text-black shadow-sm print:p-0 print:shadow-none">{text}</article>
     </div>
   );
