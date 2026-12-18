@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader, Card, Money, Table, Empty, Stat, Badge } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { RecordRecent } from "@/components/RecentItems";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { collected } from "@/lib/stats";
@@ -31,6 +32,7 @@ export default async function InvestorPage({ params, searchParams }: { params: P
   const contracts = b.positions.map((p) => ({ p, c: byId.get(p.contractId)! })).sort((x, y) => y.c.number - x.c.number);
   return (
     <div>
+      <RecordRecent href={"/investors/" + inv.id} title={inv.name} subtitle="Инвестор" kind="investor" />
       <Flash ok={sp.ok} err={sp.err} />
       <PageHeader
         title={inv.name}

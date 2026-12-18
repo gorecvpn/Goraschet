@@ -3,12 +3,14 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { contractScope, canSeeFinance, cashboxScope } from "@/lib/access";
 import { todayDate, startOfMonth, endOfMonth, formatDate } from "@/lib/dates";
-import { contractState, profitFromPayments, expensesIn, monthlySeries, forecast, investorBalance, monthLabel } from "@/lib/stats";
+import { contractState, profitFromPayments, expensesIn, monthlySeries, forecast, investorBalance, monthLabel, availableToWithdrawBreakdown } from "@/lib/stats";
 import { Stat, Card, Money, Badge, Empty } from "@/components/ui";
 import { BarChart } from "@/components/BarChart";
+import { ForecastChart } from "@/components/ForecastChart";
+import { WithdrawCard } from "@/components/WithdrawCard";
 import { Flash } from "@/components/Flash";
 import { formatRub } from "@/lib/money";
-import { riskScore } from "@/lib/debtors";
+import { debtorStatus, riskScore } from "@/lib/debtors";
 import { onboardingSteps } from "@/lib/onboarding";
 import { totalSupplierDebt } from "@/lib/suppliers";
 import { hideOnboarding } from "./actions";
@@ -22,7 +24,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const mFrom = startOfMonth(today), mTo = endOfMonth(today);
   const finance = canSeeFinance(u);
   const [contracts, txs, investors, cashboxes] = await Promise.all([
-    prisma.contract.findMany({ where: { ...contractScope(u), status: { not: "CANCELLED" } }, include: { schedule: true, payments: true, investor: true, fundings: true, client: true } }),
+    prisma.contract.findMany({
+      where: { ...contractScope(u), status: { not: "CANCELLED" } },
+      include: {
+        schedule: true,
+        payments: true,
+        investor: true,
+        fundings: true,
+        client: true,
+        contacts: { orderBy: { createdAt: "desc" }, take: 10 },
+      },
+    }),
     prisma.cashTransaction.findMany({ where: { orgId: u.orgId }, select: { type: true, amount: true, date: true, investorId: true, cashboxId: true } }),
     finance ? prisma.investor.findMany({ where: { orgId: u.orgId } }) : Promise.resolve([]),
     prisma.cashbox.findMany({ where: cashboxScope(u) }),
@@ -31,7 +43,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const states = active.map((c) => ({ c, s: contractState(c, today) }));
   const portfolio = states.reduce((a, x) => a + x.s.remaining, 0);
   const overdue = states.reduce((a, x) => a + x.s.overdueAmount, 0);
-  const debtors = states.filter((x) => x.s.overdueAmount > 0).sort((a, b) => b.s.overdueDays - a.s.overdueDays);
+  const debtors = states
+    .filter((x) => x.s.overdueAmount > 0)
+    .map((x) => ({
+      ...x,
+      ds: debtorStatus({ overdueAmount: x.s.overdueAmount, contacts: x.c.contacts, payments: x.c.payments, today }),
+      risk: riskScore(x.s.overdueAmount, x.s.overdueDays),
+    }))
+    .sort((a, b) => b.s.overdueDays - a.s.overdueDays);
   let expectedMonth = 0, paidOfExpected = 0;
   for (const c of contracts) for (const it of c.schedule) if (it.dueDate >= mFrom && it.dueDate <= mTo) { expectedMonth += it.amount; paidOfExpected += it.paidAmount; }
   const month = profitFromPayments(contracts, mFrom, mTo);
@@ -42,7 +61,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // свободные деньги инвесторов лежат в кассах; вложенные в договоры — ещё у клиентов
   const owedInvestors = investors.reduce((s, i) => s + Math.max(0, investorBalance(i, contracts, txs).free), 0);
   const supplierDebt = finance ? await totalSupplierDebt(u.orgId) : 0;
-  const canTake = Math.max(0, cash - owedInvestors - supplierDebt);
+  const withdraw = availableToWithdrawBreakdown({ cashboxesTotal: cash, supplierDebt, investorPayoutsDue: owedInvestors });
   const steps = u.role === "OWNER" && !u.org.onboardingHidden
     ? onboardingSteps(await (async () => {
         const [cashboxesN, tariffs, clients, contractsN, staff] = await Promise.all([
@@ -53,10 +72,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       })())
     : [];
   const stepsDone = steps.filter((s) => s.done).length;
-  const risky = [...debtors].sort((a, b) => riskScore(b.s.overdueAmount, b.s.overdueDays) - riskScore(a.s.overdueAmount, a.s.overdueDays));
+  const risky = [...debtors].sort((a, b) => b.risk - a.risk);
   const series = monthlySeries(contracts, txs, today, 12);
   const fc = forecast(contracts, today, 6);
-  const dueToday = states.filter((x) => x.c.schedule.some((it) => it.dueDate.getTime() === today.getTime() && it.paidAmount < it.amount));
+  const dueToday = states.filter((x) => x.c.schedule.some((i) => i.dueDate.getTime() === today.getTime() && i.paidAmount < i.amount));
   const activeClientsCount = new Set(active.map((c) => c.clientId)).size;
   const collectionRate = expectedMonth ? Math.round((paidOfExpected * 100) / expectedMonth) : 0;
 
@@ -141,6 +160,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
 
+      {finance && <WithdrawCard breakdown={withdraw} href="/profit" className="mb-5" />}
 
       <div className="stagger grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         {finance ? (
@@ -148,11 +168,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         ) : (
           <Stat accent="mint" label="Собрано за месяц" value={<Money v={month.collected} />} tone="good" />
         )}
-        {finance ? (
-          <Stat accent="sky" label="Можно забрать" value={<Money v={canTake} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" href="/profit" />
-        ) : (
-          <Stat accent="sky" label="В кассах" value={<Money v={cash} />} href="/cashboxes" />
-        )}
+        <Stat accent="sky" label="В кассах" value={<Money v={cash} />} hint={finance ? withdraw.summaryLine : undefined} href="/cashboxes" />
         <Stat accent="peach" label="Просрочено" value={<Money v={overdue} />} tone={overdue ? "bad" : "default"} hint={debtors.length + " должник(ов)"} href="/debtors" />
         <Stat accent="lavender" label="Портфель (остаток долга)" value={<Money v={portfolio} />} hint={active.length + " активных договоров"} href="/contracts" />
         {finance ? (
@@ -172,33 +188,39 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             series={finance ? [{ name: "Собрано", color: "#19b965" }, { name: "Прибыль", color: "#6366f1" }] : [{ name: "Собрано", color: "#19b965" }]}
           />
         </Card>
-        <Card title="Прогноз поступлений">
-          <ul className="space-y-2.5">
-            {fc.map((f) => (
-              <li key={f.key} className="flex items-center justify-between text-sm">
-                <span className="muted">{monthLabel(f.key)}</span>
-                <Money v={f.expected} className="font-semibold" />
-              </li>
-            ))}
-          </ul>
-          <p className="muted mt-4 text-xs">По неоплаченным платежам графика; просроченное включено в текущий месяц.</p>
+        <Card title="Прогноз поступлений на 6 месяцев">
+          <ForecastChart items={fc.map((f) => ({ key: f.key, label: monthLabel(f.key), expected: f.expected }))} />
         </Card>
       </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <Card title="Кому звонить первым" actions={<Link href="/debtors?tab=call" className="link text-sm">Список на сегодня →</Link>}>
-          {debtors.length === 0 ? <Empty>Просрочек нет — альхамдулиллях</Empty> : (
+        <Card title="С кого начинать" actions={<Link href="/debtors?tab=call" className="link text-sm">Связаться сегодня →</Link>}>
+          {debtors.length === 0 ? <Empty>Просрочек нет — все платят по графику</Empty> : (
             <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
-              {risky.slice(0, 6).map(({ c, s }) => (
+              {risky.slice(0, 5).map(({ c, s, ds }) => (
                 <li key={c.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
-                  <Link href={"/contracts/" + c.id} className="min-w-0 hover:text-[#158f48]">
-                    <div className="truncate font-semibold">{c.client.fullName}</div>
-                    <div className="muted truncate text-xs">{u.org.contractPrefix}{c.number} · {c.productName}</div>
-                  </Link>
-                  <div className="text-right">
+                  <div className="min-w-0">
+                    <Link href={"/clients/" + c.clientId} className="block truncate font-semibold hover:text-[#158f48]">
+                      {c.client.fullName}
+                    </Link>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                      <Link href={"/contracts/" + c.id} className="muted hover:text-[#158f48]">
+                        {u.org.contractPrefix}{c.number} · {c.productName}
+                      </Link>
+                      {ds.broken ? (
+                        <Badge tone="red">Нарушил обещание</Badge>
+                      ) : ds.promised && ds.promise?.promiseDate ? (
+                        <Badge tone="amber">Обещал {formatDate(ds.promise.promiseDate)}</Badge>
+                      ) : c.contacts.length === 0 ? (
+                        <Badge tone="slate">Без контакта</Badge>
+                      ) : ds.contactToday ? (
+                        <Badge tone="amber">Связаться сегодня</Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
                     <Money v={s.overdueAmount} className="font-bold text-rose-600 dark:text-rose-400" />
-                    <div><Badge tone="red">{s.overdueDays} дн.</Badge></div>
-                    <div className="muted text-[11px]">сумма × дни</div>
+                    <div className="mt-0.5"><Badge tone={s.overdueDays > 30 ? "red" : "amber"}>{s.overdueDays} дн.</Badge></div>
                   </div>
                 </li>
               ))}

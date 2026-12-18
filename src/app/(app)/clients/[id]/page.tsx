@@ -6,6 +6,7 @@ import { clientScope, canDelete, canManageContracts } from "@/lib/access";
 import { checkBlacklist } from "@/lib/blacklist";
 import { PageHeader, Card, Money, Badge, Empty, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { RecordRecent } from "@/components/RecentItems";
 import { Modal } from "@/components/Modal";
 import { ClientForm } from "@/components/ClientForm";
 import { BlacklistAlert } from "@/components/BlacklistAlert";
@@ -49,6 +50,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const del = deleteClient.bind(null, c.id);
   return (
     <div>
+      <RecordRecent href={"/clients/" + c.id} title={c.fullName} subtitle={formatPhone(c.phone)} kind="client" />
       <Flash ok={sp.ok} err={sp.err} />
       <BlacklistAlert hits={hits} />
       <PageHeader

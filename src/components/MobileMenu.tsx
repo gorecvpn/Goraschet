@@ -1,6 +1,7 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { SearchTriggerButton } from "./CommandPalette";
 
 /**
  * Мобильное меню-плашка в шапке кабинета (стиль Сбер 2026).
@@ -58,15 +59,18 @@ export function MobileMenu({ children }: { children: ReactNode }) {
           <span className="flex items-center gap-2 font-bold tracking-tight text-[#0d2118] dark:text-white">
             <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" /> ГораСчёт
           </span>
-          <button
-            type="button"
-            aria-expanded={open}
+          <div className="flex items-center gap-2">
+            <SearchTriggerButton compact />
+            <button
+              type="button"
+              aria-expanded={open}
             aria-controls={panelId}
             onClick={() => setOpen((v) => !v)}
             className="btn-sec btn-sm rounded-full px-3.5"
           >
             {open ? "Закрыть" : "Меню"}
-          </button>
+            </button>
+          </div>
         </div>
         {open && (
           <div

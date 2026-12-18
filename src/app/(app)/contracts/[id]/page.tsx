@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { contractScope, cashboxScope, canDelete, canSeeFinance, canManageContracts } from "@/lib/access";
 import { PageHeader, Card, Money, Badge, Table, Stat, Empty, Progress } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { RecordRecent } from "@/components/RecentItems";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ReminderActions } from "@/components/ReminderActions";
@@ -63,6 +64,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
 
   return (
     <div>
+      <RecordRecent href={"/contracts/" + c.id} title={num + " · " + c.client.fullName} subtitle={c.productName} kind="contract" />
       <Flash ok={sp.ok} err={sp.err} />
       {receipt && (
         <div className="page-enter mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/40">

@@ -214,7 +214,8 @@ export async function cancelContract(contractId: string, fd: FormData) {
 }
 
 export async function addContact(contractId: string, fd: FormData) {
-  const back = opt(fd, "back")?.startsWith("/clients/") ? opt(fd, "back")! : "/contracts/" + contractId + "#work";
+  const rawBack = opt(fd, "back");
+  const back = rawBack && (rawBack.startsWith("/clients/") || rawBack.startsWith("/debtors")) ? rawBack : "/contracts/" + contractId + "#work";
   return act(back, async (u) => {
     const c = await prisma.contract.findFirstOrThrow({ where: { id: contractId, ...contractScope(u) } });
     const type = (opt(fd, "type") ?? "NOTE") as "CALL" | "MESSAGE" | "VISIT" | "PROMISE" | "NOTE";

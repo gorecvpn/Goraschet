@@ -2,8 +2,9 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader, Card, Money, Stat, Table } from "@/components/ui";
 import { BarChart } from "@/components/BarChart";
+import { WithdrawCard } from "@/components/WithdrawCard";
 import { todayDate, startOfMonth, endOfMonth, parseDate, toISODate } from "@/lib/dates";
-import { profitFromPayments, expensesIn, monthlySeries, investorBalance, monthLabel } from "@/lib/stats";
+import { profitFromPayments, expensesIn, monthlySeries, investorBalance, monthLabel, availableToWithdrawBreakdown } from "@/lib/stats";
 import { totalSupplierDebt } from "@/lib/suppliers";
 import { formatRub } from "@/lib/money";
 
@@ -33,19 +34,20 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
   // в кассах лежит только свободная часть денег инвесторов; то, что в договорах, ещё у клиентов
   const owedCash = invSum.reduce((s, b) => s + Math.max(0, b.free), 0);
   const supplierDebt = await totalSupplierDebt(u.orgId);
+  const withdraw = availableToWithdrawBreakdown({ cashboxesTotal: cash, supplierDebt, investorPayoutsDue: owedCash });
   const withdrawnMonth = txs.filter((t) => t.type === "WITHDRAWAL" && t.date >= from && t.date <= to).reduce((s, t) => s - t.amount, 0);
   const series = monthlySeries(contracts, txs, startOfMonth(today) > from ? to : today, 12);
   return (
     <div>
       <PageHeader title="Прибыль" subtitle="Маржа из полученных оплат минус доля инвесторов и расходы" actions={<form className="flex gap-2"><input type="month" name="month" defaultValue={month} className="input" /><button className="btn-sec">Показать</button></form>} />
+      <WithdrawCard breakdown={withdraw} className="mb-4" />
       <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={"Чистая прибыль за " + monthLabel(month)} value={<Money v={net} />} tone={net >= 0 ? "good" : "bad"} />
         <Stat label="Маржа из оплат" value={<Money v={p.margin} />} hint={"из собранных " + formatRub(p.collected)} />
         <Stat label="Доля инвесторов" value={<Money v={p.investorShare} />} />
         <Stat label="Расходы" value={<Money v={exp} />} tone={exp ? "warn" : "default"} />
-        <Stat label="Можно забрать сейчас" value={<Money v={Math.max(0, cash - owedCash - supplierDebt)} />} hint="в кассах минус свободные деньги инвесторов и долг поставщикам" />
-        <Stat label="В кассах" value={<Money v={cash} />} />
-        <Stat label="Капитал инвесторов" value={<Money v={owed} />} hint={"из них в кассах " + formatRub(owedCash)} />
+        <Stat label="В кассах" value={<Money v={cash} />} href="/cashboxes" />
+        <Stat label="Капитал инвесторов" value={<Money v={owed} />} hint={"из них в кассах " + formatRub(owedCash)} href="/investors" />
         {supplierDebt > 0 && <Stat label="Долг поставщикам" value={<Money v={supplierDebt} />} tone="warn" href="/suppliers" />}
         <Stat label="Изъято за месяц" value={<Money v={withdrawnMonth} />} />
       </div>
