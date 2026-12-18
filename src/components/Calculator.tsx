@@ -34,7 +34,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
   }, [priceK, downK, term, tariff, rate, base, roundTo, mode]);
 
   const seg = (active: boolean) =>
-    "flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-95 " +
+    "flex-1 rounded-full px-3 py-1.5 text-xs font-semibold leading-4 transition-all duration-200 active:scale-95 " +
     (active
       ? "bg-white text-[#0d2118] shadow-sm dark:bg-[#193026] dark:text-white"
       : "text-[#567164] hover:text-[#0d2118] dark:text-emerald-100/65 dark:hover:text-white");
@@ -67,9 +67,9 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
             {!tariff && (
               <>
                 <label className="block"><span className="label">Наценка за весь срок, %</span><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="input font-semibold tabular-nums" /></label>
-                <div className="flex gap-1.5 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]" aria-label="Расчёт наценки">
-                  <span className="flex flex-1 cursor-default select-none items-center justify-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />от остатка после взноса</span>
-                  <span className="flex flex-1 cursor-default select-none items-center justify-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />за весь срок</span>
+                <div className="flex gap-1 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]" aria-label="Расчёт наценки">
+                  <span className="flex min-w-0 flex-1 cursor-default select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-xs font-semibold leading-4 text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />от остатка</span>
+                  <span className="flex min-w-0 flex-1 cursor-default select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-xs font-semibold leading-4 text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />за весь срок</span>
                 </div>
               </>
             )}
