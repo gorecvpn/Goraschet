@@ -12,16 +12,22 @@ import { sendClientMessage } from "./actions";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Мой график платежей", robots: { index: false } };
 
-export default async function ClientCabinet({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ sent?: string; err?: string }> }) {
+export default async function ClientCabinet({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ sent?: string; err?: string; tab?: string }> }) {
   const { token } = await params;
   const sp = await searchParams;
   const client = await prisma.client.findUnique({
     where: { publicToken: token },
-    include: { org: true, messages: { orderBy: { createdAt: "desc" }, take: 20 }, contracts: { where: { status: { not: "CANCELLED" } }, include: { schedule: { orderBy: { index: "asc" } }, payments: { orderBy: { date: "desc" } } }, orderBy: { createdAt: "desc" } } },
+    include: { org: true, messages: { orderBy: { createdAt: "desc" }, take: 20 }, contracts: { include: { schedule: { orderBy: { index: "asc" } }, payments: { orderBy: { date: "desc" } } }, orderBy: { createdAt: "desc" } } },
   });
   if (!client) notFound();
   const today = todayDate();
   const req = client.org.requisites[0];
+  const closedList = client.contracts.filter((c) => c.status === "CLOSED" || c.status === "CANCELLED");
+  const activeList = client.contracts.filter((c) => c.status !== "CLOSED" && c.status !== "CANCELLED");
+  const tab = sp.tab === "closed" && closedList.length > 0 ? "closed" : "active";
+  const shown = tab === "closed" ? closedList : activeList;
+  const tabCls = (on: boolean) => "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition " + (on ? "bg-[#21a038] text-white shadow-sm" : "bg-white text-slate-700 hover:bg-[#f1fcf5] dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-emerald-950/40");
+  const cntCls = (on: boolean) => "rounded-full px-2 py-0.5 text-xs " + (on ? "bg-white/20" : "bg-[#f1fcf5] text-[#148f47] dark:bg-emerald-950/50 dark:text-emerald-300");
   return (
     <PublicShell org={client.org.name}>
       <div className="sber-banner mb-6 p-6 sm:p-7">
@@ -36,9 +42,20 @@ export default async function ClientCabinet({ params, searchParams }: { params: 
         </div>
       </div>
 
-      {client.contracts.length === 0 && <Card>Активных договоров нет.</Card>}
+      {closedList.length > 0 && (
+        <nav className="mb-4 flex flex-wrap gap-2" aria-label="Договоры">
+          <a href={"/c/" + token} className={tabCls(tab === "active")}>Действующие <span className={cntCls(tab === "active")}>{activeList.length}</span></a>
+          <a href={"/c/" + token + "?tab=closed"} className={tabCls(tab === "closed")}>Закрытые <span className={cntCls(tab === "closed")}>{closedList.length}</span></a>
+        </nav>
+      )}
+      {tab === "active" && activeList.length === 0 && (
+        <Card>
+          <div>Действующих договоров нет.</div>
+          {closedList.length > 0 && <a href={"/c/" + token + "?tab=closed"} className="mt-3 inline-block rounded-full bg-[#21a038] px-4 py-2 text-sm font-semibold text-white">Закрытые ({closedList.length})</a>}
+        </Card>
+      )}
       <div className="stagger space-y-4">
-        {client.contracts.map((c) => {
+        {shown.map((c) => {
           const s = contractState(c, today);
           const effectiveTotal = Math.max(1, c.total - c.payoffDiscount);
           const pct = Math.min(100, Math.round((s.collected * 100) / effectiveTotal));
