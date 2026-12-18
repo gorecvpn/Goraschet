@@ -7,7 +7,7 @@ import { parseRub, calcContract, generateSchedule } from "@/lib/money";
 import { parseDate, addMonths } from "@/lib/dates";
 import { normalizePhone, normalizePassport } from "@/lib/normalize";
 import { recalcContract } from "@/lib/contracts";
-import { getPlan } from "@/lib/plans";
+import { getPlanLimits } from "@/lib/billing";
 
 const COLS = ["ФИО", "Телефон", "Паспорт", "Адрес", "Товар", "Цена", "Закупка", "Взнос", "Наценка", "Срок", "Дата договора", "Первый платёж", "Оплачено"];
 
@@ -23,7 +23,8 @@ export async function importContracts(fd: FormData) {
     for (const req of [0, 1, 4, 5, 9, 10]) if (idx[req] < 0) throw new Error("Нет колонки «" + COLS[req] + "». Скачайте шаблон.");
     const get = (r: string[], i: number) => (idx[i] >= 0 ? r[idx[i]] ?? "" : "");
     const active = await prisma.contract.count({ where: { orgId: u.orgId, status: "ACTIVE" } });
-    const limit = getPlan(u.org.plan).contracts;
+    const planLimits = await getPlanLimits(u.org.plan);
+    const limit = planLimits.maxContracts ?? Number.MAX_SAFE_INTEGER;
     let ok = 0;
     const errors: string[] = [];
     for (let n = 1; n < rows.length; n++) {

@@ -15,6 +15,7 @@ export type AdminNavItem = {
 export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin", label: "Дашборд", icon: "◎", group: "Обзор", exact: true },
   { href: "/admin/companies", label: "Компании", icon: "▣", group: "Платформа", badgeTone: "emerald" },
+  { href: "/admin/billing", label: "Тарифы и биллинг", icon: "◈", group: "Платформа", badgeTone: "amber" },
   { href: "/admin/revenue", label: "Доходы и комиссии", icon: "₽", group: "Платформа", badgeTone: "amber" },
   { href: "/admin/deals", label: "Сделки Мурабаха", icon: "⇄", group: "Сделки и люди", badgeTone: "emerald" },
   { href: "/admin/people", label: "Физлица и паспорта", icon: "☺", group: "Сделки и люди", badgeTone: "rose" },

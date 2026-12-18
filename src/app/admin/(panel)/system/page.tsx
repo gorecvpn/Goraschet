@@ -9,7 +9,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { ACTION_LABEL } from "@/lib/audit";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
-import { limitText, PLANS } from "@/lib/plans";
+import { formatLimitValue, getBillingPlans } from "@/lib/billing";
 import { Modal } from "@/components/Modal";
 import {
   adminAddBlacklistEntry,
@@ -58,6 +58,7 @@ export default async function AdminSystemPage({
     blacklistCount,
     auditCount,
     orgs,
+    billingPlans,
     blacklistEntries,
     auditLogs,
   ] = await Promise.all([
@@ -88,6 +89,7 @@ export default async function AdminSystemPage({
     prisma.blacklistEntry.count(),
     prisma.auditLog.count(),
     prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    getBillingPlans({ includeInactive: true }),
     prisma.blacklistEntry.findMany({
       include: { org: { select: { id: true, name: true } } },
       orderBy: { createdAt: "desc" },
@@ -382,7 +384,7 @@ export default async function AdminSystemPage({
       </Card>
 
       {/* Tariff Plans */}
-      <Card title="Тарифные планы ГораСчёт">
+      <Card title="Тарифные планы ГораСчёт" actions={<Link href="/admin/billing" className="btn-sec btn-sm">Редактировать тарифы →</Link>}>
         <Table>
           <thead>
             <tr>
@@ -396,14 +398,14 @@ export default async function AdminSystemPage({
             </tr>
           </thead>
           <tbody>
-            {Object.values(PLANS).map((pl) => (
-              <tr key={pl.id}>
+            {billingPlans.map((pl) => (
+              <tr key={pl.id} className={pl.active ? "" : "opacity-55"}>
                 <td className="font-semibold">{pl.name}</td>
-                <td className="tabular-nums font-medium">{pl.priceRub.toLocaleString("ru-RU")} ₽</td>
-                <td className="tabular-nums text-xs">{limitText(pl.contracts)}</td>
-                <td className="tabular-nums text-xs">{limitText(pl.staff)}</td>
-                <td className="tabular-nums text-xs">{limitText(pl.cashboxes)}</td>
-                <td className="tabular-nums text-xs">{limitText(pl.investors)}</td>
+                <td className="tabular-nums font-medium">{pl.priceMonthlyRub.toLocaleString("ru-RU")} ₽</td>
+                <td className="tabular-nums text-xs">{formatLimitValue(pl.maxContracts)}</td>
+                <td className="tabular-nums text-xs">{formatLimitValue(pl.maxUsers)}</td>
+                <td className="tabular-nums text-xs">{formatLimitValue(pl.maxCashboxes)}</td>
+                <td className="tabular-nums text-xs">{formatLimitValue(pl.maxInvestors)}</td>
                 <td>
                   <div className="flex flex-wrap gap-1">
                     {pl.storefront && <Badge tone="green">Витрина</Badge>}

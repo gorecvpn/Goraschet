@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { canAccessExchange } from "@/lib/subscription";
+import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { calcP2pOffer, canCompanyMarkPaid, canCompanyOffer } from "@/lib/p2p";
 import { finalizeP2pDealToContract } from "@/lib/p2pFinalize";
 import { int, money, opt, percent } from "@/lib/form";
@@ -17,6 +18,15 @@ export async function submitP2pOfferAction(dealId: string, fd: FormData) {
     if (!deal) throw new Error("Заявка не найдена");
     if (!canCompanyOffer(deal.status)) {
       throw new Error("Заявка больше не принимает предложения");
+    }
+
+    const existingOffer = await prisma.p2pOffer.findUnique({ where: { dealId_orgId: { dealId, orgId: u.orgId } }, select: { id: true } });
+    if (!existingOffer) {
+      const [activeDealsCount, planLimits] = await Promise.all([
+        prisma.p2pOffer.count({ where: { orgId: u.orgId, status: { in: ["PENDING", "ACCEPTED"] } } }),
+        getPlanLimits(u.org.plan),
+      ]);
+      assertOptionalLimit(activeDealsCount, planLimits.maxDeals, "активных сделок Мурабаха");
     }
 
     const downPayment = money(fd, "downPayment");

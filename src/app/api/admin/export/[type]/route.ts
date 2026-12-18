@@ -4,6 +4,7 @@ import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
 import { toCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/dates";
 import { getPlan } from "@/lib/plans";
+import { INVOICE_STATUS_LABEL } from "@/lib/billing";
 import { effectiveStatus, STATUS_LABEL } from "@/lib/subscription";
 import { BILLING_MODEL_LABEL, P2P_DEAL_STATUS_LABEL, PLATFORM_FEE_STATUS_LABEL, formatPublicId, formatRuPhone } from "@/lib/p2p";
 import { VERIFICATION_LABEL, normalizeVerificationStatus } from "@/lib/passport";
@@ -227,6 +228,41 @@ export async function GET(_req: Request, { params }: { params: Promise<{ type: s
         ROLE_LABEL[x.role],
         x.active ? "Да" : "Нет",
         formatDate(x.createdAt),
+      ]),
+    ];
+  } else if (type === "invoices") {
+    const invoices = await prisma.subscriptionInvoice.findMany({
+      include: { org: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    rows = [
+      [
+        "Номер",
+        "Компания",
+        "Тариф",
+        "Период (мес.)",
+        "Сумма (₽)",
+        "Статус",
+        "Способ оплаты",
+        "Оплатить до",
+        "Оплачен",
+        "Комментарий",
+        "Создал админ",
+        "Создан",
+      ],
+      ...invoices.map((inv) => [
+        inv.number,
+        inv.org.name,
+        inv.planCode,
+        inv.periodMonths,
+        inv.amountRub,
+        INVOICE_STATUS_LABEL[inv.status] ?? inv.status,
+        inv.paymentMethod ?? "",
+        inv.dueAt ? formatDate(inv.dueAt) : "",
+        inv.paidAt ? formatDate(inv.paidAt) : "",
+        inv.comment ?? "",
+        inv.createdByAdminEmail ?? "",
+        formatDate(inv.createdAt),
       ]),
     ];
   } else {

@@ -23,7 +23,23 @@ import { audit } from "@/lib/audit";
 import { bool, opt, optDate, optMoney, percent, str } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
 import { PLANS } from "@/lib/plans";
+import {
+  computeNewSubscriptionEnd,
+  ensureDefaultBillingPlans,
+  generateNextInvoiceNumber,
+  normalizePlanCode,
+} from "@/lib/billing";
+import { addDays } from "@/lib/dates";
 import { isValidPin } from "@/lib/p2p";
+
+async function assertValidPlanCode(code: string): Promise<string> {
+  const normalized = code.trim().toLowerCase();
+  if (!normalized) throw new Error("Неверный тариф");
+  if (normalized in PLANS) return normalized;
+  const dbPlan = await prisma.billingPlan.findUnique({ where: { code: normalized }, select: { code: true } });
+  if (!dbPlan) throw new Error("Неверный тариф");
+  return dbPlan.code;
+}
 
 function safeBack(raw: string | null | undefined, fallback: string): string {
   const s = (raw ?? "").trim();
@@ -398,7 +414,7 @@ export async function updateSubscription(orgId: string, fd: FormData) {
       const status = str(fd, "status") as SubscriptionStatus;
       if (!["TRIAL", "ACTIVE", "EXPIRED", "BLOCKED"].includes(status)) throw new Error("Неверный статус");
       const plan = str(fd, "plan");
-      if (!(plan in PLANS)) throw new Error("Неверный тариф");
+      await assertValidPlanCode(plan);
       const paidUntil = optDate(fd, "paidUntil");
       const trialEndsAt = optDate(fd, "trialEndsAt");
       const billingModel = (opt(fd, "billingModel") ?? "SUBSCRIPTION") as BillingModel;
@@ -756,7 +772,7 @@ export async function adminCreateCompany(fd: FormData) {
       if (password.length < 6) throw new Error("Пароль — минимум 6 символов");
       const phone = opt(fd, "phone");
       const plan = opt(fd, "plan") ?? "start";
-      if (!(plan in PLANS)) throw new Error("Неверный тариф");
+      await assertValidPlanCode(plan);
       const status = (opt(fd, "status") ?? "TRIAL") as SubscriptionStatus;
       if (!["TRIAL", "ACTIVE", "EXPIRED", "BLOCKED"].includes(status)) throw new Error("Неверный статус");
       const billingModel = (opt(fd, "billingModel") ?? "SUBSCRIPTION") as BillingModel;
@@ -767,7 +783,8 @@ export async function adminCreateCompany(fd: FormData) {
       const exchangeVerified = bool(fd, "exchangeVerified");
       if (await prisma.user.findUnique({ where: { email } })) throw new Error("Пользователь с таким e-mail уже есть");
       const code = await makeUniqueOrgCode(name, opt(fd, "slug"));
-      const trialDays = parseInt(process.env.TRIAL_DAYS ?? "7", 10) || 7;
+      const dbPlan = await prisma.billingPlan.findUnique({ where: { code: plan.toLowerCase() }, select: { trialDays: true } });
+      const trialDays = dbPlan?.trialDays ?? (parseInt(process.env.TRIAL_DAYS ?? "14", 10) || 14);
       const passwordHash = await hashPassword(password);
       const org = await prisma.$transaction(async (tx) => {
         const o = await tx.organization.create({
@@ -1070,5 +1087,337 @@ export async function adminAddBlacklistEntry(fd: FormData) {
       revalidateAdmin();
     },
     { ok: "Запись добавлена в чёрный список" },
+  );
+}
+
+// ───────────────────────── Тарифы и биллинг ─────────────────────────
+
+function parseOptionalNonNegInt(fd: FormData, key: string, label: string): number | null {
+  const raw = opt(fd, key);
+  if (raw == null) return null;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0) throw new Error(label + ": укажите целое число ≥ 0 или оставьте пустым для безлимита");
+  return n;
+}
+
+function parseNonNegInt(fd: FormData, key: string, label: string, def = 0): number {
+  const raw = opt(fd, key);
+  if (raw == null) return def;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0) throw new Error(label + ": укажите целое число ≥ 0");
+  return n;
+}
+
+export async function adminCreateBillingPlan(fd: FormData) {
+  return adminAct(
+    "/admin/billing?tab=plans",
+    async (admin) => {
+      await ensureDefaultBillingPlans();
+      const rawCode = str(fd, "code");
+      const code = normalizePlanCode(rawCode);
+      if (!code || code.length < 2 || code.length > 32) {
+        throw new Error("Код тарифа — от 2 до 32 латинских символов, цифр или _");
+      }
+      const existing = await prisma.billingPlan.findUnique({ where: { code }, select: { id: true } });
+      if (existing) throw new Error("Тариф с кодом «" + code + "» уже существует");
+
+      const name = str(fd, "name");
+      const description = opt(fd, "description");
+      const priceMonthlyRub = parseNonNegInt(fd, "priceMonthlyRub", "Цена в месяц", 0);
+      const priceYearlyRub = parseNonNegInt(fd, "priceYearlyRub", "Цена в год", 0);
+      const trialDays = parseNonNegInt(fd, "trialDays", "Срок триала", 14);
+      const maxContracts = parseOptionalNonNegInt(fd, "maxContracts", "Лимит договоров");
+      const maxUsers = parseOptionalNonNegInt(fd, "maxUsers", "Лимит сотрудников");
+      const maxDeals = parseOptionalNonNegInt(fd, "maxDeals", "Лимит сделок Мурабаха");
+      const maxEntities = parseOptionalNonNegInt(fd, "maxEntities", "Лимит юрлиц/ИП");
+      const maxCashboxes = parseOptionalNonNegInt(fd, "maxCashboxes", "Лимит касс");
+      const maxInvestors = parseOptionalNonNegInt(fd, "maxInvestors", "Лимит инвесторов");
+      const featuresText = opt(fd, "featuresText");
+      const sortOrder = parseNonNegInt(fd, "sortOrder", "Порядок сортировки", 100);
+      const storefront = bool(fd, "storefront");
+      const api = bool(fd, "api");
+      const autoReminders = bool(fd, "autoReminders");
+      const active = bool(fd, "active");
+
+      const plan = await prisma.billingPlan.create({
+        data: {
+          code,
+          name,
+          description,
+          priceMonthlyRub,
+          priceYearlyRub,
+          trialDays,
+          maxContracts,
+          maxUsers,
+          maxDeals,
+          maxEntities,
+          maxCashboxes,
+          maxInvestors,
+          storefront,
+          api,
+          autoReminders,
+          featuresText,
+          sortOrder,
+          active,
+        },
+      });
+      await auditAdmin(admin, null, "admin.plan.create", "billing_plan", plan.id, {
+        code,
+        name,
+        priceMonthlyRub,
+        priceYearlyRub,
+      });
+      revalidateAdmin();
+      revalidatePath("/settings");
+    },
+    { ok: "Тарифный план создан" },
+  );
+}
+
+export async function adminSaveBillingPlan(planId: string, fd: FormData) {
+  return adminAct(
+    "/admin/billing?tab=plans",
+    async (admin) => {
+      const existing = await prisma.billingPlan.findUnique({ where: { id: planId } });
+      if (!existing) throw new Error("Тариф не найден");
+
+      const name = str(fd, "name");
+      const description = opt(fd, "description");
+      const priceMonthlyRub = parseNonNegInt(fd, "priceMonthlyRub", "Цена в месяц", existing.priceMonthlyRub);
+      const priceYearlyRub = parseNonNegInt(fd, "priceYearlyRub", "Цена в год", existing.priceYearlyRub);
+      const trialDays = parseNonNegInt(fd, "trialDays", "Срок триала", existing.trialDays);
+      const maxContracts = parseOptionalNonNegInt(fd, "maxContracts", "Лимит договоров");
+      const maxUsers = parseOptionalNonNegInt(fd, "maxUsers", "Лимит сотрудников");
+      const maxDeals = parseOptionalNonNegInt(fd, "maxDeals", "Лимит сделок Мурабаха");
+      const maxEntities = parseOptionalNonNegInt(fd, "maxEntities", "Лимит юрлиц/ИП");
+      const maxCashboxes = parseOptionalNonNegInt(fd, "maxCashboxes", "Лимит касс");
+      const maxInvestors = parseOptionalNonNegInt(fd, "maxInvestors", "Лимит инвесторов");
+      const featuresText = opt(fd, "featuresText");
+      const sortOrder = parseNonNegInt(fd, "sortOrder", "Порядок сортировки", existing.sortOrder);
+      const storefront = bool(fd, "storefront");
+      const api = bool(fd, "api");
+      const autoReminders = bool(fd, "autoReminders");
+      const active = bool(fd, "active");
+
+      await prisma.billingPlan.update({
+        where: { id: planId },
+        data: {
+          name,
+          description,
+          priceMonthlyRub,
+          priceYearlyRub,
+          trialDays,
+          maxContracts,
+          maxUsers,
+          maxDeals,
+          maxEntities,
+          maxCashboxes,
+          maxInvestors,
+          storefront,
+          api,
+          autoReminders,
+          featuresText,
+          sortOrder,
+          active,
+        },
+      });
+      await auditAdmin(admin, null, "admin.plan.update", "billing_plan", planId, {
+        code: existing.code,
+        name,
+        priceMonthlyRub,
+        priceYearlyRub,
+        maxContracts,
+        maxUsers,
+        maxDeals,
+        active,
+      });
+      revalidateAdmin();
+      revalidatePath("/settings");
+    },
+    { ok: "Тарифный план обновлён" },
+  );
+}
+
+export async function adminDeleteBillingPlan(planId: string) {
+  return adminAct(
+    "/admin/billing?tab=plans",
+    async (admin) => {
+      const plan = await prisma.billingPlan.findUnique({ where: { id: planId } });
+      if (!plan) throw new Error("Тариф не найден");
+      const assignedCount = await prisma.organization.count({
+        where: { plan: { equals: plan.code, mode: "insensitive" } },
+      });
+      if (assignedCount > 0) {
+        throw new Error("Нельзя удалить тариф «" + plan.name + "»: на нём сейчас " + assignedCount + " компаний");
+      }
+      await prisma.billingPlan.delete({ where: { id: planId } });
+      await auditAdmin(admin, null, "admin.plan.delete", "billing_plan", planId, {
+        code: plan.code,
+        name: plan.name,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Тарифный план удалён" },
+  );
+}
+
+export async function adminCreateInvoice(fd: FormData) {
+  const back = safeBack(opt(fd, "returnTo"), "/admin/billing?tab=invoices");
+  return adminAct(
+    back,
+    async (admin) => {
+      const orgId = str(fd, "orgId");
+      const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+      if (!org) throw new Error("Компания не найдена");
+
+      const planCode = await assertValidPlanCode(str(fd, "planCode"));
+      const periodMonths = parseNonNegInt(fd, "periodMonths", "Период (мес.)", 1);
+      if (periodMonths < 1 || periodMonths > 60) throw new Error("Период — от 1 до 60 месяцев");
+
+      const amountRub = parseNonNegInt(fd, "amountRub", "Сумма (₽)", 0);
+      if (amountRub < 0) throw new Error("Сумма не может быть отрицательной");
+
+      const dueAt = optDate(fd, "dueAt");
+      const paymentMethod = opt(fd, "paymentMethod");
+      const comment = opt(fd, "comment");
+      const number = await generateNextInvoiceNumber();
+
+      const inv = await prisma.subscriptionInvoice.create({
+        data: {
+          number,
+          orgId,
+          planCode,
+          amountRub,
+          periodMonths,
+          status: "PENDING",
+          paymentMethod,
+          dueAt,
+          comment,
+          createdByAdminEmail: admin.email,
+        },
+      });
+      await auditAdmin(admin, orgId, "admin.invoice.create", "subscription_invoice", inv.id, {
+        number: inv.number,
+        planCode,
+        amountRub,
+        periodMonths,
+        paymentMethod,
+      });
+      revalidateAdmin();
+      revalidatePath("/settings");
+    },
+    { ok: "Счёт выставлен" },
+  );
+}
+
+export async function adminMarkInvoicePaid(invoiceId: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/billing?tab=invoices");
+  return adminAct(
+    back,
+    async (admin) => {
+      const now = new Date();
+      const result = await prisma.$transaction(async (tx) => {
+        const inv = await tx.subscriptionInvoice.findUnique({
+          where: { id: invoiceId },
+          include: { org: { select: { id: true, name: true, paidUntil: true, plan: true, subscriptionStatus: true } } },
+        });
+        if (!inv) throw new Error("Счёт не найден");
+        if (inv.status === "PAID") throw new Error("Счёт уже отмечен оплаченным");
+        if (inv.status === "CANCELED") throw new Error("Отменённый счёт нельзя отметить оплаченным");
+
+        const nextPaidUntil = computeNewSubscriptionEnd(inv.org.paidUntil, inv.periodMonths, now);
+
+        await tx.subscriptionInvoice.update({
+          where: { id: inv.id },
+          data: { status: "PAID", paidAt: now },
+        });
+        await tx.organization.update({
+          where: { id: inv.orgId },
+          data: {
+            plan: inv.planCode,
+            subscriptionStatus: "ACTIVE",
+            paidUntil: nextPaidUntil,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            orgId: inv.orgId,
+            userId: null,
+            action: "admin.invoice.paid",
+            entity: "subscription_invoice",
+            entityId: inv.id,
+            details: {
+              number: inv.number,
+              planCode: inv.planCode,
+              amountRub: inv.amountRub,
+              periodMonths: inv.periodMonths,
+              paidUntil: nextPaidUntil.toISOString(),
+              adminId: admin.id,
+              adminEmail: admin.email,
+              by: admin.email,
+            },
+          },
+        });
+        return { number: inv.number, orgName: inv.org.name };
+      });
+      revalidateAdmin();
+      revalidatePath("/settings");
+      void result;
+    },
+    { ok: "Счёт оплачен, подписка компании продлена" },
+  );
+}
+
+export async function adminCancelInvoice(invoiceId: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/billing?tab=invoices");
+  return adminAct(
+    back,
+    async (admin) => {
+      const inv = await prisma.subscriptionInvoice.findUnique({ where: { id: invoiceId } });
+      if (!inv) throw new Error("Счёт не найден");
+      if (inv.status !== "PENDING") throw new Error("Отменить можно только ожидающий оплаты счёт");
+      await prisma.subscriptionInvoice.update({
+        where: { id: inv.id },
+        data: { status: "CANCELED" },
+      });
+      await auditAdmin(admin, inv.orgId, "admin.invoice.cancel", "subscription_invoice", inv.id, {
+        number: inv.number,
+        amountRub: inv.amountRub,
+      });
+      revalidateAdmin();
+      revalidatePath("/settings");
+    },
+    { ok: "Счёт отменён" },
+  );
+}
+
+export async function adminExtendOrg30Days(orgId: string, returnTo?: string) {
+  const back = safeBack(returnTo, "/admin/billing?tab=expiring");
+  return adminAct(
+    back,
+    async (admin) => {
+      const org = await prisma.organization.findUnique({
+        where: { id: orgId },
+        select: { id: true, name: true, paidUntil: true, subscriptionStatus: true },
+      });
+      if (!org) throw new Error("Компания не найдена");
+      const now = new Date();
+      const base = org.paidUntil && org.paidUntil.getTime() > now.getTime() ? org.paidUntil : now;
+      const nextPaidUntil = addDays(new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate())), 30);
+      await prisma.organization.update({
+        where: { id: orgId },
+        data: {
+          subscriptionStatus: "ACTIVE",
+          paidUntil: nextPaidUntil,
+        },
+      });
+      await auditAdmin(admin, orgId, "admin.org.extend", "organization", orgId, {
+        days: 30,
+        paidUntil: nextPaidUntil.toISOString(),
+      });
+      revalidateAdmin();
+      revalidatePath("/settings");
+    },
+    { ok: "Подписка продлена на 30 дней" },
   );
 }

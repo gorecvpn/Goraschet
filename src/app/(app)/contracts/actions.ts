@@ -10,7 +10,7 @@ import { autoFundContract } from "@/lib/funding";
 import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
 import { recalcContract } from "@/lib/contracts";
 import { checkBlacklist } from "@/lib/blacklist";
-import { getPlan, assertLimit } from "@/lib/plans";
+import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { addPayment, deletePayment, payoff, rescheduleItem, postponeSchedule, changePayDay, forgiveRest } from "@/lib/payments";
 import { emitEvent } from "@/lib/webhooks";
 import { requireUser } from "@/lib/auth";
@@ -35,7 +35,8 @@ export async function createContract(fd: FormData) {
     const client = await prisma.client.findFirst({ where: { id: str(fd, "clientId"), ...clientScope(u) } });
     if (!client) throw new Error("Клиент не найден");
     const activeCount = await prisma.contract.count({ where: { orgId: u.orgId, status: "ACTIVE" } });
-    assertLimit(activeCount, getPlan(u.org.plan).contracts, "активных договоров");
+    const planLimits = await getPlanLimits(u.org.plan);
+    assertOptionalLimit(activeCount, planLimits.maxContracts, "активных договоров");
     if (u.org.blacklistEnabled && !bool(fd, "ackBlacklist")) {
       const hits = (await checkBlacklist(u.orgId, client.phone, client.passport)).filter((h) => !h.own);
       if (hits.length) throw new Error("Клиент в общем чёрном списке (" + hits.length + "). Отметьте «Понимаю риск», чтобы всё равно оформить договор.");

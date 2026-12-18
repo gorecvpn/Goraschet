@@ -7,7 +7,7 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { daysLeft, effectiveStatus, STATUS_LABEL } from "@/lib/subscription";
-import { getPlan, PLANS } from "@/lib/plans";
+import { getBillingPlans, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/billing";
 import { formatDate, formatDateTime, toISODate } from "@/lib/dates";
 import { formatBp, formatRub } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
@@ -26,6 +26,8 @@ import {
   adminDeleteUser,
   adminUpdateCompanyInfo,
   adminUpdateFeeStatus,
+  adminCancelInvoice,
+  adminMarkInvoicePaid,
   adminUpdateStaffUser,
   toggleOrgStatus,
   updateSubscription,
@@ -79,6 +81,9 @@ export default async function AdminCompanyDetailPage({
     murabahaDeals,
     fees,
     auditLogs,
+    billingPlans,
+    planLimits,
+    invoices,
   ] = await Promise.all([
     prisma.contract.aggregate({ where: { orgId: id }, _sum: { total: true, price: true, markup: true } }),
     prisma.contract.aggregate({ where: { orgId: id, status: "ACTIVE" }, _count: { id: true }, _sum: { total: true } }),
@@ -123,6 +128,13 @@ export default async function AdminCompanyDetailPage({
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
+    getBillingPlans({ includeInactive: true }),
+    getPlanLimits(org.plan),
+    prisma.subscriptionInvoice.findMany({
+      where: { orgId: id },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
   ]);
 
   const st = effectiveStatus(org);
@@ -142,7 +154,7 @@ export default async function AdminCompanyDetailPage({
         subtitle={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={st === "ACTIVE" ? "green" : st === "TRIAL" ? "blue" : "red"}>{STATUS_LABEL[st]}</Badge>
-            <Badge tone="slate">{getPlan(org.plan).name}</Badge>
+            <Badge tone="slate">{planLimits.name}</Badge>
             <Badge tone="slate">{BILLING_MODEL_LABEL[org.billingModel]}</Badge>
             {org.exchangeEnabled && <Badge tone="blue">Биржа Мурабаха</Badge>}
             {org.exchangeVerified && <Badge tone="green">Верифицирована</Badge>}
@@ -263,10 +275,10 @@ export default async function AdminCompanyDetailPage({
               </label>
               <label className="text-xs">
                 <span className="muted">Тариф</span>
-                <select name="plan" defaultValue={org.plan in PLANS ? org.plan : "business"} className="input mt-1">
-                  {Object.values(PLANS).map((pl) => (
-                    <option key={pl.id} value={pl.id}>
-                      {pl.name} ({pl.priceRub.toLocaleString("ru-RU")} ₽/мес)
+                <select name="plan" defaultValue={billingPlans.some((p) => p.code === org.plan) ? org.plan : planLimits.code} className="input mt-1">
+                  {billingPlans.map((pl) => (
+                    <option key={pl.code} value={pl.code}>
+                      {pl.name} ({pl.priceMonthlyRub.toLocaleString("ru-RU")} ₽/мес)
                     </option>
                   ))}
                 </select>
@@ -464,6 +476,77 @@ export default async function AdminCompanyDetailPage({
           )}
         </Card>
       </div>
+
+      {/* Subscription Invoices */}
+      <Card
+        title={"Счета на подписку (" + invoices.length + ")"}
+        actions={
+          <Link href={"/admin/billing?tab=invoices&orgId=" + org.id} className="btn btn-sm">
+            + Выставить счёт
+          </Link>
+        }
+      >
+        {invoices.length === 0 ? (
+          <Empty>Счетов на подписку для этой компании пока нет</Empty>
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                <th>Номер</th>
+                <th>Тариф</th>
+                <th>Период</th>
+                <th>Сумма</th>
+                <th>Способ</th>
+                <th>Статус</th>
+                <th>Дата</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((inv) => {
+                const pl = billingPlans.find((p) => p.code === inv.planCode.toLowerCase());
+                return (
+                  <tr key={inv.id}>
+                    <td className="font-mono text-xs font-semibold">{inv.number}</td>
+                    <td className="text-xs">{pl ? pl.name : inv.planCode}</td>
+                    <td className="text-xs tabular-nums">{inv.periodMonths} мес.</td>
+                    <td className="font-semibold tabular-nums whitespace-nowrap">
+                      {inv.amountRub.toLocaleString("ru-RU")} ₽
+                    </td>
+                    <td className="text-xs">{inv.paymentMethod ?? "—"}</td>
+                    <td>
+                      <Badge tone={inv.status === "PAID" ? "green" : inv.status === "PENDING" ? "amber" : "slate"}>
+                        {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
+                      </Badge>
+                    </td>
+                    <td className="text-xs">
+                      {inv.status === "PAID" && inv.paidAt
+                        ? "Оплачен " + formatDate(inv.paidAt)
+                        : inv.dueAt
+                          ? "До " + formatDate(inv.dueAt)
+                          : formatDate(inv.createdAt)}
+                    </td>
+                    <td className="text-right">
+                      {inv.status === "PENDING" && (
+                        <div className="flex justify-end gap-1.5">
+                          <form action={adminMarkInvoicePaid.bind(null, inv.id, returnTo)}>
+                            <SubmitButton className="btn btn-sm">Оплачено</SubmitButton>
+                          </form>
+                          <form action={adminCancelInvoice.bind(null, inv.id, returnTo)}>
+                            <SubmitButton className="btn-sec btn-sm" confirm={"Отменить счёт " + inv.number + "?"}>
+                              Отменить
+                            </SubmitButton>
+                          </form>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        )}
+      </Card>
 
       {/* Platform Fees */}
       <Card title={"Начисления комиссий платформы (" + fees.length + ")"}>

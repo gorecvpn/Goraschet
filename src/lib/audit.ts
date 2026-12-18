@@ -99,4 +99,11 @@ export const ACTION_LABEL: Record<string, string> = {
   "admin.webhook.disable": "Вебхук отключён администратором",
   "admin.webhook.delete": "Вебхук удалён администратором",
   "admin.blacklist.add": "Админ добавил запись в чёрный список",
+  "admin.plan.create": "Админ создал тарифный план",
+  "admin.plan.update": "Админ обновил тарифный план",
+  "admin.plan.delete": "Админ удалил тарифный план",
+  "admin.invoice.create": "Админ выставил счёт компании",
+  "admin.invoice.paid": "Админ отметил счёт оплаченным",
+  "admin.invoice.cancel": "Админ отменил счёт",
+  "admin.org.extend": "Админ продлил подписку компании",
 };

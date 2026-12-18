@@ -10,7 +10,7 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { DEFAULT_TEMPLATE, TEMPLATE_VARS } from "@/lib/contractTemplate";
 import { effectiveStatus, daysLeft, STATUS_LABEL } from "@/lib/subscription";
-import { getPlan, limitText } from "@/lib/plans";
+import { formatLimitValue, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/billing";
 import { appUrl } from "@/lib/url";
 import type { Tariff } from "@prisma/client";
 import { saveOrg, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
@@ -41,13 +41,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const u = await requireUser(["OWNER"]);
   const org = u.org;
-  const [tariffs, keys, hooks, deliveries] = await Promise.all([
+  const [tariffs, keys, hooks, deliveries, plan, invoices] = await Promise.all([
     prisma.tariff.findMany({ where: { orgId: org.id }, orderBy: { minMonths: "asc" } }),
     prisma.apiKey.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" } }),
     prisma.webhook.findMany({ where: { orgId: org.id } }),
     prisma.webhookDelivery.findMany({ where: { webhook: { orgId: org.id } }, orderBy: { createdAt: "desc" }, take: 15 }),
+    getPlanLimits(org.plan),
+    prisma.subscriptionInvoice.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
-  const plan = getPlan(org.plan);
   const st = effectiveStatus(org);
   return (
     <div className="space-y-4">
@@ -76,13 +77,52 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </Card>
 
-      <Card title="Подписка" className="scroll-mt-20" actions={<span id="subscription" />}>
+      <Card title="Подписка и счета" className="scroll-mt-20" actions={<span id="subscription" />}>
         <div className="grid gap-3 text-sm sm:grid-cols-3">
           <div><div className="muted text-xs">Статус</div><Badge tone={st === "ACTIVE" ? "green" : st === "TRIAL" ? "amber" : "red"}>{STATUS_LABEL[st]}</Badge> {daysLeft(org) !== null && <span className="muted">осталось {daysLeft(org)} дн.</span>}</div>
-          <div><div className="muted text-xs">Тариф</div>{plan.name} · {plan.priceRub.toLocaleString("ru-RU")} ₽/мес</div>
+          <div><div className="muted text-xs">Тариф</div>{plan.name} · {plan.priceMonthlyRub.toLocaleString("ru-RU")} ₽/мес</div>
           <div><div className="muted text-xs">Действует до</div>{formatDate(st === "TRIAL" ? org.trialEndsAt : org.paidUntil)}</div>
         </div>
-        <p className="muted mt-3 text-sm">Лимиты: активных договоров {limitText(plan.contracts)}, сотрудников {limitText(plan.staff)}, касс {limitText(plan.cashboxes)}, инвесторов {limitText(plan.investors)}; витрина — {plan.storefront ? "да" : "нет"}, API — {plan.api ? "да" : "нет"}, автонапоминания — {plan.autoReminders ? "да" : "нет"}. Продление и смену тарифа выполняет администратор платформы. Выгрузка данных доступна всегда.</p>
+        <p className="muted mt-3 text-sm">Лимиты: активных договоров — {formatLimitValue(plan.maxContracts)}, сотрудников — {formatLimitValue(plan.maxUsers)}, сделок Мурабаха — {formatLimitValue(plan.maxDeals)}, касс — {formatLimitValue(plan.maxCashboxes)}, инвесторов — {formatLimitValue(plan.maxInvestors)}; витрина — {plan.storefront ? "да" : "нет"}, API — {plan.api ? "да" : "нет"}, автонапоминания — {plan.autoReminders ? "да" : "нет"}. Продление и смену тарифа выполняет администратор платформы. Выгрузка данных доступна всегда.</p>
+        {invoices.length > 0 && (
+          <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Счета на подписку</div>
+            <Table>
+              <thead>
+                <tr>
+                  <th>Номер</th>
+                  <th>Период</th>
+                  <th>Сумма</th>
+                  <th>Статус</th>
+                  <th>Срок / оплата</th>
+                  <th>Комментарий</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="font-mono text-xs font-semibold">{inv.number}</td>
+                    <td className="text-xs">{inv.periodMonths} мес.</td>
+                    <td className="font-semibold tabular-nums whitespace-nowrap">{inv.amountRub.toLocaleString("ru-RU")} ₽</td>
+                    <td>
+                      <Badge tone={inv.status === "PAID" ? "green" : inv.status === "PENDING" ? "amber" : "slate"}>
+                        {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
+                      </Badge>
+                    </td>
+                    <td className="text-xs">
+                      {inv.status === "PAID" && inv.paidAt
+                        ? "Оплачен " + formatDate(inv.paidAt)
+                        : inv.dueAt
+                          ? "До " + formatDate(inv.dueAt)
+                          : formatDate(inv.createdAt)}
+                    </td>
+                    <td className="muted text-xs">{inv.comment ?? (inv.paymentMethod ?? "—")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+        )}
       </Card>
 
       <Card title="Тарифы наценки" className="scroll-mt-20" actions={<><span id="tariffs" /><Modal trigger="+ Тариф" title="Новый тариф"><form action={saveTariff.bind(null, null)}><TariffFields /></form></Modal></>}>

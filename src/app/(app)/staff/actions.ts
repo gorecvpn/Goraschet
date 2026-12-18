@@ -5,7 +5,7 @@ import { audit } from "@/lib/audit";
 import { hashPassword } from "@/lib/auth";
 import { str, opt, money, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
-import { getPlan, assertLimit } from "@/lib/plans";
+import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import type { Role } from "@prisma/client";
 
 const role = (v: string | null): Role => (v === "OWNER" || v === "CASHIER" || v === "COLLECTOR" ? v : "MANAGER");
@@ -14,7 +14,7 @@ export async function createUser(fd: FormData) {
   return act("/staff", async (u) => {
     const n = await prisma.user.count({ where: { orgId: u.orgId, active: true, role: { not: "OWNER" } } });
     const r = role(opt(fd, "role"));
-    if (r !== "OWNER") assertLimit(n, getPlan(u.org.plan).staff, "сотрудников");
+    if (r !== "OWNER") assertOptionalLimit(n, (await getPlanLimits(u.org.plan)).maxUsers, "сотрудников");
     const email = str(fd, "email").toLowerCase();
     const pw = str(fd, "password");
     if (pw.length < 8) throw new Error("Пароль — не короче 8 символов");
@@ -31,7 +31,7 @@ export async function updateUser(id: string, fd: FormData) {
     if (x.id === u.id && (r !== "OWNER" || !active)) throw new Error("Нельзя снять с себя права владельца или отключить себя");
     if (active && !x.active && r !== "OWNER") {
       const n = await prisma.user.count({ where: { orgId: u.orgId, active: true, role: { not: "OWNER" } } });
-      assertLimit(n, getPlan(u.org.plan).staff, "сотрудников");
+      assertOptionalLimit(n, (await getPlanLimits(u.org.plan)).maxUsers, "сотрудников");
     }
     const pw = opt(fd, "password");
     if (pw && pw.length < 8) throw new Error("Пароль — не короче 8 символов");

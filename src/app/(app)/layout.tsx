@@ -4,7 +4,8 @@ import { navFor, NavLinks } from "@/components/Nav";
 import { NavLink } from "@/components/NavLink";
 import { MobileMenu } from "@/components/MobileMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { effectiveStatus, daysLeft, STATUS_LABEL } from "@/lib/subscription";
+import { computeSubscriptionStatus, getPlanLimits } from "@/lib/billing";
+import { formatDate } from "@/lib/dates";
 import { ROLE_LABEL, inboxScope } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { logoutAction } from "../(auth)/actions";
@@ -14,20 +15,48 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   const items = navFor(u.role);
-  const [unread, openExchange] = await Promise.all([
+  const [unread, openExchange, planLimits, pendingInvoices] = await Promise.all([
     u.role === "CASHIER" ? Promise.resolve(0) : prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } }),
     u.role === "OWNER" || u.role === "MANAGER" ? prisma.p2pDeal.count({ where: { status: "OPEN_FOR_OFFERS" } }) : Promise.resolve(0),
+    getPlanLimits(u.org.plan),
+    u.role === "OWNER" ? prisma.subscriptionInvoice.count({ where: { orgId: u.orgId, status: "PENDING" } }) : Promise.resolve(0),
   ]);
   const badges = { "/inbox": unread, "/exchange": openExchange };
-  const st = effectiveStatus(u.org);
-  const left = daysLeft(u.org);
+  const sub = computeSubscriptionStatus(u.org);
+  const pendingNote = pendingInvoices > 0 ? " Ожидает оплаты счетов: " + pendingInvoices + "." : "";
   const banner =
-    st === "EXPIRED" || st === "BLOCKED"
-      ? { tone: "bg-rose-600", text: STATUS_LABEL[st] + ": доступны просмотр и выгрузка данных. Для продления обратитесь к администратору." }
-      : st === "TRIAL"
-        ? { tone: "bg-[#0e3627]", text: "Пробный период: осталось " + left + " дн." }
-        : left !== null && left <= 5
-          ? { tone: "bg-amber-600", text: "Подписка заканчивается через " + left + " дн." }
+    sub.state === "expired"
+      ? {
+          tone: "bg-rose-600",
+          text:
+            "Срок действия тарифа «" +
+            planLimits.name +
+            "» истёк" +
+            (sub.endsAt ? " " + formatDate(sub.endsAt) : "") +
+            ". Обратитесь к администратору для продления подписки." +
+            pendingNote,
+          showLink: u.role === "OWNER",
+        }
+      : sub.state === "expiring_soon"
+        ? {
+            tone: "bg-amber-600",
+            text:
+              (sub.isTrial ? "Пробный период по тарифу «" : "Подписка по тарифу «") +
+              planLimits.name +
+              "» заканчивается через " +
+              (sub.daysLeft ?? 0) +
+              " дн." +
+              (sub.endsAt ? " (до " + formatDate(sub.endsAt) + ")" : "") +
+              ". Свяжитесь с поддержкой или продлите тариф, чтобы сохранить доступ ко всем функциям." +
+              pendingNote,
+            showLink: u.role === "OWNER",
+          }
+        : sub.state === "trial"
+          ? {
+              tone: "bg-[#0e3627]",
+              text: "Пробный период («" + planLimits.name + "»): осталось " + (sub.daysLeft ?? 0) + " дн.",
+              showLink: false,
+            }
           : null;
 
   const userBox = (
@@ -81,8 +110,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </header>
 
         {banner && (
-          <div className={"no-print mx-3 mt-2 rounded-2xl px-4 py-2 text-center text-xs font-medium text-white shadow-sm md:mx-6 md:mt-3 " + banner.tone}>
-            {banner.text}
+          <div className={"no-print mx-3 mt-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl px-4 py-2 text-center text-xs font-medium text-white shadow-sm md:mx-6 md:mt-3 " + banner.tone}>
+            <span>{banner.text}</span>
+            {banner.showLink && (
+              <Link href="/settings#subscription" className="underline underline-offset-2 font-semibold hover:opacity-90">
+                Счета и подписка →
+              </Link>
+            )}
           </div>
         )}
 

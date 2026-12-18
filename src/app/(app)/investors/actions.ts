@@ -6,12 +6,12 @@ import { str, opt, money, percent, date, bool } from "@/lib/form";
 import { loadInvestorBooks } from "@/lib/funding";
 import { summarizeInvestor } from "@/lib/investors";
 import { normalizePhone } from "@/lib/normalize";
-import { getPlan, assertLimit } from "@/lib/plans";
+import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 
 export async function createInvestor(fd: FormData) {
   return act("/investors", async (u) => {
     const n = await prisma.investor.count({ where: { orgId: u.orgId } });
-    assertLimit(n, getPlan(u.org.plan).investors, "инвесторов");
+    assertOptionalLimit(n, (await getPlanLimits(u.org.plan)).maxInvestors, "инвесторов");
     const share = opt(fd, "share") == null ? u.org.investorDefaultShareBp : percent(fd, "share");
     if (share < 0 || share > 10000) throw new Error("Доля — от 0 до 100%");
     const i = await prisma.investor.create({ data: { orgId: u.orgId, name: str(fd, "name"), phone: opt(fd, "phone") ? normalizePhone(opt(fd, "phone")) : null, profitShareBp: share, notes: opt(fd, "notes"), ...investorExtras(fd) } });

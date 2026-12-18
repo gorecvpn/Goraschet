@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { prisma } from "@/lib/db";
+import { computeSubscriptionStatus } from "@/lib/billing";
 import { AdminMobileMenu, AdminNavLinks } from "@/components/AdminShell";
 import { NavLink } from "@/components/NavLink";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -20,17 +21,27 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
-  const [companiesCount, activeDealsCount, pendingPeopleCount, unpaidFeesCount] = await Promise.all([
-    prisma.organization.count(),
+  const [orgsForBilling, activeDealsCount, pendingPeopleCount, unpaidFeesCount, pendingInvoicesCount] = await Promise.all([
+    prisma.organization.findMany({
+      select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
+    }),
     prisma.p2pDeal.count({
       where: { status: { in: ["WAITING_SELLER", "OPEN_FOR_OFFERS", "COMPANY_SELECTED"] } },
     }),
     prisma.personAccount.count({ where: { verificationStatus: "PENDING" } }),
     prisma.platformFeeAccrual.count({ where: { status: "UNPAID" } }),
+    prisma.subscriptionInvoice.count({ where: { status: "PENDING" } }),
   ]);
 
+  const now = new Date();
+  const urgentSubscriptionsCount = orgsForBilling.filter((o) => {
+    const s = computeSubscriptionStatus(o, now).state;
+    return s === "expiring_soon" || s === "expired";
+  }).length;
+
   const badges: Record<string, number> = {
-    "/admin/companies": companiesCount,
+    "/admin/companies": orgsForBilling.length,
+    "/admin/billing": pendingInvoicesCount + urgentSubscriptionsCount,
     "/admin/deals": activeDealsCount,
     "/admin/people": pendingPeopleCount,
     "/admin/revenue": unpaidFeesCount,
