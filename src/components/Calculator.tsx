@@ -17,7 +17,6 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
   const [term, setTerm] = useState(6);
   const [useTariff, setUseTariff] = useState(tariffs.length > 0);
   const [rate, setRate] = useState("4");
-  const [period, setPeriod] = useState<MarkupPeriodT>("MONTH");
   const [base, setBase] = useState<MarkupBaseT>("REMAINDER");
   const [roundTo, setRoundTo] = useState(100);
   const [mode, setMode] = useState<"LAST" | "EQUAL">("LAST");
@@ -29,10 +28,10 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
       return calcContract({
         price: priceK, downPayment: downK, termMonths: term,
         markupBp: tariff ? tariff.markupBp : Math.round(num(rate) * 100),
-        period: tariff ? tariff.period : period, base: tariff ? tariff.base : base, roundTo, mode,
+        period: "TERM", base: tariff ? tariff.base : base, roundTo, mode,
       });
     } catch (e) { return (e as Error).message; }
-  }, [priceK, downK, term, tariff, rate, period, base, roundTo, mode]);
+  }, [priceK, downK, term, tariff, rate, base, roundTo, mode]);
 
   const seg = (active: boolean) =>
     "flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-95 " +
@@ -67,11 +66,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
 
             {!tariff && (
               <>
-                <label className="block"><span className="label">Наценка, %</span><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="input font-semibold tabular-nums" /></label>
-                <div className="flex gap-1 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]">
-                  <button type="button" className={seg(period === "MONTH")} onClick={() => setPeriod("MONTH")}>в месяц</button>
-                  <button type="button" className={seg(period === "TERM")} onClick={() => setPeriod("TERM")}>за весь срок</button>
-                </div>
+                <label className="block"><span className="label">Наценка за весь срок, %</span><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="input font-semibold tabular-nums" /></label>
                 <div className="flex gap-1 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]">
                   <button type="button" className={seg(base === "REMAINDER")} onClick={() => setBase("REMAINDER")}>от остатка после взноса</button>
                   <button type="button" className={seg(base === "PRICE")} onClick={() => setBase("PRICE")}>от цены товара</button>
@@ -156,7 +151,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
                     "/contracts/new?price=" + num(price) + "&down=" + num(down) + "&term=" + term +
                     (tariff
                       ? ""
-                      : "&markup=" + num(rate) * (period === "MONTH" ? term : 1) * (base === "PRICE" && priceK > downK ? priceK / (priceK - downK) : 1))
+                      : "&markup=" + num(rate) * (base === "PRICE" && priceK > downK ? priceK / (priceK - downK) : 1))
                   }
                   className="btn w-full py-3"
                 >

@@ -128,9 +128,9 @@ describe("normalize", () => {
   });
 });
 
-describe("calculator modes (как в публичном примере: 98 000, взнос 20 000, 4% в месяц, 6 мес)", () => {
-  it("monthly rate on remainder", () => {
-    const c = calcContract({ price: 9800000, downPayment: 2000000, termMonths: 6, markupBp: 400, period: "MONTH", base: "REMAINDER", roundTo: 100 });
+describe("calculator modes (как в публичном примере: 98 000, взнос 20 000, наценка 24% за весь срок, 6 мес)", () => {
+  it("total-term rate on remainder", () => {
+    const c = calcContract({ price: 9800000, downPayment: 2000000, termMonths: 6, markupBp: 2400, period: "TERM", base: "REMAINDER", roundTo: 100 });
     expect(c.markup).toBe(1872000);
     expect(c.total).toBe(11672000);
     expect(c.financed).toBe(9672000);

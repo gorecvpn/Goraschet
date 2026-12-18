@@ -39,8 +39,8 @@ async function main() {
   await prisma.expenseCategory.createMany({ data: ["Аренда", "Реклама", "Зарплата", "Связь", "Прочее"].map((name) => ({ orgId: org.id, name })) });
 
   const tShort = await prisma.tariff.create({ data: { orgId: org.id, name: "Короткая (1–2 мес.)", minMonths: 1, maxMonths: 2, markupBp: 1000, period: "TERM", base: "REMAINDER" } });
-  const tStd = await prisma.tariff.create({ data: { orgId: org.id, name: "Стандарт (3–6 мес.)", minMonths: 3, maxMonths: 6, markupBp: 400, period: "MONTH", base: "REMAINDER", isDefault: true, allowOverride: true } });
-  const tLong = await prisma.tariff.create({ data: { orgId: org.id, name: "Длинная (7–12 мес., взнос от 20%)", minMonths: 7, maxMonths: 12, markupBp: 350, period: "MONTH", base: "REMAINDER", minDownBp: 2000 } });
+  const tStd = await prisma.tariff.create({ data: { orgId: org.id, name: "Стандарт (3–6 мес.)", minMonths: 3, maxMonths: 6, markupBp: 2400, period: "TERM", base: "REMAINDER", isDefault: true, allowOverride: true } });
+  const tLong = await prisma.tariff.create({ data: { orgId: org.id, name: "Длинная (7–12 мес., взнос от 20%)", minMonths: 7, maxMonths: 12, markupBp: 3500, period: "TERM", base: "REMAINDER", minDownBp: 2000 } });
   void tShort;
 
   await prisma.product.createMany({
@@ -77,14 +77,14 @@ async function main() {
 
   let number = 1;
   async function contract(o: { client: Client; product: string; purchase: number; price: number; down: number; months: number; startMonthsAgo: number; markupBp: number; period?: MarkupPeriod; tariffId?: string; paidCount: number; investorId?: string; migrated?: boolean; managerId?: string | null; lateDays?: number }) {
-    const calc = calcContract({ price: o.price, downPayment: o.down, termMonths: o.months, markupBp: o.markupBp, period: o.period ?? "MONTH", base: "REMAINDER", roundTo: 10000 });
+    const calc = calcContract({ price: o.price, downPayment: o.down, termMonths: o.months, markupBp: o.markupBp, period: o.period ?? "TERM", base: "REMAINDER", roundTo: 10000 });
     const start = addMonths(today, -o.startMonthsAgo);
     const firstDue = addMonths(start, 1);
     const sched = generateSchedule(calc.financed, o.months, firstDue, 10000);
     const c = await prisma.contract.create({
       data: {
         orgId: org.id, number: number++, clientId: o.client.id, managerId: o.managerId ?? o.client.managerId, investorId: o.investorId ?? null, tariffId: o.tariffId ?? null,
-        markupPeriod: o.period ?? "MONTH", markupBase: "REMAINDER", productName: o.product, purchasePrice: o.purchase, price: o.price, downPayment: o.down,
+        markupPeriod: o.period ?? "TERM", markupBase: "REMAINDER", productName: o.product, purchasePrice: o.purchase, price: o.price, downPayment: o.down,
         markupBp: o.markupBp, markup: calc.markup, total: calc.total, termMonths: o.months, startDate: start, firstDueDate: firstDue,
         items: [{ name: o.product, quantity: 1, price: o.price }],
         schedule: { create: sched.map((s) => ({ index: s.index, dueDate: s.dueDate, amount: s.amount })) },
@@ -111,11 +111,11 @@ async function main() {
     return c;
   }
 
-  const c1 = await contract({ client: clients[0], product: "Смартфон Galaxy A55 8/256", purchase: RUB(32000), price: RUB(38990), down: RUB(8000), months: 6, startMonthsAgo: 4, markupBp: 400, tariffId: tStd.id, paidCount: 4 });
-  const c2 = await contract({ client: clients[1], product: "Холодильник двухкамерный", purchase: RUB(45000), price: RUB(54900), down: RUB(11000), months: 10, startMonthsAgo: 5, markupBp: 350, tariffId: tLong.id, paidCount: 2, lateDays: 6 });
-  await contract({ client: clients[2], product: "Стиральная машина 7 кг", purchase: RUB(28000), price: RUB(34900), down: RUB(5000), months: 6, startMonthsAgo: 7, markupBp: 400, tariffId: tStd.id, paidCount: 6 });
-  await contract({ client: clients[3], product: "Ноутбук 15.6\" Ryzen 5", purchase: RUB(52000), price: RUB(62500), down: RUB(15000), months: 12, startMonthsAgo: 0, markupBp: 350, tariffId: tLong.id, paidCount: 0 });
-  const c5 = await contract({ client: clients[4], product: "Кондиционер инверторный", purchase: RUB(41000), price: RUB(49000), down: RUB(10000), months: 5, startMonthsAgo: 3, markupBp: 400, tariffId: tStd.id, paidCount: 2, investorId: investor.id });
+  const c1 = await contract({ client: clients[0], product: "Смартфон Galaxy A55 8/256", purchase: RUB(32000), price: RUB(38990), down: RUB(8000), months: 6, startMonthsAgo: 4, markupBp: 2400, tariffId: tStd.id, paidCount: 4 });
+  const c2 = await contract({ client: clients[1], product: "Холодильник двухкамерный", purchase: RUB(45000), price: RUB(54900), down: RUB(11000), months: 10, startMonthsAgo: 5, markupBp: 3500, tariffId: tLong.id, paidCount: 2, lateDays: 6 });
+  await contract({ client: clients[2], product: "Стиральная машина 7 кг", purchase: RUB(28000), price: RUB(34900), down: RUB(5000), months: 6, startMonthsAgo: 7, markupBp: 2400, tariffId: tStd.id, paidCount: 6 });
+  await contract({ client: clients[3], product: "Ноутбук 15.6\" Ryzen 5", purchase: RUB(52000), price: RUB(62500), down: RUB(15000), months: 12, startMonthsAgo: 0, markupBp: 3500, tariffId: tLong.id, paidCount: 0 });
+  const c5 = await contract({ client: clients[4], product: "Кондиционер инверторный", purchase: RUB(41000), price: RUB(49000), down: RUB(10000), months: 5, startMonthsAgo: 3, markupBp: 2400, tariffId: tStd.id, paidCount: 2, investorId: investor.id });
   await contract({ client: clients[5], product: "Телевизор 55\"", purchase: RUB(38000), price: RUB(45000), down: RUB(9000), months: 8, startMonthsAgo: 8, markupBp: 2500, period: "TERM", paidCount: 6, migrated: true });
   await prisma.organization.update({ where: { id: org.id }, data: { nextContractNumber: number } });
 
@@ -156,7 +156,7 @@ async function main() {
     { source: "FORM" as const, status: "APPROVED" as const, fullName: "Рамазанов Ислам", phone: "+79285550003", productName: "Ноутбук 15.6\" Ryzen 5", price: RUB(62500), downPayment: RUB(20000), termMonths: 6, monthlyIncome: RUB(90000) },
   ];
   for (const a of apps) {
-    const calc = calcContract({ price: a.price, downPayment: a.downPayment, termMonths: a.termMonths, markupBp: 400, period: "MONTH", base: "REMAINDER", roundTo: 10000 });
+    const calc = calcContract({ price: a.price, downPayment: a.downPayment, termMonths: a.termMonths, markupBp: 2400, period: "TERM", base: "REMAINDER", roundTo: 10000 });
     const s = scoreApplication({ monthly: calc.monthly, monthlyIncome: a.monthlyIncome, downPayment: a.downPayment, price: a.price, blacklistHits: 0, guarantors: 0 });
     await prisma.application.create({
       data: {

@@ -40,7 +40,6 @@ export function ContractForm(p: ContractFormProps) {
   const [term, setTerm] = useState(pre.termMonths ?? 6);
   const [tariffSel, setTariffSel] = useState<string>(p.tariffs.some((t) => t.active) ? "auto" : "none");
   const [percent, setPercent] = useState(pre.markupBp != null ? String(pre.markupBp / 100) : "");
-  const [period, setPeriod] = useState<MarkupPeriodT>("TERM");
   const [base, setBase] = useState<MarkupBaseT>("REMAINDER");
   const [manual, setManual] = useState("");
   const [roundTo, setRoundTo] = useState(p.roundTo);
@@ -57,7 +56,7 @@ export function ContractForm(p: ContractFormProps) {
   }, [tariffSel, term, priceK, downK, p.tariffs]);
   const locked = !!tariff && !tariff.allowOverride;
   const effPercent = tariff && (locked || percent === "") ? tariff.markupBp / 100 : parseFloat((percent || "0").replace(",", ".")) || 0;
-  const effPeriod = tariff && (locked || percent === "") ? tariff.period : period;
+  const effPeriod: MarkupPeriodT = "TERM";
   const effBase = tariff && (locked || percent === "") ? tariff.base : base;
   const manualK = !locked && manual !== "" ? safe(() => parseRub(manual), null) : null;
 
@@ -118,18 +117,13 @@ export function ContractForm(p: ContractFormProps) {
           <label className="block"><span className="label">Тариф наценки</span>
             <select className="input" value={tariffSel} onChange={(e) => setTariffSel(e.target.value)}>
               <option value="auto">Подобрать автоматически{tariffSel === "auto" && tariff ? " — " + tariff.name : ""}</option>
-              {p.tariffs.filter((t) => t.active).map((t) => <option key={t.id} value={t.id}>{t.name} ({formatBp(t.markupBp)} {t.period === "MONTH" ? "в мес." : "за срок"}, {t.minMonths}–{t.maxMonths} мес.)</option>)}
+              {p.tariffs.filter((t) => t.active).map((t) => <option key={t.id} value={t.id}>{t.name} ({formatBp(t.markupBp)} за срок, {t.minMonths}–{t.maxMonths} мес.)</option>)}
               <option value="none">Без тарифа — задать вручную</option>
             </select>
           </label>
           {tariffSel === "auto" && !tariff && p.tariffs.length > 0 && <p className="text-xs text-amber-600">Нет тарифа под этот срок и взнос — задайте наценку вручную.</p>}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block"><span className="label">Наценка, %</span><input inputMode="decimal" disabled={locked} value={tariff && percent === "" ? String(tariff.markupBp / 100) : percent} onChange={(e) => setPercent(e.target.value)} className="input disabled:opacity-60" /></label>
-            <label className="block"><span className="label">Ставка</span>
-              <select disabled={locked} value={effPeriod} onChange={(e) => { setPeriod(e.target.value as MarkupPeriodT); if (percent === "" && tariff) setPercent(String(tariff.markupBp / 100)); }} className="input disabled:opacity-60">
-                <option value="TERM">за весь срок</option><option value="MONTH">в месяц</option>
-              </select>
-            </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block"><span className="label">Наценка за весь срок, %</span><input inputMode="decimal" disabled={locked} value={tariff && percent === "" ? String(tariff.markupBp / 100) : percent} onChange={(e) => setPercent(e.target.value)} className="input disabled:opacity-60" /></label>
             <label className="block"><span className="label">Считать от</span>
               <select disabled={locked} value={effBase} onChange={(e) => { setBase(e.target.value as MarkupBaseT); if (percent === "" && tariff) setPercent(String(tariff.markupBp / 100)); }} className="input disabled:opacity-60">
                 <option value="REMAINDER">остатка после взноса</option><option value="PRICE">цены товара</option>

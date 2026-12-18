@@ -89,10 +89,10 @@ describe("гибкий срок в днях", () => {
     const s = generateSchedule(1000000, 4, d("2026-01-10"), 100, 14);
     expect(s.map((x) => toISODate(x.dueDate))).toEqual(["2026-01-10", "2026-01-24", "2026-02-07", "2026-02-21"]);
   });
-  it("ставка в месяц считается по длине срока", () => {
+  it("наценка всегда за весь срок, даже если пришёл старый period=MONTH", () => {
     expect(termInMonths(6, 15)).toBe(3);
     const c = calcContract({ price: 1000000, downPayment: 0, termMonths: 6, intervalDays: 15, markupBp: 500, period: "MONTH" });
-    expect(c.markup).toBe(150000);
+    expect(c.markup).toBe(50000);
     expect(c.amounts).toHaveLength(6);
   });
   it("проверка шага", () => {

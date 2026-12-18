@@ -50,7 +50,7 @@ export interface ContractCalcInput {
   termMonths: number;
   /** Ставка наценки, сотые доли процента (400 = 4%) */
   markupBp?: number;
-  /** MONTH — ставка в месяц (умножается на срок), TERM — за весь срок */
+  /** Устарело: наценка всегда за весь срок; значение игнорируется (оставлено для совместимости со старыми данными) */
   period?: MarkupPeriodT;
   /** От чего считать: остаток после взноса или цена товара */
   base?: MarkupBaseT;
@@ -60,7 +60,7 @@ export interface ContractCalcInput {
   roundTo?: number;
   /** LAST — разницу забирает последний платёж; EQUAL — все платежи равные, наценка подстраивается */
   mode?: RoundingMode;
-  /** Гибкий срок: платежи каждые N дней; termMonths тогда — число платежей. Ставка «в месяц» считается по фактической длине срока (дни / 30). */
+  /** Гибкий срок: платежи каждые N дней; termMonths тогда — число платежей. */
   intervalDays?: number | null;
 }
 
@@ -90,8 +90,8 @@ export function calcContract(i: ContractCalcInput): ContractCalc {
     const bp = i.markupBp ?? 0;
     if (bp < 0) throw new Error("Наценка не может быть отрицательной");
     const baseAmount = (i.base ?? "REMAINDER") === "PRICE" ? i.price : i.price - i.downPayment;
-    const mult = (i.period ?? "TERM") === "MONTH" ? termInMonths(i.termMonths, i.intervalDays) : 1;
-    markup = roundToStep((baseAmount * bp * mult) / 10000, 100);
+    // Наценка всегда за весь срок — без умножения на число месяцев
+    markup = roundToStep((baseAmount * bp) / 10000, 100);
   }
   if (i.mode === "EQUAL" && i.markupOverride == null) {
     const financedRaw = i.price - i.downPayment + markup;

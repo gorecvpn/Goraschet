@@ -63,7 +63,7 @@ export async function saveTariff(id: string | null, fd: FormData) {
       minMonths: int(fd, "minMonths"),
       maxMonths: int(fd, "maxMonths"),
       markupBp: percent(fd, "markup"),
-      period: (opt(fd, "period") === "MONTH" ? "MONTH" : "TERM") as "MONTH" | "TERM",
+      period: "TERM" as const,
       base: (opt(fd, "base") === "PRICE" ? "PRICE" : "REMAINDER") as "PRICE" | "REMAINDER",
       minDownBp: percent(fd, "minDown"),
       isDefault: bool(fd, "isDefault"),

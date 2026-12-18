@@ -41,8 +41,7 @@ function TariffFields({ t }: { t?: Tariff }) {
       <Field label="Название" className="sm:col-span-2"><input name="name" required defaultValue={t?.name} className="input" /></Field>
       <Field label="Срок от, мес."><input name="minMonths" type="number" min={1} required defaultValue={t?.minMonths ?? 1} className="input" /></Field>
       <Field label="Срок до, мес."><input name="maxMonths" type="number" min={1} required defaultValue={t?.maxMonths ?? 12} className="input" /></Field>
-      <Field label="Наценка, %"><input name="markup" required inputMode="decimal" defaultValue={t ? String(t.markupBp / 100) : ""} className="input" /></Field>
-      <Field label="Ставка"><select name="period" defaultValue={t?.period ?? "TERM"} className="input"><option value="TERM">за весь срок</option><option value="MONTH">в месяц</option></select></Field>
+      <Field label="Наценка за весь срок, %"><input name="markup" required inputMode="decimal" defaultValue={t ? String(t.markupBp / 100) : ""} className="input" /></Field>
       <Field label="Считать от"><select name="base" defaultValue={t?.base ?? "REMAINDER"} className="input"><option value="REMAINDER">остатка после взноса</option><option value="PRICE">цены товара</option></select></Field>
       <Field label="Мин. первый взнос, % от цены"><input name="minDown" inputMode="decimal" defaultValue={t ? String(t.minDownBp / 100) : "0"} className="input" /></Field>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="isDefault" defaultChecked={t?.isDefault} /> По умолчанию</label>
@@ -187,7 +186,7 @@ export default async function SettingsPage({
                 </td>
                 <td>{t.minMonths}–{t.maxMonths} мес.</td>
                 <td>
-                  {formatBp(t.markupBp)} {t.period === "MONTH" ? "в мес." : "за срок"} · от{" "}
+                  {formatBp(t.markupBp)} за срок · от{" "}
                   {t.base === "PRICE" ? "цены" : "остатка"}
                 </td>
                 <td>{t.minDownBp ? formatBp(t.minDownBp) : "—"}</td>

@@ -43,13 +43,13 @@ export async function createContract(fd: FormData) {
     const tariffId = opt(fd, "tariffId");
     const tariff = tariffId ? await prisma.tariff.findFirst({ where: { id: tariffId, orgId: u.orgId } }) : null;
     let markupBp = percent(fd, "markupPercent");
-    let period = (opt(fd, "period") ?? "TERM") as MarkupPeriodT;
+    const period: MarkupPeriodT = "TERM"; // наценка всегда за весь срок
     let base = (opt(fd, "base") ?? "REMAINDER") as MarkupBaseT;
     let markupOverride = optMoney(fd, "markupManual");
     if (tariff) {
       if (termMonths < tariff.minMonths || termMonths > tariff.maxMonths) throw new Error("Срок не подходит под тариф «" + tariff.name + "»");
       if (!tariff.allowOverride || (markupBp === tariff.markupBp && markupOverride == null)) {
-        markupBp = tariff.markupBp; period = tariff.period; base = tariff.base;
+        markupBp = tariff.markupBp; base = tariff.base;
         if (!tariff.allowOverride) markupOverride = null;
       }
     }
