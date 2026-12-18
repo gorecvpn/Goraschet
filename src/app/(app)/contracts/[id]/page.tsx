@@ -19,10 +19,11 @@ import { realizedProfit, formatBp } from "@/lib/money";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
 import { formatPhone } from "@/lib/normalize";
 import { appUrl } from "@/lib/url";
-import { addPaymentAction, deletePaymentAction, payoffAction, moveDueAction, cancelContract, addContact, remindNow, updateContractInfo, fundContractAction, moveStageAction } from "../actions";
+import { deletePaymentAction, payoffAction, moveDueAction, cancelContract, addContact, remindNow, updateContractInfo, fundContractAction, moveStageAction } from "../actions";
 import { positionOf, PPM } from "@/lib/investors";
 import { canTakePayments } from "@/lib/access";
 import { PayAmount } from "@/components/PayAmount";
+import { PaymentSubmitForm } from "@/components/PaymentSubmitForm";
 import { scheduleChangeAction, forgiveAction } from "../actions";
 
 const CONTACT_LABEL = { CALL: "Звонок", MESSAGE: "Сообщение", VISIT: "Встреча", PROMISE: "Обещание оплатить", NOTE: "Заметка" } as const;
@@ -196,7 +197,11 @@ export default async function ContractPage({ params, searchParams }: { params: P
           {active && canTakePayments(u) && (
             <Card title="Принять оплату">
               {cashboxes.length === 0 ? <p className="muted text-sm">Нет доступных касс.</p> : (
-                <form action={addPaymentAction} className="space-y-3">
+                <PaymentSubmitForm
+                  key={c.payments.length}
+                  submitLabel="Принять"
+                  footer={<p className="muted text-xs">Частичная оплата гасит самый ранний неоплаченный платёж.</p>}
+                >
                   <input type="hidden" name="contractId" value={c.id} />
                   <PayAmount nearest={nextAmount} overdue={s.overdueAmount} remaining={s.remaining} />
                   <div className="grid grid-cols-2 gap-2">
@@ -204,9 +209,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                     <label className="block"><span className="label">Дата</span><input name="date" type="date" required defaultValue={toISODate(today)} className="input" /></label>
                   </div>
                   <input name="note" placeholder="Комментарий" className="input" />
-                  <SubmitButton className="btn w-full py-2.5">Принять</SubmitButton>
-                  <p className="muted text-xs">Частичная оплата гасит самый ранний неоплаченный платёж.</p>
-                </form>
+                </PaymentSubmitForm>
               )}
             </Card>
           )}

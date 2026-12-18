@@ -4,11 +4,10 @@ import { requireUser } from "@/lib/auth";
 import { contractScope, cashboxScope } from "@/lib/access";
 import { PageHeader, Card, Money } from "@/components/ui";
 import { Flash } from "@/components/Flash";
-import { SubmitButton } from "@/components/SubmitButton";
 import { PaymentDesk, type DeskContract } from "@/components/PaymentDesk";
 import { todayDate, toISODate } from "@/lib/dates";
 import { overdueInfo } from "@/lib/money";
-import { addPaymentAction } from "../../contracts/actions";
+import { PaymentSubmitForm } from "@/components/PaymentSubmitForm";
 
 export const metadata = { title: "Принять оплату" };
 
@@ -43,7 +42,7 @@ export default async function NewPayment({ searchParams }: { searchParams: Promi
       )}
       <Card>
         {cashboxes.length === 0 ? <p className="muted text-sm">Нет доступных касс. Попросите владельца назначить вам кассу.</p> : (
-          <form action={addPaymentAction} className="space-y-3">
+          <PaymentSubmitForm key={sp.done ?? "new"} submitLabel="Принять оплату">
             <input type="hidden" name="back" value="/payments/new" />
             <PaymentDesk contracts={opts} initial={sp.contractId} />
             <div className="grid gap-2 sm:grid-cols-3">
@@ -51,8 +50,7 @@ export default async function NewPayment({ searchParams }: { searchParams: Promi
               <label className="block"><span className="label">Дата</span><input name="date" type="date" required defaultValue={toISODate(today)} className="input" /></label>
               <label className="block"><span className="label">Комментарий</span><input name="note" className="input" /></label>
             </div>
-            <SubmitButton className="btn w-full py-2.5">Принять оплату</SubmitButton>
-          </form>
+          </PaymentSubmitForm>
         )}
       </Card>
     </div>

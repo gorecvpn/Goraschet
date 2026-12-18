@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { hasAdminPermission } from "@/lib/adminRbac";
+import { publicOrigin } from "@/lib/url";
 import {
   IMPERSONATION_COOKIE,
   IMPERSONATION_TTL_MS,
@@ -61,11 +62,12 @@ export async function GET(req: Request) {
     },
   );
 
-  const res = NextResponse.redirect(new URL("/dashboard", url.origin), { status: 303 });
+  const origin = publicOrigin(req);
+  const res = NextResponse.redirect(new URL("/dashboard", origin), { status: 303 });
   res.cookies.set(IMPERSONATION_COOKIE, sessionToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: origin.startsWith("https://") || process.env.NODE_ENV === "production",
     path: "/",
     expires: new Date(Date.now() + IMPERSONATION_TTL_MS),
   });

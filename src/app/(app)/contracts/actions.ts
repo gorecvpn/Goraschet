@@ -1,13 +1,14 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { act } from "@/lib/action";
+import { act, errorMessage, withParam } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { str, opt, money, optMoney, percent, int, date, bool, optDate } from "@/lib/form";
 import { calcContract, generateSchedule, overdueInfo, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { autoFundContract } from "@/lib/funding";
-import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
+import { assertRole, assertWritable, clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
 import { recalcContract } from "@/lib/contracts";
 import { checkBlacklist } from "@/lib/blacklist";
 import { assertNotBlacklisted } from "@/lib/antifraud";
@@ -162,6 +163,35 @@ export async function addPaymentAction(fd: FormData) {
     const p = await addPayment(u, { contractId, amount: money(fd, "amount"), cashboxId: str(fd, "cashboxId"), date: date(fd, "date"), note: opt(fd, "note") });
     return opt(fd, "back") === "/payments/new" ? "/payments/new?done=" + p.id : "/contracts/" + contractId + "?receipt=" + p.id;
   }, { roles: PAYMENT_ROLES, ok: "Оплата принята" });
+}
+
+export async function addPaymentResultAction(
+  fd: FormData,
+): Promise<{ ok: true; redirect: string } | { ok: false; error: string }> {
+  try {
+    const u = await requireUser();
+    assertRole(u, PAYMENT_ROLES);
+    assertWritable(u);
+    const contractId = str(fd, "contractId");
+    const p = await addPayment(u, {
+      contractId,
+      amount: money(fd, "amount"),
+      cashboxId: str(fd, "cashboxId"),
+      date: date(fd, "date"),
+      note: opt(fd, "note"),
+    });
+    const dest =
+      opt(fd, "back") === "/payments/new"
+        ? withParam("/payments/new?done=" + p.id, "ok", "Оплата принята")
+        : withParam("/contracts/" + contractId + "?receipt=" + p.id, "ok", "Оплата принята");
+    revalidatePath("/contracts/" + contractId);
+    revalidatePath("/payments/new");
+    revalidatePath("/payments");
+    revalidatePath("/dashboard");
+    return { ok: true, redirect: dest };
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) };
+  }
 }
 
 export async function deletePaymentAction(paymentId: string, contractId: string) {

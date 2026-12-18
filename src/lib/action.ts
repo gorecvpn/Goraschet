@@ -1,4 +1,5 @@
 import "server-only";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { Prisma, type PlatformAdmin, type Role } from "@prisma/client";
@@ -7,7 +8,7 @@ import { requirePlatformAdmin } from "./adminAuth";
 import { assertAdminPermission, type AdminPermission } from "./adminRbac";
 import { assertWritable, assertRole } from "./access";
 
-function withParam(url: string, k: string, v: string) {
+export function withParam(url: string, k: string, v: string) {
   const [pathAndQuery, hash] = url.split("#");
   const [pathname, query = ""] = pathAndQuery.split("?");
   const sp = new URLSearchParams(query);
@@ -16,6 +17,20 @@ function withParam(url: string, k: string, v: string) {
   sp.set(k, v);
   const qs = sp.toString();
   return pathname + (qs ? "?" + qs : "") + (hash ? "#" + hash : "");
+}
+
+function revalidateTargets(...urls: string[]) {
+  const seen = new Set<string>();
+  for (const url of urls) {
+    const pathname = url.split("#")[0].split("?")[0];
+    if (!pathname.startsWith("/") || seen.has(pathname)) continue;
+    seen.add(pathname);
+    try {
+      revalidatePath(pathname);
+    } catch {
+      // вне контекста Next.js (например, в unit-тестах) пропускаем
+    }
+  }
 }
 
 export function errorMessage(e: unknown): string {
@@ -49,6 +64,7 @@ export async function act(
     if (isRedirectError(e)) throw e;
     dest = withParam(back, "err", errorMessage(e));
   }
+  revalidateTargets(dest, back);
   redirect(dest);
 }
 
@@ -70,5 +86,6 @@ export async function adminAct(
     if (isRedirectError(e)) throw e;
     dest = withParam(back, "err", errorMessage(e));
   }
+  revalidateTargets(dest, back);
   redirect(dest);
 }
