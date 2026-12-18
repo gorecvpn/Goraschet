@@ -1,3 +1,5 @@
+import { appUrl } from "@/lib/url";
+import { CopyButton } from "@/components/CopyButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -46,6 +48,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const debtWork = activeSt.filter((x) => x.s.overdueAmount > 0).map((x) => ({ ...x, ds: debtorStatus({ overdueAmount: x.s.overdueAmount, contacts: x.k.contacts, payments: x.k.payments, today }) }));
   const contacts = c.contracts.flatMap((k) => k.contacts.map((t) => ({ ...t, number: k.number }))).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 15);
   const age = c.birthDate ? Math.floor(diffDays(today, c.birthDate) / 365.25) : null;
+  const cabinet = appUrl("/c/" + c.publicToken);
   const update = updateClient.bind(null, c.id);
   const del = deleteClient.bind(null, c.id);
   return (
@@ -147,6 +150,15 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
               )}
             </Card>
           )}
+          <Card title="Кабинет клиента">
+            <p className="muted mb-2 text-sm">Клиент открывает по ссылке свой график и оплаты — без пароля. Не публикуйте ссылку открыто.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="max-w-full truncate rounded-lg bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{cabinet}</code>
+              <CopyButton text={cabinet} />
+              <a className="btn-sec btn-sm" target="_blank" rel="noreferrer" href={cabinet}>Открыть</a>
+              <a className="btn-sec btn-sm" target="_blank" rel="noreferrer" href={waLink(c.phone, "Ваш график платежей: " + cabinet)}>Отправить в WhatsApp</a>
+            </div>
+          </Card>
           {canDelete(u) && c.contracts.length === 0 && (
             <form action={del}><SubmitButton className="btn-danger btn-sm" confirm="Удалить клиента?">Удалить клиента</SubmitButton></form>
           )}
