@@ -172,6 +172,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <span className="mt-0.5 text-[10px] font-medium text-[#567164] dark:text-emerald-100/65">Оплата</span>
             </Link>
           )}
+          <NavLink href="/contracts" className={tab}><span className="text-base">▤</span>Договоры</NavLink>
           {u.role === "OWNER" || u.role === "MANAGER" ? (
             <NavLink href="/exchange" className={tab + " relative"}>
               <span className="relative text-base">
@@ -187,7 +188,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           ) : (
             <NavLink href="/debtors" className={tab}><span className="text-base">⚑</span>Должники</NavLink>
           )}
-          <NavLink href="/contracts" className={tab}><span className="text-base">▤</span>Договоры</NavLink>
         </nav>
       </div>
       </div>
