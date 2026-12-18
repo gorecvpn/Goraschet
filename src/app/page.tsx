@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { StandaloneRedirect } from "@/components/StandaloneRedirect";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,7 @@ export default async function Landing() {
 
   return (
     <div className="min-h-screen overflow-x-clip">
+      <StandaloneRedirect />
       <header className="sticky top-0 z-40 px-3 pt-3">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <Link href="/" className="sber-pill flex items-center gap-2 px-3 py-1.5">

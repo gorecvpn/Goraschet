@@ -1,5 +1,5 @@
 // Простой service worker: кэширует статику и показывает офлайн-страницу.
-const CACHE = "goraschet-v1";
+const CACHE = "goraschet-v2";
 const OFFLINE = "/offline.html";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll([OFFLINE, "/icon.svg"])));
