@@ -13,13 +13,13 @@ export * from "./billingPure";
  * Существующие (отредактированные админом) тарифы никогда не перезаписываются.
  */
 export async function ensureDefaultBillingPlans(): Promise<void> {
-  const existing = await prisma.billingPlan.findMany({ select: { code: true } });
-  const existingCodes = new Set(existing.map((p) => p.code.toLowerCase()));
-  const missing = BUILT_IN_PLAN_DEFAULTS.filter((p) => !existingCodes.has(p.code));
-  if (missing.length === 0) return;
+  // Заполняем базовые тарифы только при пустой таблице (первый запуск),
+  // чтобы удалённые администратором тарифы не восстанавливались при перезагрузке.
+  const count = await prisma.billingPlan.count();
+  if (count > 0) return;
 
   await prisma.billingPlan.createMany({
-    data: missing.map((p) => ({
+    data: BUILT_IN_PLAN_DEFAULTS.map((p) => ({
       code: p.code,
       name: p.name,
       description: p.description,

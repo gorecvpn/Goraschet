@@ -5,12 +5,21 @@ import { hasAdminPermission } from "@/lib/adminRbac";
 import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import {
   adminDeleteApiKey,
   adminDeleteWebhook,
   adminResolveMessage,
+  adminDeleteCashbox,
+  adminDeleteClient,
+  adminDeleteInvestor,
+  adminDeleteSupplier,
   adminRevokeApiKey,
+  adminUpdateCashbox,
+  adminUpdateClient,
+  adminUpdateInvestor,
+  adminUpdateSupplier,
   adminToggleWebhook,
 } from "../../actions";
 import { formatDate, formatDateTime, startOfMonth, todayDate } from "@/lib/dates";
@@ -36,6 +45,8 @@ export default async function AdminEntitiesPage({
 }) {
   const sp = await searchParams;
   const admin = await requirePlatformAdmin();
+  const canWrite = hasAdminPermission(admin.role, "companies.write");
+  const canDelete = hasAdminPermission(admin.role, "companies.delete");
   if (!hasAdminPermission(admin.role, "entities.read")) {
     return <AdminForbidden role={admin.role} section="База и финансы" />;
   }
@@ -431,6 +442,7 @@ export default async function AdminEntitiesPage({
                   <th>Компания</th>
                   <th>Договоров</th>
                   <th>Добавлен</th>
+                  {(canWrite || canDelete) && <th></th>}
                 </tr>
               </thead>
               <tbody>
@@ -445,6 +457,45 @@ export default async function AdminEntitiesPage({
                     </td>
                     <td className="tabular-nums text-xs">{cl._count.contracts}</td>
                     <td className="muted text-xs">{formatDate(cl.createdAt)}</td>
+                    {(canWrite || canDelete) && (
+                      <td className="text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {canWrite && (
+                            <Modal trigger="Изм." title={"Клиент: " + cl.fullName} triggerClass="btn-sec btn-sm">
+                              <form action={adminUpdateClient.bind(null, cl.id)} className="space-y-3">
+                                <label className="block text-xs">
+                                  <span className="muted">ФИО *</span>
+                                  <input name="fullName" required defaultValue={cl.fullName} className="input mt-1" />
+                                </label>
+                                <label className="block text-xs">
+                                  <span className="muted">Телефон *</span>
+                                  <input name="phone" required defaultValue={cl.phone} className="input mt-1" />
+                                </label>
+                                <label className="block text-xs">
+                                  <span className="muted">Паспорт</span>
+                                  <input name="passport" defaultValue={cl.passport ?? ""} className="input mt-1" />
+                                </label>
+                                <label className="block text-xs">
+                                  <span className="muted">Адрес</span>
+                                  <input name="address" defaultValue={cl.address ?? ""} className="input mt-1" />
+                                </label>
+                                <SubmitButton className="btn w-full">Сохранить</SubmitButton>
+                              </form>
+                            </Modal>
+                          )}
+                          {canDelete && (
+                            <form action={adminDeleteClient.bind(null, cl.id)}>
+                              <SubmitButton
+                                className="btn-danger btn-sm"
+                                confirm={"Удалить клиента «" + cl.fullName + "»?"}
+                              >
+                                Удалить
+                              </SubmitButton>
+                            </form>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -466,6 +517,7 @@ export default async function AdminEntitiesPage({
                   <th>Доля прибыли</th>
                   <th>Вложено в договоры</th>
                   <th>Статус</th>
+                  {(canWrite || canDelete) && <th></th>}
                 </tr>
               </thead>
               <tbody>
@@ -497,6 +549,51 @@ export default async function AdminEntitiesPage({
                           <Badge tone="green">Активен</Badge>
                         )}
                       </td>
+                      {(canWrite || canDelete) && (
+                        <td className="text-right">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {canWrite && (
+                              <Modal trigger="Изм." title={"Инвестор: " + inv.name} triggerClass="btn-sec btn-sm">
+                                <form action={adminUpdateInvestor.bind(null, inv.id)} className="space-y-3">
+                                  <label className="block text-xs">
+                                    <span className="muted">Имя *</span>
+                                    <input name="name" required defaultValue={inv.name} className="input mt-1" />
+                                  </label>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <label className="block text-xs">
+                                      <span className="muted">Телефон</span>
+                                      <input name="phone" defaultValue={inv.phone ?? ""} className="input mt-1" />
+                                    </label>
+                                    <label className="block text-xs">
+                                      <span className="muted">Доля прибыли, % *</span>
+                                      <input name="profitShare" required defaultValue={String(inv.profitShareBp / 100)} className="input mt-1 tabular-nums" />
+                                    </label>
+                                  </div>
+                                  <div className="flex flex-wrap gap-3 text-xs">
+                                    <label className="flex items-center gap-1.5">
+                                      <input type="checkbox" name="paused" defaultChecked={inv.paused} /> На паузе
+                                    </label>
+                                    <label className="flex items-center gap-1.5">
+                                      <input type="checkbox" name="archived" defaultChecked={inv.archived} /> В архиве
+                                    </label>
+                                  </div>
+                                  <SubmitButton className="btn w-full">Сохранить</SubmitButton>
+                                </form>
+                              </Modal>
+                            )}
+                            {canDelete && (
+                              <form action={adminDeleteInvestor.bind(null, inv.id)}>
+                                <SubmitButton
+                                  className="btn-danger btn-sm"
+                                  confirm={"Удалить инвестора «" + inv.name + "»?"}
+                                >
+                                  Удалить
+                                </SubmitButton>
+                              </form>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -537,6 +634,36 @@ export default async function AdminEntitiesPage({
                     <td>
                       <Money v={cashboxBal.get(cb.id) ?? 0} className="font-semibold" />
                     </td>
+                    {(canWrite || canDelete) && (
+                      <td className="text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {canWrite && (
+                            <Modal trigger="Изм." title={"Касса: " + cb.name} triggerClass="btn-sec btn-sm">
+                              <form action={adminUpdateCashbox.bind(null, cb.id)} className="space-y-3">
+                                <label className="block text-xs">
+                                  <span className="muted">Название кассы *</span>
+                                  <input name="name" required defaultValue={cb.name} className="input mt-1" />
+                                </label>
+                                <label className="flex items-center gap-2 text-xs">
+                                  <input type="checkbox" name="archived" defaultChecked={cb.archived} /> В архиве
+                                </label>
+                                <SubmitButton className="btn w-full">Сохранить</SubmitButton>
+                              </form>
+                            </Modal>
+                          )}
+                          {canDelete && (
+                            <form action={adminDeleteCashbox.bind(null, cb.id)}>
+                              <SubmitButton
+                                className="btn-danger btn-sm"
+                                confirm={"Удалить кассу «" + cb.name + "»?"}
+                              >
+                                Удалить
+                              </SubmitButton>
+                            </form>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -557,6 +684,7 @@ export default async function AdminEntitiesPage({
                     <th>Поставщик</th>
                     <th>Компания</th>
                     <th>Договоров</th>
+                    {(canWrite || canDelete) && <th></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -572,6 +700,40 @@ export default async function AdminEntitiesPage({
                         </Link>
                       </td>
                       <td className="tabular-nums text-xs">{s._count.contracts}</td>
+                      {(canWrite || canDelete) && (
+                        <td className="text-right">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {canWrite && (
+                              <Modal trigger="Изм." title={"Поставщик: " + s.name} triggerClass="btn-sec btn-sm">
+                                <form action={adminUpdateSupplier.bind(null, s.id)} className="space-y-3">
+                                  <label className="block text-xs">
+                                    <span className="muted">Название *</span>
+                                    <input name="name" required defaultValue={s.name} className="input mt-1" />
+                                  </label>
+                                  <label className="block text-xs">
+                                    <span className="muted">Телефон</span>
+                                    <input name="phone" defaultValue={s.phone ?? ""} className="input mt-1" />
+                                  </label>
+                                  <label className="flex items-center gap-2 text-xs">
+                                    <input type="checkbox" name="archived" defaultChecked={s.archived} /> В архиве
+                                  </label>
+                                  <SubmitButton className="btn w-full">Сохранить</SubmitButton>
+                                </form>
+                              </Modal>
+                            )}
+                            {canDelete && (
+                              <form action={adminDeleteSupplier.bind(null, s.id)}>
+                                <SubmitButton
+                                  className="btn-danger btn-sm"
+                                  confirm={"Удалить поставщика «" + s.name + "»?"}
+                                >
+                                  Удалить
+                                </SubmitButton>
+                              </form>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

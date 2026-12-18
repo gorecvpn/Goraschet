@@ -5,6 +5,7 @@ import { hasAdminPermission } from "@/lib/adminRbac";
 import { AdminForbidden } from "@/components/AdminForbidden";
 import { Badge, Card, Empty, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPromoBenefit, PROMO_TYPE_LABEL, validatePromoForUse } from "@/lib/promosPure";
@@ -12,6 +13,7 @@ import {
   adminCreatePromoCode,
   adminDeletePromoCode,
   adminTogglePromoCode,
+  adminUpdatePromoCode,
 } from "../../actions";
 
 export const metadata = { title: "Промокоды и партнёры" };
@@ -278,6 +280,77 @@ export default async function AdminPromosPage({
                               {p.active ? "Выключить" : "Включить"}
                             </SubmitButton>
                           </form>
+<Modal
+                            trigger="Изменить"
+                            title={"Редактировать промокод " + p.code}
+                            triggerClass="btn-sec btn-sm"
+                          >
+                            <form action={adminUpdatePromoCode.bind(null, p.id)} className="space-y-3">
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="block text-xs">
+                                  <span className="muted">
+                                    {p.type === "DISCOUNT_PERCENT"
+                                      ? "Скидка, % *"
+                                      : p.type === "DISCOUNT_RUB"
+                                        ? "Скидка, ₽ *"
+                                        : "Бонусных дней *"}
+                                  </span>
+                                  <input
+                                    name="value"
+                                    type="number"
+                                    min={1}
+                                    max={p.type === "DISCOUNT_PERCENT" ? 100 : undefined}
+                                    required
+                                    defaultValue={p.value}
+                                    className="input mt-1 tabular-nums"
+                                  />
+                                </label>
+                                <label className="block text-xs">
+                                  <span className="muted">Лимит активаций</span>
+                                  <input
+                                    name="maxUses"
+                                    type="number"
+                                    min={1}
+                                    defaultValue={p.maxUses ?? ""}
+                                    placeholder="Безлимит"
+                                    className="input mt-1 tabular-nums"
+                                  />
+                                </label>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="block text-xs">
+                                  <span className="muted">Партнёр / источник</span>
+                                  <input
+                                    name="partnerName"
+                                    defaultValue={p.partnerName ?? ""}
+                                    className="input mt-1"
+                                  />
+                                </label>
+                                <label className="block text-xs">
+                                  <span className="muted">Действует до</span>
+                                  <input
+                                    name="expiresAt"
+                                    type="date"
+                                    defaultValue={p.expiresAt ? p.expiresAt.toISOString().slice(0, 10) : ""}
+                                    className="input mt-1"
+                                  />
+                                </label>
+                              </div>
+                              <label className="block text-xs">
+                                <span className="muted">Описание</span>
+                                <input
+                                  name="description"
+                                  defaultValue={p.description ?? ""}
+                                  className="input mt-1"
+                                />
+                              </label>
+                              <label className="flex items-center gap-2 text-xs">
+                                <input type="checkbox" name="active" defaultChecked={p.active} />
+                                <span>Промокод активен</span>
+                              </label>
+                              <SubmitButton className="btn w-full">Сохранить изменения</SubmitButton>
+                            </form>
+                          </Modal>
                           <form action={adminDeletePromoCode.bind(null, p.id)}>
                             <SubmitButton
                               className="btn-danger btn-sm"

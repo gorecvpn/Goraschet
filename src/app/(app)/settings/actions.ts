@@ -11,7 +11,11 @@ import { newWebhookSecret, emitEvent } from "@/lib/webhooks";
 import { getPlan } from "@/lib/plans";
 import { redeemPromoForOrg } from "@/lib/promos";
 import { assertNotBlacklisted } from "@/lib/antifraud";
+import { revalidatePath } from "next/cache";
 import { parseAndValidateRequisites } from "@/lib/requisitesPure";
+import { generateNextInvoiceNumber, getBillingPlans } from "@/lib/billing";
+import { addDays } from "@/lib/dates";
+import { sendAdminTelegramAlert } from "@/lib/telegramAlerts";
 import { clampReminderDaysBefore } from "@/lib/remindersPure";
 
 export async function saveOrg(fd: FormData) {
@@ -207,4 +211,106 @@ export async function redeemPromoCodeAction(fd: FormData) {
     },
     { roles: ["OWNER"], ok: "Промокод успешно активирован" },
   );
+}
+
+
+export async function deleteTariff(id: string) {
+  return act("/settings#tariffs", async (u) => {
+    const t = await prisma.tariff.findFirst({
+      where: { id, orgId: u.orgId },
+      include: { _count: { select: { contracts: true } } },
+    });
+    if (!t) throw new Error("Тариф наценки не найден");
+    if (t._count.contracts > 0) {
+      throw new Error("Тариф используется в договорах (" + t._count.contracts + ") — отключите его вместо удаления");
+    }
+    await prisma.tariff.delete({ where: { id: t.id } });
+    await audit(u, "tariff.delete", "tariff", t.id, { name: t.name });
+    revalidatePath("/settings");
+  }, { roles: ["OWNER"], ok: "Тариф наценки удалён" });
+}
+
+export async function requestSubscriptionInvoice(fd: FormData) {
+  return act("/settings#subscription", async (u) => {
+    const planCode = str(fd, "planCode").toLowerCase();
+    const periodMonths = int(fd, "periodMonths", 1);
+    if (![1, 3, 6, 12].includes(periodMonths)) {
+      throw new Error("Выберите период оплаты: 1, 3, 6 или 12 месяцев");
+    }
+    const paymentMethod = opt(fd, "paymentMethod") ?? "Безналичный по счёту";
+    const comment = opt(fd, "comment");
+
+    const plans = await getBillingPlans({ includeInactive: false });
+    const plan = plans.find((p) => p.code.toLowerCase() === planCode);
+    if (!plan) throw new Error("Выбранный тариф недоступен");
+    if (plan.priceMonthlyRub <= 0) {
+      throw new Error("Для бесплатного тарифа счёт не требуется");
+    }
+
+    const amountRub =
+      periodMonths === 12 && plan.priceYearlyRub > 0
+        ? plan.priceYearlyRub
+        : plan.priceMonthlyRub * periodMonths;
+
+    const number = await generateNextInvoiceNumber();
+    const inv = await prisma.subscriptionInvoice.create({
+      data: {
+        number,
+        orgId: u.orgId,
+        planCode: plan.code,
+        amountRub,
+        periodMonths,
+        status: "PENDING",
+        paymentMethod,
+        dueAt: addDays(new Date(), 5),
+        comment: comment
+          ? "Запрос компании: " + comment
+          : "Запрос на оплату тарифа из кабинета компании",
+      },
+    });
+
+    await audit(u, "settings.invoice.request", "subscriptionInvoice", inv.id, {
+      number: inv.number,
+      planCode: plan.code,
+      periodMonths,
+      amountRub,
+      paymentMethod,
+    });
+
+    // Уведомляем администратора в Telegram (если настроен)
+    void sendAdminTelegramAlert("newInvoicePaid", {
+      orgName: u.org.name,
+      invoiceNumber: inv.number,
+      planName: plan.name + " (" + periodMonths + " мес.)",
+      amountRub,
+      paymentMethod,
+      note: "Новый запрос счёта из кабинета компании",
+    }).catch(() => {});
+
+    revalidatePath("/settings");
+  }, { roles: ["OWNER"], readonly: true, ok: "Счёт сформирован — оплатите и дождитесь подтверждения администратором" });
+}
+
+export async function cancelOwnSubscriptionInvoice(invoiceId: string) {
+  return act("/settings#subscription", async (u) => {
+    const inv = await prisma.subscriptionInvoice.findFirst({
+      where: { id: invoiceId, orgId: u.orgId },
+    });
+    if (!inv) throw new Error("Счёт не найден");
+    if (inv.status !== "PENDING") {
+      throw new Error("Отменить можно только неоплаченный счёт");
+    }
+    const nextComment = inv.comment
+      ? inv.comment + " · Отменён компанией"
+      : "Отменён компанией из настроек";
+    await prisma.subscriptionInvoice.update({
+      where: { id: inv.id },
+      data: { status: "CANCELED", comment: nextComment },
+    });
+    await audit(u, "settings.invoice.cancel", "subscriptionInvoice", inv.id, {
+      number: inv.number,
+      amountRub: inv.amountRub,
+    });
+    revalidatePath("/settings");
+  }, { roles: ["OWNER"], readonly: true, ok: "Заявка на счёт отменена" });
 }

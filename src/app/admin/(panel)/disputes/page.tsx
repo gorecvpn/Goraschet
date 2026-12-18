@@ -18,8 +18,10 @@ import {
   type DisputeStatus,
 } from "@/lib/disputes";
 import {
+  adminDeleteDispute,
   adminOpenDealDispute,
   adminRejectDispute,
+  adminReopenDispute,
   adminResolveDispute,
   adminStartDisputeReview,
   adminToggleDealFreeze,
@@ -420,8 +422,36 @@ export default async function AdminDisputesPage({
                             <SubmitButton className="btn-danger w-full">Отклонить спор</SubmitButton>
                           </form>
                         </Modal>
+                        <form action={adminDeleteDispute.bind(null, dsp.id)}>
+                          <SubmitButton
+                            className="btn-sec btn-sm text-rose-600"
+                            confirm={"Удалить спор по сделке " + d.code + "?"}
+                          >
+                            Удалить
+                          </SubmitButton>
+                        </form>
                       </div>
                     )
+                  )}
+                  {!active && canWrite && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <form action={adminReopenDispute.bind(null, dsp.id)}>
+                        <SubmitButton
+                          className="btn-sec btn-sm"
+                          confirm={"Вернуть спор по сделке " + d.code + " в работу?"}
+                        >
+                          Вернуть в работу
+                        </SubmitButton>
+                      </form>
+                      <form action={adminDeleteDispute.bind(null, dsp.id)}>
+                        <SubmitButton
+                          className="btn-danger btn-sm"
+                          confirm={"Удалить закрытый спор по сделке " + d.code + "?"}
+                        >
+                          Удалить спор
+                        </SubmitButton>
+                      </form>
+                    </div>
                   )}
                 </div>
               </Card>

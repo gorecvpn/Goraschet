@@ -14,21 +14,28 @@ export type AdminNavItem = {
 };
 
 export const ADMIN_NAV: AdminNavItem[] = [
+  // 1. Обзор
   { href: "/admin", label: "Дашборд", icon: "◎", group: "Обзор", exact: true },
-  { href: "/admin/companies", label: "Компании", icon: "▣", group: "Платформа", badgeTone: "emerald" },
-  { href: "/admin/billing", label: "Тарифы и биллинг", icon: "◈", group: "Платформа", badgeTone: "amber" },
-  { href: "/admin/promos", label: "Промокоды и партнёры", icon: "✦", group: "Платформа", badgeTone: "emerald" },
-  { href: "/admin/revenue", label: "Доходы и комиссии", icon: "₽", group: "Платформа", badgeTone: "amber" },
-  { href: "/admin/deals", label: "Сделки Мурабаха", icon: "⇄", group: "Сделки и люди", badgeTone: "emerald" },
-  { href: "/admin/disputes", label: "Споры", icon: "⚖", group: "Сделки и люди", badgeTone: "rose" },
-  { href: "/admin/verification", label: "На проверке", icon: "✓", group: "Сделки и люди", badgeTone: "rose" },
-  { href: "/admin/people", label: "Физлица и паспорта", icon: "☺", group: "Сделки и люди", badgeTone: "rose" },
-  { href: "/admin/contracts", label: "Договоры и заявки", icon: "▤", group: "Сделки и люди" },
-  { href: "/admin/entities", label: "База и финансы", icon: "◇", group: "Платформа" },
-  { href: "/admin/announcements", label: "Баннеры", icon: "⚑", group: "Администрирование", badgeTone: "emerald" },
-  { href: "/admin/users", label: "Пользователи", icon: "♟", group: "Администрирование" },
-  { href: "/admin/audit", label: "Аудит", icon: "☰", group: "Администрирование" },
-  { href: "/admin/system", label: "Система и бэкапы", icon: "⚙", group: "Администрирование" },
+  { href: "/admin/revenue", label: "Выручка", icon: "₽", group: "Обзор", badgeTone: "amber" },
+
+  // 2. Компании и финансы
+  { href: "/admin/companies", label: "Компании", icon: "▣", group: "Компании и финансы", badgeTone: "emerald" },
+  { href: "/admin/billing", label: "Тарифы и биллинг", icon: "◈", group: "Компании и финансы", badgeTone: "amber" },
+  { href: "/admin/promos", label: "Промокоды", icon: "✦", group: "Компании и финансы", badgeTone: "emerald" },
+  { href: "/admin/contracts", label: "Договоры", icon: "▤", group: "Компании и финансы" },
+  { href: "/admin/entities", label: "Кассы и база", icon: "◇", group: "Компании и финансы" },
+
+  // 3. Биржа Мурабаха и люди
+  { href: "/admin/deals", label: "Сделки Мурабаха", icon: "⇄", group: "Биржа Мурабаха и люди", badgeTone: "emerald" },
+  { href: "/admin/people", label: "Люди /me", icon: "☺", group: "Биржа Мурабаха и люди", badgeTone: "rose" },
+  { href: "/admin/verification", label: "На проверке", icon: "✓", group: "Биржа Мурабаха и люди", badgeTone: "rose" },
+  { href: "/admin/disputes", label: "Споры", icon: "⚖", group: "Биржа Мурабаха и люди", badgeTone: "rose" },
+
+  // 4. Управление и система
+  { href: "/admin/users", label: "Пользователи и роли", icon: "♟", group: "Управление и система" },
+  { href: "/admin/announcements", label: "Баннеры", icon: "⚑", group: "Управление и система", badgeTone: "emerald" },
+  { href: "/admin/audit", label: "Журнал аудита", icon: "☰", group: "Управление и система" },
+  { href: "/admin/system", label: "Система", icon: "⚙", group: "Управление и система" },
 ];
 
 const BADGE_CLASS = {

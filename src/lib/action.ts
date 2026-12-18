@@ -8,8 +8,14 @@ import { assertAdminPermission, type AdminPermission } from "./adminRbac";
 import { assertWritable, assertRole } from "./access";
 
 function withParam(url: string, k: string, v: string) {
-  const [path, hash] = url.split("#");
-  return path + (path.includes("?") ? "&" : "?") + k + "=" + encodeURIComponent(v) + (hash ? "#" + hash : "");
+  const [pathAndQuery, hash] = url.split("#");
+  const [pathname, query = ""] = pathAndQuery.split("?");
+  const sp = new URLSearchParams(query);
+  sp.delete("ok");
+  sp.delete("err");
+  sp.set(k, v);
+  const qs = sp.toString();
+  return pathname + (qs ? "?" + qs : "") + (hash ? "#" + hash : "");
 }
 
 export function errorMessage(e: unknown): string {

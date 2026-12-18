@@ -14,6 +14,7 @@ import {
   adminCreatePlatformAdmin,
   adminCreateUser,
   adminDeletePlatformAdmin,
+  adminResetPlatformAdminTotp,
   adminDeleteUser,
   adminToggleUserActive,
   adminUnlockPlatformAdmin,
@@ -237,6 +238,16 @@ export default async function AdminUsersPage({
                         {lockMin > 0 && (
                           <form action={adminUnlockPlatformAdmin.bind(null, adm.id)}>
                             <SubmitButton className="btn-sec btn-sm">Разблокировать</SubmitButton>
+                          </form>
+                        )}
+                        {!isMe && adm.totpEnabled && normalizeAdminRole(me.role) === "SUPERADMIN" && (
+                          <form action={adminResetPlatformAdminTotp.bind(null, adm.id)}>
+                            <SubmitButton
+                              className="btn-sec btn-sm text-amber-700 dark:text-amber-300"
+                              confirm={"Сбросить 2FA для администратора " + adm.name + " (" + adm.email + ")?"}
+                            >
+                              Сбросить 2FA
+                            </SubmitButton>
                           </form>
                         )}
                         <Modal trigger="Изм." title={"Администратор: " + adm.name} triggerClass="btn-sec btn-sm">

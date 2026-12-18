@@ -7,7 +7,7 @@ import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
-import { adminDeleteApplication, adminSetApplicationStatus, adminSetContractStatus } from "../../actions";
+import { adminDeleteApplication, adminDeleteContract, adminSetApplicationStatus, adminSetContractStatus } from "../../actions";
 import { formatDate, todayDate } from "@/lib/dates";
 import { formatRub } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
@@ -325,44 +325,51 @@ export default async function AdminContractsPage({
                         <Badge tone={CONTRACT_TONE[c.status]}>{CONTRACT_LABEL[c.status]}</Badge>
                       </td>
                       <td className="text-right">
-                        <Modal
-                          trigger="Управление"
-                          title={"Договор " + c.org.contractPrefix + c.number + " · " + c.org.name}
-                          triggerClass="btn-sec btn-sm"
-                        >
-                          <div className="space-y-3 text-xs">
-                            <div className="muted">
-                              Клиент: <span className="font-semibold">{c.client.fullName}</span> · Текущий статус:{" "}
-                              <span className="font-semibold">{CONTRACT_LABEL[c.status]}</span>
-                            </div>
-                            {c.status !== "CLOSED" && (
-                              <form action={adminSetContractStatus.bind(null, c.id, "CLOSED")} className="space-y-2 rounded-2xl border border-[#0f2d1e]/10 p-3 dark:border-emerald-400/15">
-                                <input type="hidden" name="returnTo" value={contractsBack} />
-                                <input name="reason" placeholder="Комментарий (необязательно)" className="input" />
-                                <SubmitButton className="btn btn-sm w-full" confirm="Закрыть договор?">
-                                  Закрыть договор
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <a
+                            href={"/api/contracts/" + c.id + "/pdf"}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-sec btn-sm"
+                            title="Скачать PDF договора Мурабаха"
+                          >
+                            PDF
+                          </a>
+                          {c.status === "ACTIVE" ? (
+                            <>
+                              <form action={adminSetContractStatus.bind(null, c.id, "CLOSED")}>
+                                <SubmitButton
+                                  className="btn-sec btn-sm"
+                                  confirm={"Отметить договор " + c.org.contractPrefix + c.number + " закрытым?"}
+                                >
+                                  Закрыть
                                 </SubmitButton>
                               </form>
-                            )}
-                            {c.status !== "CANCELLED" && (
-                              <form action={adminSetContractStatus.bind(null, c.id, "CANCELLED")} className="space-y-2 rounded-2xl border border-rose-200 p-3 dark:border-rose-500/30">
-                                <input type="hidden" name="returnTo" value={contractsBack} />
-                                <input name="reason" placeholder="Причина отмены (необязательно)" className="input" />
-                                <SubmitButton className="btn-danger btn-sm w-full" confirm="Отменить договор? Оплаты и график сохранятся, договор получит статус «Отменён».">
-                                  Отменить договор
+                              <form action={adminSetContractStatus.bind(null, c.id, "CANCELLED")}>
+                                <SubmitButton
+                                  className="btn-sec btn-sm text-rose-600"
+                                  confirm={"Отменить договор " + c.org.contractPrefix + c.number + "?"}
+                                >
+                                  Отменить
                                 </SubmitButton>
                               </form>
-                            )}
-                            {c.status !== "ACTIVE" && (
-                              <form action={adminSetContractStatus.bind(null, c.id, "ACTIVE")}>
-                                <input type="hidden" name="returnTo" value={contractsBack} />
-                                <SubmitButton className="btn-sec btn-sm w-full" confirm="Вернуть договор в действующие?">
-                                  Вернуть в действующие
-                                </SubmitButton>
-                              </form>
-                            )}
-                          </div>
-                        </Modal>
+                            </>
+                          ) : (
+                            <form action={adminSetContractStatus.bind(null, c.id, "ACTIVE")}>
+                              <SubmitButton className="btn-sec btn-sm">Вернуть</SubmitButton>
+                            </form>
+                          )}
+                          {hasAdminPermission(admin.role, "companies.delete") && (
+                            <form action={adminDeleteContract.bind(null, c.id, contractsBack)}>
+                              <SubmitButton
+                                className="btn-danger btn-sm"
+                                confirm={"Удалить договор " + c.org.contractPrefix + c.number + " вместе с графиком и оплатами навсегда?"}
+                              >
+                                Удалить
+                              </SubmitButton>
+                            </form>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

@@ -187,7 +187,7 @@ async function buildJsonSnapshotGzip(): Promise<Buffer> {
 
 export async function GET(req: Request) {
   const admin = await getCurrentPlatformAdmin();
-  if (!admin) {
+  if (!admin || !hasAdminPermission(admin.role, "system.manage")) {
     return NextResponse.json({ error: "Доступ только для супер-админа" }, { status: 403 });
   }
 

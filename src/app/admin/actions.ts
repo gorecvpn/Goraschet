@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { randomBytes } from "crypto";
-import type { ApplicationStatus, BillingModel, PlatformAdmin, Prisma, Role, SalesFeeBase, SubscriptionStatus } from "@prisma/client";
+import type { ApplicationStatus, BillingModel, P2pDealStatus, PlatformAdmin, Prisma, Role, SalesFeeBase, SubscriptionStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { adminAct } from "@/lib/action";
 import {
@@ -30,7 +30,7 @@ import {
   normalizePlanCode,
 } from "@/lib/billing";
 import { addDays } from "@/lib/dates";
-import { isValidPin } from "@/lib/p2p";
+import { isValidPin, P2P_DEAL_STATUS_LABEL } from "@/lib/p2p";
 import {
   isAnnouncementAudience,
   isAnnouncementLevel,
@@ -43,7 +43,7 @@ import { saveTelegramAlertsConfig, sendAdminTelegramAlert, sendTestTelegramAlert
 import { applyPromoCalculation, normalizePromoCode, validatePromoCreateInput, validatePromoForUse } from "@/lib/promos";
 import { saveFeatureFlags } from "@/lib/featureFlags";
 import { requireAdminPermission } from "@/lib/adminAuth";
-import { isValidAdminRole, normalizeAdminRole, type AdminPermission } from "@/lib/adminRbac";
+import { isValidAdminRole, normalizeAdminRole } from "@/lib/adminRbac";
 import { DISPUTE_OPENED_BY_OPTIONS } from "@/lib/disputes";
 import {
   IMPERSONATION_HANDOFF_TTL_MS,
@@ -1304,26 +1304,53 @@ export async function adminSaveBillingPlan(planId: string, fd: FormData) {
   );
 }
 
-export async function adminDeleteBillingPlan(planId: string) {
+export async function adminDeleteBillingPlan(planId: string, fd?: FormData) {
   return adminAct(
     "/admin/billing?tab=plans",
     async (admin) => {
       const plan = await prisma.billingPlan.findUnique({ where: { id: planId } });
       if (!plan) throw new Error("Тариф не найден");
+      const totalPlans = await prisma.billingPlan.count();
+      if (totalPlans <= 1) {
+        throw new Error("Нельзя удалить единственный тарифный план на платформе");
+      }
       const assignedCount = await prisma.organization.count({
         where: { plan: { equals: plan.code, mode: "insensitive" } },
       });
+      const fallbackCode = fd ? opt(fd, "fallbackPlanCode")?.toLowerCase() : undefined;
       if (assignedCount > 0) {
-        throw new Error("Нельзя удалить тариф «" + plan.name + "»: на нём сейчас " + assignedCount + " компаний");
+        if (!fallbackCode) {
+          throw new Error("На тарифе «" + plan.name + "» сейчас " + assignedCount + " компаний. Выберите тариф для переноса компаний перед удалением.");
+        }
+        if (fallbackCode === plan.code.toLowerCase()) {
+          throw new Error("Выберите другой тариф для переноса компаний");
+        }
+        const fallback = await prisma.billingPlan.findUnique({ where: { code: fallbackCode } });
+        if (!fallback) throw new Error("Целевой тариф для переноса не найден");
+        await prisma.$transaction([
+          prisma.organization.updateMany({
+            where: { plan: { equals: plan.code, mode: "insensitive" } },
+            data: { plan: fallback.code },
+          }),
+          prisma.billingPlan.delete({ where: { id: planId } }),
+        ]);
+        await auditAdmin(admin, null, "admin.plan.delete", "billing_plan", planId, {
+          code: plan.code,
+          name: plan.name,
+          reassignedCount: assignedCount,
+          fallbackPlanCode: fallback.code,
+        });
+      } else {
+        await prisma.billingPlan.delete({ where: { id: planId } });
+        await auditAdmin(admin, null, "admin.plan.delete", "billing_plan", planId, {
+          code: plan.code,
+          name: plan.name,
+        });
       }
-      await prisma.billingPlan.delete({ where: { id: planId } });
-      await auditAdmin(admin, null, "admin.plan.delete", "billing_plan", planId, {
-        code: plan.code,
-        name: plan.name,
-      });
       revalidateAdmin();
+      revalidatePath("/settings");
     },
-    { ok: "Тарифный план удалён" , permission: "billing.write" },
+    { ok: "Тарифный план удалён", permission: "billing.write" },
   );
 }
 
@@ -1507,7 +1534,7 @@ export async function adminMarkInvoicePaid(invoiceId: string, returnTo?: string)
   );
 }
 
-export async function adminCancelInvoice(invoiceId: string, returnTo?: string) {
+export async function adminCancelInvoice(invoiceId: string, returnTo?: string, fd?: FormData) {
   const back = safeBack(returnTo, "/admin/billing?tab=invoices");
   return adminAct(
     back,
@@ -1515,18 +1542,24 @@ export async function adminCancelInvoice(invoiceId: string, returnTo?: string) {
       const inv = await prisma.subscriptionInvoice.findUnique({ where: { id: invoiceId } });
       if (!inv) throw new Error("Счёт не найден");
       if (inv.status !== "PENDING") throw new Error("Отменить можно только ожидающий оплаты счёт");
+      const reason = fd ? opt(fd, "reason") : undefined;
+      const cancelNote = reason
+        ? "Отменён администратором: " + reason
+        : "Отменён администратором";
+      const nextComment = inv.comment ? inv.comment + " · " + cancelNote : cancelNote;
       await prisma.subscriptionInvoice.update({
         where: { id: inv.id },
-        data: { status: "CANCELED" },
+        data: { status: "CANCELED", comment: nextComment },
       });
       await auditAdmin(admin, inv.orgId, "admin.invoice.cancel", "subscription_invoice", inv.id, {
         number: inv.number,
         amountRub: inv.amountRub,
+        reason: reason ?? undefined,
       });
       revalidateAdmin();
       revalidatePath("/settings");
     },
-    { ok: "Счёт отменён" , permission: "billing.write" },
+    { ok: "Счёт отменён", permission: "billing.write" },
   );
 }
 
@@ -2269,5 +2302,449 @@ export async function adminSaveFeatureFlags(fd: FormData) {
       revalidatePath("/me", "layout");
     },
     { ok: "Настройки функций и режима техработ сохранены", permission: "system.manage" },
+  );
+}
+
+
+// ───────────────────────── Ревизия и недостающие CRUD-действия ─────────────────────────
+
+export async function adminUpdateInvoice(id: string, returnTo: string, fd: FormData) {
+  const back = safeBack(returnTo, "/admin/billing?tab=invoices");
+  return adminAct(
+    back,
+    async (admin) => {
+      const inv = await prisma.subscriptionInvoice.findUnique({ where: { id } });
+      if (!inv) throw new Error("Счёт не найден");
+      if (inv.status !== "PENDING") {
+        throw new Error("Редактировать можно только счета в статусе «Ожидает оплаты»");
+      }
+      const amountRub = Math.round(Number(fd.get("amountRub") ?? inv.amountRub));
+      if (!Number.isFinite(amountRub) || amountRub < 0) {
+        throw new Error("Некорректная сумма счёта");
+      }
+      const periodMonths = Math.max(1, Math.min(36, Math.round(Number(fd.get("periodMonths") ?? inv.periodMonths))));
+      const dueAt = optDate(fd, "dueAt");
+      const paymentMethod = opt(fd, "paymentMethod") ?? null;
+      const comment = opt(fd, "comment") ?? null;
+
+      await prisma.subscriptionInvoice.update({
+        where: { id },
+        data: { amountRub, periodMonths, dueAt, paymentMethod, comment },
+      });
+
+      await auditAdmin(admin, inv.orgId, "admin.invoice.update", "subscriptionInvoice", id, {
+        number: inv.number,
+        amountRub,
+        periodMonths,
+        paymentMethod,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Счёт обновлён", permission: "billing.write" },
+  );
+}
+
+export async function adminDeleteInvoice(id: string, returnTo: string) {
+  const back = safeBack(returnTo, "/admin/billing?tab=invoices");
+  return adminAct(
+    back,
+    async (admin) => {
+      const inv = await prisma.subscriptionInvoice.findUnique({ where: { id } });
+      if (!inv) throw new Error("Счёт не найден");
+      if (inv.status === "PAID") {
+        throw new Error("Оплаченный счёт нельзя удалить для сохранения финансовой отчётности");
+      }
+      await prisma.subscriptionInvoice.delete({ where: { id } });
+      await auditAdmin(admin, inv.orgId, "admin.invoice.delete", "subscriptionInvoice", id, {
+        number: inv.number,
+        status: inv.status,
+        amountRub: inv.amountRub,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Счёт удалён", permission: "billing.write" },
+  );
+}
+
+export async function adminUpdatePromoCode(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/promos",
+    async (admin) => {
+      const promo = await prisma.promoCode.findUnique({ where: { id } });
+      if (!promo) throw new Error("Промокод не найден");
+
+      const value = Math.round(Number(fd.get("value") ?? promo.value));
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new Error("Значение промокода должно быть больше 0");
+      }
+      if (promo.type === "DISCOUNT_PERCENT" && value > 100) {
+        throw new Error("Процент скидки не может превышать 100%");
+      }
+
+      const rawMaxUses = (fd.get("maxUses") ?? "").toString().trim();
+      let maxUses: number | null = null;
+      if (rawMaxUses !== "") {
+        const parsed = Math.round(Number(rawMaxUses));
+        if (!Number.isFinite(parsed) || parsed < 1) {
+          throw new Error("Лимит использований должен быть числом ≥ 1 или пустым");
+        }
+        maxUses = parsed;
+      }
+
+      const expiresAt = optDate(fd, "expiresAt");
+      const partnerName = opt(fd, "partnerName") ?? null;
+      const description = opt(fd, "description") ?? null;
+      const active = bool(fd, "active");
+
+      await prisma.promoCode.update({
+        where: { id },
+        data: { value, maxUses, expiresAt, partnerName, description, active },
+      });
+
+      await auditAdmin(admin, null, "admin.promo.update", "promoCode", id, {
+        code: promo.code,
+        value,
+        maxUses,
+        partnerName,
+        active,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Промокод обновлён", permission: "billing.write" },
+  );
+}
+
+export async function adminReopenDispute(id: string) {
+  return adminAct(
+    "/admin/disputes",
+    async (admin) => {
+      const dispute = await prisma.dealDispute.findUnique({
+        where: { id },
+        include: { deal: { select: { code: true } } },
+      });
+      if (!dispute) throw new Error("Спор не найден");
+      if (dispute.status === "OPEN" || dispute.status === "IN_REVIEW") {
+        throw new Error("Спор уже открыт");
+      }
+      await prisma.dealDispute.update({
+        where: { id },
+        data: {
+          status: "IN_REVIEW",
+          resolvedAt: null,
+          resolvedByAdminEmail: null,
+        },
+      });
+      await auditAdmin(admin, null, "admin.dispute.reopen", "dealDispute", id, {
+        dealCode: dispute.deal.code,
+        previousStatus: dispute.status,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Спор возвращён в работу", permission: "disputes.write" },
+  );
+}
+
+export async function adminDeleteDispute(id: string) {
+  return adminAct(
+    "/admin/disputes",
+    async (admin) => {
+      const dispute = await prisma.dealDispute.findUnique({
+        where: { id },
+        include: { deal: { select: { code: true } } },
+      });
+      if (!dispute) throw new Error("Спор не найден");
+      await prisma.dealDispute.delete({ where: { id } });
+      await auditAdmin(admin, null, "admin.dispute.delete", "dealDispute", id, {
+        dealCode: dispute.deal.code,
+        status: dispute.status,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Спор удалён", permission: "disputes.write" },
+  );
+}
+
+export async function adminUpdateAntifraudEntry(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/verification?tab=blacklist",
+    async (admin) => {
+      const entry = await prisma.platformBlacklistEntry.findUnique({ where: { id } });
+      if (!entry) throw new Error("Запись чёрного списка не найдена");
+      const reason = str(fd, "reason");
+      const active = bool(fd, "active");
+      await prisma.platformBlacklistEntry.update({
+        where: { id },
+        data: { reason, active },
+      });
+      await auditAdmin(admin, null, "admin.antifraud.update", "platformBlacklistEntry", id, {
+        type: entry.type,
+        rawValue: entry.rawValue,
+        active,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Запись чёрного списка обновлена", permission: "verification" },
+  );
+}
+
+export async function adminResetPlatformAdminTotp(id: string) {
+  return adminAct(
+    "/admin/users",
+    async (admin) => {
+      if (normalizeAdminRole(admin.role) !== "SUPERADMIN") {
+        throw new Error("Сбрасывать 2FA может только Супер-админ");
+      }
+      if (admin.id === id) {
+        throw new Error("Отключите свою 2FA в разделе «Система → Безопасность и 2FA»");
+      }
+      const target = await prisma.platformAdmin.findUnique({ where: { id } });
+      if (!target) throw new Error("Администратор не найден");
+      await prisma.platformAdmin.update({
+        where: { id },
+        data: { totpEnabled: false, totpSecret: null },
+      });
+      await auditAdmin(admin, null, "admin.platform_admin.reset_totp", "platformAdmin", id, {
+        targetEmail: target.email,
+      });
+      revalidateAdmin();
+    },
+    { ok: "2FA администратора сброшена", permission: "users.manage" },
+  );
+}
+
+const VALID_DEAL_STATUSES = new Set<string>(Object.keys(P2P_DEAL_STATUS_LABEL));
+
+export async function adminUpdateDealStatus(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/deals",
+    async (admin) => {
+      const deal = await prisma.p2pDeal.findUnique({ where: { id } });
+      if (!deal) throw new Error("Сделка не найдена");
+      const status = str(fd, "status") as P2pDealStatus;
+      if (!VALID_DEAL_STATUSES.has(status)) {
+        throw new Error("Неверный статус сделки");
+      }
+      const note = opt(fd, "note");
+      await prisma.p2pDeal.update({
+        where: { id },
+        data: {
+          status,
+          ...(status === "CANCELLED" ? { cancelledBy: "admin", cancelReason: note ?? deal.cancelReason ?? "Изменено администратором" } : {}),
+        },
+      });
+      await auditAdmin(admin, deal.selectedOrgId, "admin.deal.status", "p2pDeal", id, {
+        code: deal.code,
+        from: deal.status,
+        to: status,
+        note: note ?? undefined,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Статус сделки обновлён", permission: "deals.write" },
+  );
+}
+
+export async function adminDeleteP2pDeal(id: string) {
+  return adminAct(
+    "/admin/deals",
+    async (admin) => {
+      const deal = await prisma.p2pDeal.findUnique({ where: { id } });
+      if (!deal) throw new Error("Сделка не найдена");
+      await prisma.$transaction([
+        prisma.p2pDeal.update({ where: { id }, data: { selectedOfferId: null } }),
+        prisma.p2pDeal.delete({ where: { id } }),
+      ]);
+      await auditAdmin(admin, deal.selectedOrgId, "admin.deal.delete", "p2pDeal", id, {
+        code: deal.code,
+        itemName: deal.itemName,
+        status: deal.status,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Сделка Мурабаха удалена", permission: "deals.write" },
+  );
+}
+
+export async function adminDeleteContract(id: string, returnTo: string) {
+  const back = safeBack(returnTo, "/admin/contracts");
+  return adminAct(
+    back,
+    async (admin) => {
+      const c = await prisma.contract.findUnique({
+        where: { id },
+        include: { org: { select: { name: true, contractPrefix: true } } },
+      });
+      if (!c) throw new Error("Договор не найден");
+      await prisma.contract.delete({ where: { id } });
+      await auditAdmin(admin, c.orgId, "admin.contract.delete", "contract", id, {
+        number: c.org.contractPrefix + c.number,
+        orgName: c.org.name,
+        productName: c.productName,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Договор удалён", permission: "companies.delete" },
+  );
+}
+
+export async function adminUpdateCashbox(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/entities?tab=cashboxes",
+    async (admin) => {
+      const cb = await prisma.cashbox.findUnique({ where: { id } });
+      if (!cb) throw new Error("Касса не найдена");
+      const name = str(fd, "name");
+      const archived = bool(fd, "archived");
+      await prisma.cashbox.update({ where: { id }, data: { name, archived } });
+      await auditAdmin(admin, cb.orgId, "admin.cashbox.update", "cashbox", id, { name, archived });
+      revalidateAdmin();
+    },
+    { ok: "Касса обновлена", permission: "companies.write" },
+  );
+}
+
+export async function adminDeleteCashbox(id: string) {
+  return adminAct(
+    "/admin/entities?tab=cashboxes",
+    async (admin) => {
+      const cb = await prisma.cashbox.findUnique({
+        where: { id },
+        include: { _count: { select: { payments: true, txs: true } } },
+      });
+      if (!cb) throw new Error("Касса не найдена");
+      if (cb._count.payments > 0 || cb._count.txs > 0) {
+        throw new Error("Нельзя удалить кассу с оплатами или операциями — переведите её в архив");
+      }
+      await prisma.cashbox.delete({ where: { id } });
+      await auditAdmin(admin, cb.orgId, "admin.cashbox.delete", "cashbox", id, { name: cb.name });
+      revalidateAdmin();
+    },
+    { ok: "Касса удалена", permission: "companies.delete" },
+  );
+}
+
+export async function adminUpdateInvestor(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/entities?tab=investors",
+    async (admin) => {
+      const inv = await prisma.investor.findUnique({ where: { id } });
+      if (!inv) throw new Error("Инвестор не найден");
+      const name = str(fd, "name");
+      const phone = opt(fd, "phone") ?? null;
+      const profitShareBp = percent(fd, "profitShare");
+      const paused = bool(fd, "paused");
+      const archived = bool(fd, "archived");
+      const notes = opt(fd, "notes") ?? null;
+      await prisma.investor.update({
+        where: { id },
+        data: { name, phone, profitShareBp, paused, archived, notes },
+      });
+      await auditAdmin(admin, inv.orgId, "admin.investor.update", "investor", id, { name, profitShareBp, paused, archived });
+      revalidateAdmin();
+    },
+    { ok: "Данные инвестора обновлены", permission: "companies.write" },
+  );
+}
+
+export async function adminDeleteInvestor(id: string) {
+  return adminAct(
+    "/admin/entities?tab=investors",
+    async (admin) => {
+      const inv = await prisma.investor.findUnique({
+        where: { id },
+        include: { _count: { select: { contracts: true, cashTxs: true, fundings: true } } },
+      });
+      if (!inv) throw new Error("Инвестор не найден");
+      if (inv._count.contracts > 0 || inv._count.cashTxs > 0 || inv._count.fundings > 0) {
+        throw new Error("У инвестора есть связанные договоры или операции — переведите его в архив");
+      }
+      await prisma.investor.delete({ where: { id } });
+      await auditAdmin(admin, inv.orgId, "admin.investor.delete", "investor", id, { name: inv.name });
+      revalidateAdmin();
+    },
+    { ok: "Инвестор удалён", permission: "companies.delete" },
+  );
+}
+
+export async function adminUpdateSupplier(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/entities?tab=suppliers",
+    async (admin) => {
+      const sup = await prisma.supplier.findUnique({ where: { id } });
+      if (!sup) throw new Error("Поставщик не найден");
+      const name = str(fd, "name");
+      const phone = opt(fd, "phone") ?? null;
+      const notes = opt(fd, "notes") ?? null;
+      const archived = bool(fd, "archived");
+      await prisma.supplier.update({ where: { id }, data: { name, phone, notes, archived } });
+      await auditAdmin(admin, sup.orgId, "admin.supplier.update", "supplier", id, { name, archived });
+      revalidateAdmin();
+    },
+    { ok: "Поставщик обновлён", permission: "companies.write" },
+  );
+}
+
+export async function adminDeleteSupplier(id: string) {
+  return adminAct(
+    "/admin/entities?tab=suppliers",
+    async (admin) => {
+      const sup = await prisma.supplier.findUnique({
+        where: { id },
+        include: { _count: { select: { contracts: true, cashTxs: true } } },
+      });
+      if (!sup) throw new Error("Поставщик не найден");
+      if (sup._count.contracts > 0 || sup._count.cashTxs > 0) {
+        throw new Error("У поставщика есть связанные договоры или операции — переведите его в архив");
+      }
+      await prisma.supplier.delete({ where: { id } });
+      await auditAdmin(admin, sup.orgId, "admin.supplier.delete", "supplier", id, { name: sup.name });
+      revalidateAdmin();
+    },
+    { ok: "Поставщик удалён", permission: "companies.delete" },
+  );
+}
+
+export async function adminUpdateClient(id: string, fd: FormData) {
+  return adminAct(
+    "/admin/entities?tab=clients",
+    async (admin) => {
+      const client = await prisma.client.findUnique({ where: { id } });
+      if (!client) throw new Error("Клиент не найден");
+      const fullName = str(fd, "fullName");
+      const phone = normalizePhone(str(fd, "phone"));
+      const passport = opt(fd, "passport") ?? null;
+      const address = opt(fd, "address") ?? null;
+      const notes = opt(fd, "notes") ?? null;
+      await prisma.client.update({
+        where: { id },
+        data: { fullName, phone, passport, address, notes },
+      });
+      await auditAdmin(admin, client.orgId, "admin.client.update", "client", id, { fullName, phone });
+      revalidateAdmin();
+    },
+    { ok: "Данные клиента обновлены", permission: "companies.write" },
+  );
+}
+
+export async function adminDeleteClient(id: string) {
+  return adminAct(
+    "/admin/entities?tab=clients",
+    async (admin) => {
+      const client = await prisma.client.findUnique({
+        where: { id },
+        include: { _count: { select: { contracts: true } } },
+      });
+      if (!client) throw new Error("Клиент не найден");
+      if (client._count.contracts > 0) {
+        throw new Error("Нельзя удалить клиента, у которого есть договоры (" + client._count.contracts + ")");
+      }
+      await prisma.client.delete({ where: { id } });
+      await auditAdmin(admin, client.orgId, "admin.client.delete", "client", id, {
+        fullName: client.fullName,
+        phone: client.phone,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Клиент удалён", permission: "companies.delete" },
   );
 }

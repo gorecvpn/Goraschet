@@ -5,12 +5,14 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SecretCreator } from "@/components/SecretCreator";
+import { SectionTabs } from "@/components/SectionTabs";
+import { CompanySubscriptionPay } from "@/components/CompanySubscriptionPay";
 import { formatBp } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { DEFAULT_TEMPLATE, TEMPLATE_VARS } from "@/lib/contractTemplate";
 import { effectiveStatus, daysLeft, STATUS_LABEL } from "@/lib/subscription";
-import { formatLimitValue, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/billing";
+import { formatLimitValue, getBillingPlans, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/billing";
 import { formatPromoBenefit } from "@/lib/promosPure";
 import { maskTelegramToken } from "@/lib/telegramAlertsPure";
 import {
@@ -21,7 +23,23 @@ import {
 } from "@/lib/remindersPure";
 import { appUrl } from "@/lib/url";
 import type { Tariff } from "@prisma/client";
-import { redeemPromoCodeAction, saveOrg, saveRequisites, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
+import {
+  cancelOwnSubscriptionInvoice,
+  createApiKey,
+  createWebhook,
+  deleteTariff,
+  deleteWebhook,
+  pingWebhooks,
+  redeemPromoCodeAction,
+  requestSubscriptionInvoice,
+  revokeApiKey,
+  saveOrg,
+  saveReminders,
+  saveRequisites,
+  saveTariff,
+  saveTemplate,
+  toggleWebhook,
+} from "./actions";
 import { disableBlacklist } from "../blacklist/actions";
 import Link from "next/link";
 
@@ -45,17 +63,22 @@ function TariffFields({ t }: { t?: Tariff }) {
   );
 }
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; ok?: string; err?: string }>;
+}) {
   const sp = await searchParams;
   const u = await requireUser(["OWNER"]);
   const org = u.org;
-  const [tariffs, keys, hooks, deliveries, plan, invoices, promoRedemptions] = await Promise.all([
+  const [tariffs, keys, hooks, deliveries, plan, allPlans, invoices, promoRedemptions] = await Promise.all([
     prisma.tariff.findMany({ where: { orgId: org.id }, orderBy: { minMonths: "asc" } }),
     prisma.apiKey.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" } }),
     prisma.webhook.findMany({ where: { orgId: org.id } }),
     prisma.webhookDelivery.findMany({ where: { webhook: { orgId: org.id } }, orderBy: { createdAt: "desc" }, take: 15 }),
     getPlanLimits(org.plan),
-    prisma.subscriptionInvoice.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" }, take: 20 }),
+    getBillingPlans({ includeInactive: false }),
+    prisma.subscriptionInvoice.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" }, take: 30 }),
     prisma.promoRedemption.findMany({
       where: { orgId: org.id },
       include: { promoCode: { select: { code: true, type: true, value: true, partnerName: true } } },
@@ -63,15 +86,186 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     }),
   ]);
   const st = effectiveStatus(org);
+  const planNameByCode = new Map(allPlans.map((p) => [p.code.toLowerCase(), p.name]));
+  const pendingInvoicesCount = invoices.filter((i) => i.status === "PENDING").length;
+
+  const planOptions = allPlans.map((p) => ({
+    code: p.code,
+    name: p.name,
+    description: p.description,
+    priceMonthlyRub: p.priceMonthlyRub,
+    priceYearlyRub: p.priceYearlyRub,
+    maxContractsLabel: formatLimitValue(p.maxContracts),
+    maxUsersLabel: formatLimitValue(p.maxUsers),
+    maxDealsLabel: formatLimitValue(p.maxDeals),
+  }));
+
+  const invoiceItems = invoices.map((inv) => ({
+    id: inv.id,
+    number: inv.number,
+    planCode: inv.planCode,
+    planName: planNameByCode.get(inv.planCode.toLowerCase()) ?? inv.planCode,
+    periodMonths: inv.periodMonths,
+    amountRub: inv.amountRub,
+    status: inv.status,
+    statusLabel: INVOICE_STATUS_LABEL[inv.status] ?? inv.status,
+    paymentMethod: inv.paymentMethod,
+    comment: inv.comment,
+    createdAtText: formatDate(inv.createdAt),
+    dueAtText: inv.dueAt ? formatDate(inv.dueAt) : null,
+    paidAtText: inv.paidAt ? formatDate(inv.paidAt) : null,
+  }));
+
+  const subscriptionContent = (
+    <Card title="Подписка, тариф и оплата">
+      <div className="grid gap-3 text-sm sm:grid-cols-3">
+        <div>
+          <div className="muted text-xs">Статус</div>
+          <Badge tone={st === "ACTIVE" ? "green" : st === "TRIAL" ? "amber" : "red"}>{STATUS_LABEL[st]}</Badge>{" "}
+          {daysLeft(org) !== null && <span className="muted">осталось {daysLeft(org)} дн.</span>}
+        </div>
+        <div>
+          <div className="muted text-xs">Текущий тариф</div>
+          <div className="font-semibold">
+            {plan.name} · {plan.priceMonthlyRub.toLocaleString("ru-RU")} ₽/мес
+          </div>
+        </div>
+        <div>
+          <div className="muted text-xs">Действует до</div>
+          <div className="font-semibold">{formatDate(st === "TRIAL" ? org.trialEndsAt : org.paidUntil)}</div>
+        </div>
+      </div>
+
+      <p className="muted mt-3 text-xs leading-relaxed sm:text-sm">
+        Лимиты тарифа: активных договоров — {formatLimitValue(plan.maxContracts)}, сотрудников — {formatLimitValue(plan.maxUsers)}, сделок Мурабаха — {formatLimitValue(plan.maxDeals)}, касс — {formatLimitValue(plan.maxCashboxes)}, инвесторов — {formatLimitValue(plan.maxInvestors)}; витрина — {plan.storefront ? "да" : "нет"}, API — {plan.api ? "да" : "нет"}, автонапоминания — {plan.autoReminders ? "да" : "нет"}. Выгрузка данных доступна всегда.
+      </p>
+
+      {/* Промокоды и партнёрский код */}
+      <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Промокод и партнёрская программа
+        </div>
+        {promoRedemptions.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            {promoRedemptions.map((r) => (
+              <span
+                key={r.id}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-50/80 px-3 py-1 text-xs font-medium text-[#116b35] dark:border-emerald-400/20 dark:bg-emerald-950/40 dark:text-emerald-300"
+              >
+                <span className="font-mono font-bold">{r.promoCode.code}</span>
+                <span>({formatPromoBenefit(r.promoCode)})</span>
+                {r.promoCode.partnerName && (
+                  <span className="muted">· партнёр: {r.promoCode.partnerName}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+        <form action={redeemPromoCodeAction} className="flex flex-wrap items-center gap-2">
+          <input
+            name="promoCode"
+            required
+            minLength={3}
+            maxLength={32}
+            placeholder="Введите промокод или код партнёра"
+            className="input !w-64 font-mono text-sm uppercase"
+          />
+          <SubmitButton className="btn-sec btn-sm">Активировать</SubmitButton>
+        </form>
+      </div>
+
+      <div className="mt-4">
+        <CompanySubscriptionPay
+          currentPlanCode={org.plan}
+          plans={planOptions}
+          invoices={invoiceItems}
+          requestInvoiceAction={requestSubscriptionInvoice}
+          cancelInvoiceAction={cancelOwnSubscriptionInvoice}
+        />
+      </div>
+    </Card>
+  );
+
+  const tariffsContent = (
+    <Card
+      title={"Тарифы наценки (" + tariffs.length + ")"}
+      actions={
+        <Modal trigger="+ Тариф" title="Новый тариф">
+          <form action={saveTariff.bind(null, null)}>
+            <TariffFields />
+          </form>
+        </Modal>
+      }
+    >
+      <p className="muted mb-3 text-sm">
+        Ставка может зависеть от срока и доли первого взноса. При оформлении подбирается подходящий тариф с наибольшим порогом взноса.
+      </p>
+      <Table>
+        <thead>
+          <tr>
+            <th>Тариф</th>
+            <th>Срок</th>
+            <th>Наценка</th>
+            <th>Мин. взнос</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {tariffs.map((t) => (
+            <tr key={t.id} className={t.active ? "" : "opacity-50"}>
+              <td className="font-medium">
+                {t.name} {t.isDefault && <Badge tone="blue">по умолчанию</Badge>}
+              </td>
+              <td>{t.minMonths}–{t.maxMonths} мес.</td>
+              <td>
+                {formatBp(t.markupBp)} {t.period === "MONTH" ? "в мес." : "за срок"} · от{" "}
+                {t.base === "PRICE" ? "цены" : "остатка"}
+              </td>
+              <td>{t.minDownBp ? formatBp(t.minDownBp) : "—"}</td>
+              <td className="text-right">
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  <Modal trigger="Изменить" title={t.name} triggerClass="btn-sec btn-sm">
+                    <form action={saveTariff.bind(null, t.id)}>
+                      <TariffFields t={t} />
+                    </form>
+                  </Modal>
+                  <form action={deleteTariff.bind(null, t.id)}>
+                    <SubmitButton
+                      className="btn-danger btn-sm"
+                      confirm={"Удалить тариф наценки «" + t.name + "»?"}
+                    >
+                      Удалить
+                    </SubmitButton>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </Card>
+  );
+
   return (
     <div className="space-y-4">
       <Flash ok={sp.ok} err={sp.err} />
-      <PageHeader title="Настройки" />
-      <nav className="no-print flex gap-1 overflow-x-auto text-sm">
-        {[["#org", "Компания"], ["#requisites", "Реквизиты ИП/ООО"], ["#subscription", "Подписка"], ["#tariffs", "Тарифы наценки"], ["#reminders", "Напоминания"], ["#template", "Шаблон договора"], ["#api", "API и вебхуки"]].map(([h, l]) => <a key={h} href={h} className="whitespace-nowrap rounded-xl px-3 py-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">{l}</a>)}
-      </nav>
+      <PageHeader
+        title="Настройки"
+        subtitle="Управление компанией, реквизитами, подпиской, тарифами наценки, напоминаниями и интеграциями"
+        actions={
+          <Link href="/staff" className="btn-sec btn-sm">
+            Сотрудники и доступы →
+          </Link>
+        }
+      />
 
-      <Card title="Компания" className="scroll-mt-20" actions={<span id="org" />}>
+      <SectionTabs
+        ariaLabel="Разделы настроек компании"
+        initialTab={sp.tab}
+        defaultTab="org"
+        hashAliases={{ template: "integrations", api: "integrations" }}
+        tabs={[
+          { id: "org", label: "Компания", content:       <Card title="Компания" className="scroll-mt-20" actions={<span id="org" />}>
         <form action={saveOrg} className="grid gap-3 sm:grid-cols-2">
           <Field label="Название (в договорах и квитанциях)"><input name="name" required defaultValue={org.name} className="input" /></Field>
           <Field label="Телефон"><input name="phone" defaultValue={org.phone ? formatPhone(org.phone) : ""} className="input" /></Field>
@@ -88,9 +282,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>Общий чёрный список: {org.blacklistEnabled ? <Badge tone="green">подключён</Badge> : <Badge>не подключён</Badge>}</span>
           {org.blacklistEnabled ? <form action={disableBlacklist}><SubmitButton className="btn-sec btn-sm" confirm="Отключить общий чёрный список? Ваши записи перестанут быть видны другим.">Отключить</SubmitButton></form> : <Link href="/blacklist" className="btn-sec btn-sm">Подключить</Link>}
         </div>
-      </Card>
-
-      <Card title="Реквизиты ИП / ООО для договоров" className="scroll-mt-20" actions={<span id="requisites" />}>
+      </Card> },
+          { id: "requisites", label: "Реквизиты ИП/ООО", content:       <Card title="Реквизиты ИП / ООО для договоров" className="scroll-mt-20" actions={<span id="requisites" />}>
         <p className="muted mb-3 text-sm">
           Эти реквизиты автоматически подставляются в готовый PDF договор Мурабаха, график платежей и акт приёма-передачи товара. ИНН проверяется по антифрод-базе платформы.
         </p>
@@ -135,107 +328,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <SubmitButton>Сохранить реквизиты</SubmitButton>
           </div>
         </form>
-      </Card>
-
-      <Card title="Подписка и счета" className="scroll-mt-20" actions={<span id="subscription" />}>
-        <div className="grid gap-3 text-sm sm:grid-cols-3">
-          <div><div className="muted text-xs">Статус</div><Badge tone={st === "ACTIVE" ? "green" : st === "TRIAL" ? "amber" : "red"}>{STATUS_LABEL[st]}</Badge> {daysLeft(org) !== null && <span className="muted">осталось {daysLeft(org)} дн.</span>}</div>
-          <div><div className="muted text-xs">Тариф</div>{plan.name} · {plan.priceMonthlyRub.toLocaleString("ru-RU")} ₽/мес</div>
-          <div><div className="muted text-xs">Действует до</div>{formatDate(st === "TRIAL" ? org.trialEndsAt : org.paidUntil)}</div>
-        </div>
-        <p className="muted mt-3 text-sm">Лимиты: активных договоров — {formatLimitValue(plan.maxContracts)}, сотрудников — {formatLimitValue(plan.maxUsers)}, сделок Мурабаха — {formatLimitValue(plan.maxDeals)}, касс — {formatLimitValue(plan.maxCashboxes)}, инвесторов — {formatLimitValue(plan.maxInvestors)}; витрина — {plan.storefront ? "да" : "нет"}, API — {plan.api ? "да" : "нет"}, автонапоминания — {plan.autoReminders ? "да" : "нет"}. Продление и смену тарифа выполняет администратор платформы. Выгрузка данных доступна всегда.</p>
-        {/* Промокоды и партнёрский код */}
-        <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Промокод и партнёрская программа
-          </div>
-          {promoRedemptions.length > 0 && (
-            <div className="mb-3 flex flex-wrap gap-2">
-              {promoRedemptions.map((r) => (
-                <span
-                  key={r.id}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-50/80 px-3 py-1 text-xs font-medium text-[#116b35] dark:border-emerald-400/20 dark:bg-emerald-950/40 dark:text-emerald-300"
-                >
-                  <span className="font-mono font-bold">{r.promoCode.code}</span>
-                  <span>({formatPromoBenefit(r.promoCode)})</span>
-                  {r.promoCode.partnerName && (
-                    <span className="muted">· партнёр: {r.promoCode.partnerName}</span>
-                  )}
-                </span>
-              ))}
-            </div>
-          )}
-          <form action={redeemPromoCodeAction} className="flex flex-wrap items-center gap-2">
-            <input
-              name="promoCode"
-              required
-              minLength={3}
-              maxLength={32}
-              placeholder="Введите промокод или код партнёра"
-              className="input !w-64 font-mono text-sm uppercase"
-            />
-            <SubmitButton className="btn-sec btn-sm">Активировать</SubmitButton>
-          </form>
-        </div>
-
-        {invoices.length > 0 && (
-          <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Счета на подписку</div>
-            <Table>
-              <thead>
-                <tr>
-                  <th>Номер</th>
-                  <th>Период</th>
-                  <th>Сумма</th>
-                  <th>Статус</th>
-                  <th>Срок / оплата</th>
-                  <th>Комментарий</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.map((inv) => (
-                  <tr key={inv.id}>
-                    <td className="font-mono text-xs font-semibold">{inv.number}</td>
-                    <td className="text-xs">{inv.periodMonths} мес.</td>
-                    <td className="font-semibold tabular-nums whitespace-nowrap">{inv.amountRub.toLocaleString("ru-RU")} ₽</td>
-                    <td>
-                      <Badge tone={inv.status === "PAID" ? "green" : inv.status === "PENDING" ? "amber" : "slate"}>
-                        {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
-                      </Badge>
-                    </td>
-                    <td className="text-xs">
-                      {inv.status === "PAID" && inv.paidAt
-                        ? "Оплачен " + formatDate(inv.paidAt)
-                        : inv.dueAt
-                          ? "До " + formatDate(inv.dueAt)
-                          : formatDate(inv.createdAt)}
-                    </td>
-                    <td className="muted text-xs">{inv.comment ?? (inv.paymentMethod ?? "—")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-        )}
-      </Card>
-
-      <Card title="Тарифы наценки" className="scroll-mt-20" actions={<><span id="tariffs" /><Modal trigger="+ Тариф" title="Новый тариф"><form action={saveTariff.bind(null, null)}><TariffFields /></form></Modal></>}>
-        <p className="muted mb-3 text-sm">Ставка может зависеть от срока и доли первого взноса. При оформлении подбирается подходящий тариф с наибольшим порогом взноса.</p>
-        <Table>
-          <thead><tr><th>Тариф</th><th>Срок</th><th>Наценка</th><th>Мин. взнос</th><th></th></tr></thead>
-          <tbody>{tariffs.map((t) => (
-            <tr key={t.id} className={t.active ? "" : "opacity-50"}>
-              <td className="font-medium">{t.name} {t.isDefault && <Badge tone="blue">по умолчанию</Badge>}</td>
-              <td>{t.minMonths}–{t.maxMonths} мес.</td>
-              <td>{formatBp(t.markupBp)} {t.period === "MONTH" ? "в мес." : "за срок"} · от {t.base === "PRICE" ? "цены" : "остатка"}</td>
-              <td>{t.minDownBp ? formatBp(t.minDownBp) : "—"}</td>
-              <td className="text-right"><Modal trigger="Изменить" title={t.name} triggerClass="btn-sec btn-sm"><form action={saveTariff.bind(null, t.id)}><TariffFields t={t} /></form></Modal></td>
-            </tr>
-          ))}</tbody>
-        </Table>
-      </Card>
-
-      <Card title="Автонапоминания клиентам о платежах" className="scroll-mt-20" actions={<span id="reminders" />}>
+      </Card> },
+          {
+            id: "subscription",
+            label: "Подписка и оплата",
+            badge: pendingInvoicesCount || undefined,
+            content: subscriptionContent,
+          },
+          { id: "tariffs", label: "Тарифы наценки", badge: tariffs.length, content: tariffsContent },
+          { id: "reminders", label: "Напоминания", content:       <Card title="Автонапоминания клиентам о платежах" className="scroll-mt-20" actions={<span id="reminders" />}>
         <p className="muted mb-3 text-sm">
           Вежливые халяльные напоминания перед датой и в день планового платежа — без штрафов, пеней и давления.
           Отправка в WhatsApp и Telegram в 1 клик работает сразу, а с токеном Telegram-бота компании напоминания отправляются автоматически.
@@ -326,17 +427,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <Link href="/reminders" className="btn-sec btn-sm">Перейти к напоминаниям</Link>
           </div>
         </form>
-      </Card>
-
-      <Card title="Шаблон договора" className="scroll-mt-20" actions={<span id="template" />}>
+      </Card> },
+          {
+            id: "integrations",
+            label: "Договор и API",
+            content: (
+              <div className="space-y-4">
+                      <Card title="Шаблон договора" className="scroll-mt-20" actions={<span id="template" />}>
         <form action={saveTemplate} className="space-y-3">
           <textarea name="template" rows={14} defaultValue={org.contractTemplate ?? DEFAULT_TEMPLATE} className="input font-mono text-xs" />
           <p className="muted text-xs">Переменные: {TEMPLATE_VARS.map(([k, v]) => k + " — " + v).join("; ")}.</p>
           <div className="flex flex-wrap gap-3"><SubmitButton>Сохранить шаблон</SubmitButton><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reset" /> Вернуть встроенный</label></div>
         </form>
       </Card>
-
-      <Card title="API и вебхуки" className="scroll-mt-20" actions={<span id="api" />}>
+                      <Card title="API и вебхуки" className="scroll-mt-20" actions={<span id="api" />}>
         {!plan.api && <p className="mb-3 rounded-xl bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">API доступен на тарифе «Про» и выше.</p>}
         <p className="muted mb-3 text-sm">Документация: <a className="link" href="/developers" target="_blank">{appUrl("/developers")}</a></p>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -369,6 +473,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
       </Card>
+              </div>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

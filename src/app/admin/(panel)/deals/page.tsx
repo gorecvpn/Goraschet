@@ -16,7 +16,7 @@ import {
   P2P_DEAL_STATUS_TONE,
   P2P_OFFER_STATUS_LABEL,
 } from "@/lib/p2p";
-import { adminCancelP2pDeal, adminToggleDealFreeze } from "../../actions";
+import { adminCancelP2pDeal, adminDeleteP2pDeal, adminOpenDealDispute, adminToggleDealFreeze, adminUpdateDealStatus } from "../../actions";
 import type { P2pDealStatus, P2pFulfillmentMode } from "@prisma/client";
 
 export const metadata = { title: "Сделки Мурабаха" };
@@ -299,6 +299,50 @@ export default async function AdminDealsPage({
                             </SubmitButton>
                           </form>
                         )}
+                        {canWriteDisputes && (
+                          <Modal trigger="Спор" title={"Открыть спор · " + d.code} triggerClass="btn-sec btn-sm">
+                            <form action={adminOpenDealDispute} className="space-y-3">
+                              <input type="hidden" name="dealCode" value={d.code} />
+                              <label className="block text-xs">
+                                <span className="muted">Инициатор</span>
+                                <select name="openedBy" defaultValue="Администратор" className="input mt-1">
+                                  <option value="Администратор">Администратор</option>
+                                  <option value="Покупатель">Покупатель</option>
+                                  <option value="Продавец">Продавец</option>
+                                  <option value="Компания">Компания</option>
+                                </select>
+                              </label>
+                              <label className="block text-xs">
+                                <span className="muted">Причина спора *</span>
+                                <textarea name="reason" required minLength={3} rows={3} placeholder="Опишите суть спора..." className="input mt-1" />
+                              </label>
+                              <label className="flex items-center gap-2 text-xs">
+                                <input type="checkbox" name="freezeDeal" defaultChecked />
+                                <span>Заморозить сделку на время разбирательства</span>
+                              </label>
+                              <SubmitButton className="btn w-full">Открыть спор</SubmitButton>
+                            </form>
+                          </Modal>
+                        )}
+                        {canWriteDeals && (
+                          <Modal trigger="Статус" title={"Статус сделки " + d.code} triggerClass="btn-sec btn-sm">
+                            <form action={adminUpdateDealStatus.bind(null, d.id)} className="space-y-3">
+                              <label className="block text-xs">
+                                <span className="muted">Новый статус *</span>
+                                <select name="status" defaultValue={d.status} className="input mt-1">
+                                  {Object.entries(P2P_DEAL_STATUS_LABEL).map(([k, lbl]) => (
+                                    <option key={k} value={k}>{lbl}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="block text-xs">
+                                <span className="muted">Комментарий (для аудита)</span>
+                                <input name="note" placeholder="Причина изменения статуса..." className="input mt-1" />
+                              </label>
+                              <SubmitButton className="btn w-full">Обновить статус</SubmitButton>
+                            </form>
+                          </Modal>
+                        )}
                         {canWriteDeals && d.status !== "COMPLETED" && d.status !== "CANCELLED" && (
                           <Modal trigger="Отменить" title={"Отменить сделку " + d.code} triggerClass="btn-danger btn-sm">
                             <form action={adminCancelP2pDeal.bind(null, d.id)} className="space-y-3">
@@ -314,6 +358,16 @@ export default async function AdminDealsPage({
                               <SubmitButton className="btn-danger w-full">Отменить сделку</SubmitButton>
                             </form>
                           </Modal>
+                        )}
+                        {canWriteDeals && (
+                          <form action={adminDeleteP2pDeal.bind(null, d.id)}>
+                            <SubmitButton
+                              className="btn-danger btn-sm"
+                              confirm={"Удалить сделку Мурабаха " + d.code + " и все связанные предложения/споры навсегда?"}
+                            >
+                              Удалить
+                            </SubmitButton>
+                          </form>
                         )}
                       </div>
                     </td>

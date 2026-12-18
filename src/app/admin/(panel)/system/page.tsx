@@ -4,6 +4,7 @@ import { getCurrentAdminSession, requirePlatformAdmin } from "@/lib/adminAuth";
 import { buildOtpAuthUri } from "@/lib/totp";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { SectionTabs } from "@/components/SectionTabs";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ACTION_LABEL } from "@/lib/audit";
@@ -35,7 +36,7 @@ export const metadata = { title: "Система, безопасность и а
 export default async function AdminSystemPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; ok?: string; err?: string }>;
+  searchParams: Promise<{ tab?: string; q?: string; ok?: string; err?: string }>;
 }) {
   const sp = await searchParams;
   const me = await requirePlatformAdmin();
@@ -174,119 +175,18 @@ export default async function AdminSystemPage({
       />
 
             {/* Feature Flags & Maintenance Mode */}
-      <div id="flags" className="scroll-mt-6">
-        <Card
-          title="Переключатели функций и режим техработ"
-          actions={
-            flags.maintenanceMode ? (
-              <Badge tone="red">РЕЖИМ ТЕХРАБОТ ВКЛЮЧЁН</Badge>
-            ) : (
-              <Badge tone="green">Платформа работает штатно</Badge>
-            )
-          }
-        >
-          <form action={adminSaveFeatureFlags} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
-                <input
-                  type="checkbox"
-                  name="registrationEnabled"
-                  defaultChecked={flags.registrationEnabled}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
-                />
-                <span>
-                  <span className="block font-semibold text-[#0f241b] dark:text-white">
-                    Регистрация новых компаний
-                  </span>
-                  <span className="muted mt-0.5 block text-[11px]">
-                    Если выключить, форма /register покажет уведомление о паузе и заблокирует новые регистрации.
-                  </span>
-                </span>
-              </label>
-
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
-                <input
-                  type="checkbox"
-                  name="exchangeEnabled"
-                  defaultChecked={flags.exchangeEnabled}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
-                />
-                <span>
-                  <span className="block font-semibold text-[#0f241b] dark:text-white">
-                    Биржа Мурабаха
-                  </span>
-                  <span className="muted mt-0.5 block text-[11px]">
-                    Управляет разделом /exchange и созданием новых сделок Мурабаха.
-                  </span>
-                </span>
-              </label>
-
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
-                <input
-                  type="checkbox"
-                  name="meCabinetEnabled"
-                  defaultChecked={flags.meCabinetEnabled}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
-                />
-                <span>
-                  <span className="block font-semibold text-[#0f241b] dark:text-white">
-                    Кабинет покупателей и продавцов /me
-                  </span>
-                  <span className="muted mt-0.5 block text-[11px]">
-                    При отключении /me временно недоступен для физлиц.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            <div className="rounded-2xl border border-rose-300/70 bg-rose-50/75 p-4 dark:border-rose-500/30 dark:bg-rose-950/25">
-              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                <input
-                  type="checkbox"
-                  name="maintenanceMode"
-                  defaultChecked={flags.maintenanceMode}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-rose-600"
-                />
-                <span>
-                  <span className="block text-sm font-bold text-rose-800 dark:text-rose-200">
-                    Режим технических работ
-                  </span>
-                  <span className="mt-0.5 block text-xs text-rose-700/90 dark:text-rose-300/80">
-                    Закрывает публичный сайт, вход/регистрацию, кабинет компаний и /me экраном «Идут техработы».
-                    Админ-панель на отдельном домене продолжает работать даже в режиме техработ (а также вход как компания в режиме поддержки).
-                  </span>
-                </span>
-              </label>
-
-              <label className="mt-3 block text-xs">
-                <span className="font-medium text-rose-900 dark:text-rose-200">
-                  Сообщение на экране техработ
-                </span>
-                <textarea
-                  name="maintenanceMessage"
-                  rows={2}
-                  maxLength={500}
-                  defaultValue={flags.maintenanceMessage}
-                  className="input mt-1 bg-white/90 dark:bg-slate-900/70"
-                />
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <SubmitButton className="btn btn-sm">Сохранить переключатели</SubmitButton>
-              {featureFlagsMeta.updatedAt && (
-                <span className="muted text-[11px]">
-                  Обновлено {formatDateTime(featureFlagsMeta.updatedAt)}
-                  {featureFlagsMeta.updatedByAdminEmail ? " · " + featureFlagsMeta.updatedByAdminEmail : ""}
-                </span>
-              )}
-            </div>
-          </form>
-        </Card>
-      </div>
-
-      {/* Security & 2FA Card */}
-      <div id="security" className="scroll-mt-6">
+      <SectionTabs
+        ariaLabel="Разделы системы"
+        initialTab={sp.tab}
+        defaultTab="security"
+        tabs={[
+          {
+            id: "security",
+            label: "Безопасность и 2FA",
+            badge: me.totpEnabled ? "2FA ✓" : "!",
+            content: (
+              <div className="space-y-5">
+                      <div id="security" className="scroll-mt-6">
         <Card
           title="Безопасность и 2FA (Google Authenticator)"
           actions={
@@ -441,8 +341,7 @@ export default async function AdminSystemPage({
         </Card>
       </div>
 
-      {/* Service Health */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="SMS.RU Callcheck (звонок)"
           value={smsConfigured ? "Подключён" : "Тестовый режим"}
@@ -477,83 +376,130 @@ export default async function AdminSystemPage({
         />
       </div>
 
-      {/* Backups */}
-      <div id="backups" className="scroll-mt-6">
+              </div>
+            ),
+          },
+          {
+            id: "flags",
+            label: "Флаги и техработы",
+            badge: flags.maintenanceMode ? "Техработы" : undefined,
+            content: <div className="space-y-5">      <div id="flags" className="scroll-mt-6">
         <Card
-          title="Резервное копирование базы данных"
+          title="Переключатели функций и режим техработ"
           actions={
-            <a href="/api/admin/backup/download" className="btn btn-sm">
-              ↓ Скачать резервную копию (.gz)
-            </a>
+            flags.maintenanceMode ? (
+              <Badge tone="red">РЕЖИМ ТЕХРАБОТ ВКЛЮЧЁН</Badge>
+            ) : (
+              <Badge tone="green">Платформа работает штатно</Badge>
+            )
           }
         >
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {backupStatus.available ? (
-                <Badge tone="green">Каталог {backupStatus.dir} подключён</Badge>
-              ) : (
-                <Badge tone="amber">Каталог {backupStatus.dir} не смонтирован в контейнер приложения</Badge>
-              )}
-              <span className="muted">
-                Ежедневные дампы PostgreSQL создаются контейнером <code className="font-mono">backup</code> и хранятся 14 дней.
-              </span>
+          <form action={adminSaveFeatureFlags} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
+                <input
+                  type="checkbox"
+                  name="registrationEnabled"
+                  defaultChecked={flags.registrationEnabled}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#0f241b] dark:text-white">
+                    Регистрация новых компаний
+                  </span>
+                  <span className="muted mt-0.5 block text-[11px]">
+                    Если выключить, форма /register покажет уведомление о паузе и заблокирует новые регистрации.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
+                <input
+                  type="checkbox"
+                  name="exchangeEnabled"
+                  defaultChecked={flags.exchangeEnabled}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#0f241b] dark:text-white">
+                    Биржа Мурабаха
+                  </span>
+                  <span className="muted mt-0.5 block text-[11px]">
+                    Управляет разделом /exchange и созданием новых сделок Мурабаха.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3.5 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30">
+                <input
+                  type="checkbox"
+                  name="meCabinetEnabled"
+                  defaultChecked={flags.meCabinetEnabled}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#0f241b] dark:text-white">
+                    Кабинет покупателей и продавцов /me
+                  </span>
+                  <span className="muted mt-0.5 block text-[11px]">
+                    При отключении /me временно недоступен для физлиц.
+                  </span>
+                </span>
+              </label>
             </div>
 
-            {backupStatus.available ? (
-              backupStatus.files.length === 0 ? (
-                <Empty>
-                  Каталог <code className="font-mono">{backupStatus.dir}</code> доступен, но файлов резервных копий пока нет. Вы можете скачать снимок БД вручную кнопкой выше.
-                </Empty>
-              ) : (
-                <Table>
-                  <thead>
-                    <tr>
-                      <th>Файл дампа</th>
-                      <th>Размер</th>
-                      <th>Создан (МСК)</th>
-                      <th className="text-right">Действие</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {backupStatus.files.map((f) => (
-                      <tr key={f.name}>
-                        <td className="font-mono text-xs font-medium text-[#0f241b] dark:text-white">{f.name}</td>
-                        <td className="muted whitespace-nowrap text-xs tabular-nums">{f.sizeFormatted}</td>
-                        <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(f.modifiedAt)}</td>
-                        <td className="text-right">
-                          <a
-                            href={"/api/admin/backup/download?file=" + encodeURIComponent(f.name)}
-                            className="btn-sec btn-sm"
-                          >
-                            ↓ Скачать
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
-              )
-            ) : (
-              <div className="rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f7fbf8] p-4 text-xs leading-relaxed text-[#284237] dark:border-emerald-400/15 dark:bg-emerald-950/30 dark:text-emerald-100/85">
-                <p className="font-semibold text-[#0f241b] dark:text-white">
-                  Автоматические бэкапы работают в отдельном контейнере <code className="font-mono">backup</code>
-                </p>
-                <p className="mt-1">
-                  Чтобы видеть список ежедневных <code className="font-mono">.sql.gz</code> дампов прямо здесь, добавьте в <code className="font-mono">docker-compose.yml</code> для сервиса <code className="font-mono">app</code> строку:
-                </p>
-                <pre className="mt-2 overflow-x-auto rounded-xl bg-[#0e241a] px-3 py-2 font-mono text-[11px] text-emerald-200">{`volumes:
-  - ./backups:/backups:ro`}</pre>
-                <p className="mt-2">
-                  Кнопка <b>«Скачать резервную копию (.gz)»</b> выше уже работает сейчас: она формирует сжатый бэкап базы данных по запросу и фиксирует скачивание в журнале аудита.
-                </p>
-              </div>
-            )}
-          </div>
+            <div className="rounded-2xl border border-rose-300/70 bg-rose-50/75 p-4 dark:border-rose-500/30 dark:bg-rose-950/25">
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  name="maintenanceMode"
+                  defaultChecked={flags.maintenanceMode}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-rose-600"
+                />
+                <span>
+                  <span className="block text-sm font-bold text-rose-800 dark:text-rose-200">
+                    Режим технических работ
+                  </span>
+                  <span className="mt-0.5 block text-xs text-rose-700/90 dark:text-rose-300/80">
+                    Закрывает публичный сайт, вход/регистрацию, кабинет компаний и /me экраном «Идут техработы».
+                    Админ-панель на отдельном домене продолжает работать даже в режиме техработ (а также вход как компания в режиме поддержки).
+                  </span>
+                </span>
+              </label>
+
+              <label className="mt-3 block text-xs">
+                <span className="font-medium text-rose-900 dark:text-rose-200">
+                  Сообщение на экране техработ
+                </span>
+                <textarea
+                  name="maintenanceMessage"
+                  rows={2}
+                  maxLength={500}
+                  defaultValue={flags.maintenanceMessage}
+                  className="input mt-1 bg-white/90 dark:bg-slate-900/70"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <SubmitButton className="btn btn-sm">Сохранить переключатели</SubmitButton>
+              {featureFlagsMeta.updatedAt && (
+                <span className="muted text-[11px]">
+                  Обновлено {formatDateTime(featureFlagsMeta.updatedAt)}
+                  {featureFlagsMeta.updatedByAdminEmail ? " · " + featureFlagsMeta.updatedByAdminEmail : ""}
+                </span>
+              )}
+            </div>
+          </form>
         </Card>
       </div>
-
-      {/* Telegram Alerts */}
-      <div id="alerts" className="scroll-mt-6">
+</div>,
+          },
+          {
+            id: "alerts",
+            label: "Telegram-алерты",
+            badge: telegramAlerts.enabled ? "Вкл" : undefined,
+            content: <div className="space-y-5">      <div id="alerts" className="scroll-mt-6">
         <Card
           title="Telegram-алерты администратору"
           actions={
@@ -685,9 +631,89 @@ export default async function AdminSystemPage({
           </div>
         </Card>
       </div>
+</div>,
+          },
+          {
+            id: "backups",
+            label: "Бэкапы и экспорт",
+            badge: backupStatus.files.length || undefined,
+            content: (
+              <div className="space-y-5">
+                      <div id="backups" className="scroll-mt-6">
+        <Card
+          title="Резервное копирование базы данных"
+          actions={
+            <a href="/api/admin/backup/download" className="btn btn-sm">
+              ↓ Скачать резервную копию (.gz)
+            </a>
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {backupStatus.available ? (
+                <Badge tone="green">Каталог {backupStatus.dir} подключён</Badge>
+              ) : (
+                <Badge tone="amber">Каталог {backupStatus.dir} не смонтирован в контейнер приложения</Badge>
+              )}
+              <span className="muted">
+                Ежедневные дампы PostgreSQL создаются контейнером <code className="font-mono">backup</code> и хранятся 14 дней.
+              </span>
+            </div>
 
-      {/* CSV exports */}
-      <Card title="Выгрузка данных (CSV для Excel)">
+            {backupStatus.available ? (
+              backupStatus.files.length === 0 ? (
+                <Empty>
+                  Каталог <code className="font-mono">{backupStatus.dir}</code> доступен, но файлов резервных копий пока нет. Вы можете скачать снимок БД вручную кнопкой выше.
+                </Empty>
+              ) : (
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Файл дампа</th>
+                      <th>Размер</th>
+                      <th>Создан (МСК)</th>
+                      <th className="text-right">Действие</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {backupStatus.files.map((f) => (
+                      <tr key={f.name}>
+                        <td className="font-mono text-xs font-medium text-[#0f241b] dark:text-white">{f.name}</td>
+                        <td className="muted whitespace-nowrap text-xs tabular-nums">{f.sizeFormatted}</td>
+                        <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(f.modifiedAt)}</td>
+                        <td className="text-right">
+                          <a
+                            href={"/api/admin/backup/download?file=" + encodeURIComponent(f.name)}
+                            className="btn-sec btn-sm"
+                          >
+                            ↓ Скачать
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )
+            ) : (
+              <div className="rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f7fbf8] p-4 text-xs leading-relaxed text-[#284237] dark:border-emerald-400/15 dark:bg-emerald-950/30 dark:text-emerald-100/85">
+                <p className="font-semibold text-[#0f241b] dark:text-white">
+                  Автоматические бэкапы работают в отдельном контейнере <code className="font-mono">backup</code>
+                </p>
+                <p className="mt-1">
+                  Чтобы видеть список ежедневных <code className="font-mono">.sql.gz</code> дампов прямо здесь, добавьте в <code className="font-mono">docker-compose.yml</code> для сервиса <code className="font-mono">app</code> строку:
+                </p>
+                <pre className="mt-2 overflow-x-auto rounded-xl bg-[#0e241a] px-3 py-2 font-mono text-[11px] text-emerald-200">{`volumes:
+  - ./backups:/backups:ro`}</pre>
+                <p className="mt-2">
+                  Кнопка <b>«Скачать резервную копию (.gz)»</b> выше уже работает сейчас: она формирует сжатый бэкап базы данных по запросу и фиксирует скачивание в журнале аудита.
+                </p>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+                      <Card title="Выгрузка данных (CSV для Excel)">
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -760,8 +786,16 @@ export default async function AdminSystemPage({
         </Table>
       </Card>
 
-      {/* Platform Blacklist */}
-      <Card
+              </div>
+            ),
+          },
+          {
+            id: "audit",
+            label: "Аудит и чёрный список",
+            badge: blacklistCount || undefined,
+            content: (
+              <div id="audit" className="space-y-5">
+                      <Card
         title={"Общий чёрный список (" + blacklistCount + ")"}
         actions={
           <Modal trigger="+ Добавить запись" title="Новая запись чёрного списка" triggerClass="btn btn-sm">
@@ -923,6 +957,11 @@ export default async function AdminSystemPage({
           </Table>
         )}
       </Card>
+              </div>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

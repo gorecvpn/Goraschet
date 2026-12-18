@@ -16,6 +16,7 @@ import {
   adminAddAntifraudEntry,
   adminDeleteAntifraudEntry,
   adminToggleAntifraudEntry,
+  adminUpdateAntifraudEntry,
   adminVerificationApprove,
   adminVerificationBlacklist,
   adminVerificationReject,
@@ -388,11 +389,39 @@ async function BlacklistTab({ q, type, active }: { q: string; type: string; acti
                   <td className="whitespace-nowrap text-xs">{formatDate(e.createdAt)}</td>
                   <td>
                     <div className="flex flex-wrap justify-end gap-2">
+                      <Modal
+                        trigger="Изменить"
+                        title={"Редактировать запись · " + e.rawValue}
+                        triggerClass="btn-sec btn-sm"
+                      >
+                        <form action={adminUpdateAntifraudEntry.bind(null, e.id)} className="space-y-3">
+                          <label className="block text-xs">
+                            <span className="muted">Причина блокировки *</span>
+                            <textarea
+                              name="reason"
+                              required
+                              rows={3}
+                              defaultValue={e.reason}
+                              className="input mt-1"
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 text-xs">
+                            <input type="checkbox" name="active" defaultChecked={e.active} />
+                            <span>Блокировка активна</span>
+                          </label>
+                          <SubmitButton className="btn w-full">Сохранить</SubmitButton>
+                        </form>
+                      </Modal>
                       <form action={adminToggleAntifraudEntry.bind(null, e.id)}>
                         <SubmitButton className="btn-sec btn-sm">{e.active ? "Отключить" : "Включить"}</SubmitButton>
                       </form>
                       <form action={adminDeleteAntifraudEntry.bind(null, e.id)}>
-                        <SubmitButton className="btn-danger btn-sm">Удалить</SubmitButton>
+                        <SubmitButton
+                          className="btn-danger btn-sm"
+                          confirm={"Удалить запись «" + e.rawValue + "» из чёрного списка?"}
+                        >
+                          Удалить
+                        </SubmitButton>
                       </form>
                     </div>
                   </td>

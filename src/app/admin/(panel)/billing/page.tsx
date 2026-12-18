@@ -22,9 +22,11 @@ import {
   adminCreateBillingPlan,
   adminCreateInvoice,
   adminDeleteBillingPlan,
+  adminDeleteInvoice,
   adminExtendOrg30Days,
   adminMarkInvoicePaid,
   adminSaveBillingPlan,
+  adminUpdateInvoice,
 } from "../../actions";
 
 export const metadata = { title: "Тарифы и биллинг" };
@@ -320,7 +322,9 @@ export default async function AdminBillingPage({
                   </div>
                 }
                 actions={
-                  usedBy === 0 ? (
+                  plans.length <= 1 ? (
+                    <span className="muted text-xs">Единственный тариф</span>
+                  ) : usedBy === 0 ? (
                     <form action={adminDeleteBillingPlan.bind(null, pl.id)}>
                       <SubmitButton
                         className="btn-sec btn-sm text-rose-600"
@@ -330,7 +334,35 @@ export default async function AdminBillingPage({
                       </SubmitButton>
                     </form>
                   ) : (
-                    <span className="muted text-xs">Используется компаниями — удаление запрещено</span>
+                    <Modal
+                      trigger="Перенести и удалить"
+                      title={"Удалить тариф «" + pl.name + "»"}
+                      triggerClass="btn-sec btn-sm text-rose-600"
+                    >
+                      <form action={adminDeleteBillingPlan.bind(null, pl.id)} className="space-y-3">
+                        <p className="muted text-xs">
+                          На этом тарифе сейчас компаний: <b>{usedBy}</b>. Выберите тариф, на который они будут переведены перед удалением.
+                        </p>
+                        <label className="block text-xs">
+                          <span className="muted">Перевести компании на тариф *</span>
+                          <select name="fallbackPlanCode" required className="input mt-1">
+                            {plans
+                              .filter((other) => other.id !== pl.id)
+                              .map((other) => (
+                                <option key={other.id} value={other.code}>
+                                  {other.name} ({other.priceMonthlyRub.toLocaleString("ru-RU")} ₽/мес)
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <SubmitButton
+                          className="btn-danger w-full"
+                          confirm={"Перевести " + usedBy + " компаний и удалить тариф «" + pl.name + "»?"}
+                        >
+                          Перевести компании и удалить тариф
+                        </SubmitButton>
+                      </form>
+                    </Modal>
                   )
                 }
               >
@@ -608,21 +640,113 @@ export default async function AdminBillingPage({
                           )}
                         </td>
                         <td className="text-right">
-                          {inv.status === "PENDING" && (
-                            <div className="flex justify-end gap-1.5">
-                              <form action={adminMarkInvoicePaid.bind(null, inv.id, invoicesReturnTo)}>
-                                <SubmitButton className="btn btn-sm">Оплачено</SubmitButton>
-                              </form>
-                              <form action={adminCancelInvoice.bind(null, inv.id, invoicesReturnTo)}>
-                                <SubmitButton
-                                  className="btn-sec btn-sm"
-                                  confirm={"Отменить счёт " + inv.number + "?"}
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {inv.status === "PENDING" && (
+                              <>
+                                <form action={adminMarkInvoicePaid.bind(null, inv.id, invoicesReturnTo)}>
+                                  <SubmitButton className="btn btn-sm">Оплачено</SubmitButton>
+                                </form>
+                                <Modal
+                                  trigger="Изменить"
+                                  title={"Редактировать счёт " + inv.number}
+                                  triggerClass="btn-sec btn-sm"
                                 >
-                                  Отменить
+                                  <form
+                                    action={adminUpdateInvoice.bind(null, inv.id, invoicesReturnTo)}
+                                    className="space-y-3"
+                                  >
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <label className="block text-xs">
+                                        <span className="muted">Сумма, ₽ *</span>
+                                        <input
+                                          name="amountRub"
+                                          type="number"
+                                          min={0}
+                                          required
+                                          defaultValue={inv.amountRub}
+                                          className="input mt-1 tabular-nums"
+                                        />
+                                      </label>
+                                      <label className="block text-xs">
+                                        <span className="muted">Период, мес. *</span>
+                                        <input
+                                          name="periodMonths"
+                                          type="number"
+                                          min={1}
+                                          max={36}
+                                          required
+                                          defaultValue={inv.periodMonths}
+                                          className="input mt-1 tabular-nums"
+                                        />
+                                      </label>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <label className="block text-xs">
+                                        <span className="muted">Оплатить до</span>
+                                        <input
+                                          name="dueAt"
+                                          type="date"
+                                          defaultValue={inv.dueAt ? inv.dueAt.toISOString().slice(0, 10) : ""}
+                                          className="input mt-1"
+                                        />
+                                      </label>
+                                      <label className="block text-xs">
+                                        <span className="muted">Способ оплаты</span>
+                                        <input
+                                          name="paymentMethod"
+                                          defaultValue={inv.paymentMethod ?? ""}
+                                          placeholder="Безналичный / Перевод / Карта"
+                                          className="input mt-1"
+                                        />
+                                      </label>
+                                    </div>
+                                    <label className="block text-xs">
+                                      <span className="muted">Комментарий</span>
+                                      <input
+                                        name="comment"
+                                        defaultValue={inv.comment ?? ""}
+                                        className="input mt-1"
+                                      />
+                                    </label>
+                                    <SubmitButton className="btn w-full">Сохранить изменения</SubmitButton>
+                                  </form>
+                                </Modal>
+                                <Modal
+                                  trigger="Отменить"
+                                  title={"Отменить счёт " + inv.number}
+                                  triggerClass="btn-sec btn-sm text-amber-700 dark:text-amber-300"
+                                >
+                                  <form
+                                    action={adminCancelInvoice.bind(null, inv.id, invoicesReturnTo)}
+                                    className="space-y-3"
+                                  >
+                                    <p className="muted text-xs">
+                                      Компания увидит статус «Отменён» и указанную причину в разделе настроек «Подписка и оплата».
+                                    </p>
+                                    <label className="block text-xs">
+                                      <span className="muted">Причина отмены (необязательно)</span>
+                                      <input
+                                        name="reason"
+                                        placeholder="Например: выставлен ошибочно или заменён новым счётом"
+                                        className="input mt-1"
+                                      />
+                                    </label>
+                                    <SubmitButton className="btn-danger w-full">Отменить счёт</SubmitButton>
+                                  </form>
+                                </Modal>
+                              </>
+                            )}
+                            {inv.status !== "PAID" && (
+                              <form action={adminDeleteInvoice.bind(null, inv.id, invoicesReturnTo)}>
+                                <SubmitButton
+                                  className="btn-danger btn-sm"
+                                  confirm={"Удалить счёт " + inv.number + " навсегда?"}
+                                >
+                                  Удалить
                                 </SubmitButton>
                               </form>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
