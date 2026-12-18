@@ -57,4 +57,6 @@ export const ACTION_LABEL: Record<string, string> = {
   "p2p.buyout.paid": "Выкуп у продавца по сделке Мурабаха оплачен",
   "p2p.contract.create": "Оформлен договор по сделке Мурабаха",
   "admin.p2p.cancel": "Сделка Мурабаха отменена администратором",
+  "admin.person.verify": "Физлицо верифицировано по паспорту",
+  "admin.person.reject_verification": "Верификация физлица по паспорту отклонена",
 };

@@ -18,6 +18,7 @@ import {
   P2P_FULFILLMENT_LABEL,
 } from "@/lib/p2p";
 import { Badge, Card, PageHeader } from "@/components/ui";
+import { PassportVerificationInfo } from "@/components/PassportPhotoThumbs";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { OfferCalcForm } from "@/components/OfferCalcForm";
@@ -45,7 +46,7 @@ export default async function ExchangeDetailPage({
   const deal = await prisma.p2pDeal.findUnique({
     where: { id },
     include: {
-      buyer: true,
+      buyer: { include: { passportPhotos: { select: { side: true } } } },
       seller: true,
       offers: { where: { orgId: u.orgId } },
       contract: { select: { id: true, number: true } },
@@ -114,6 +115,16 @@ export default async function ExchangeDetailPage({
             {deal.buyerGuarantor && <div className="col-span-2"><dt className="muted text-xs">Поручитель</dt><dd>{deal.buyerGuarantor}</dd></div>}
             {deal.buyerComment && <div className="col-span-2"><dt className="muted text-xs">Комментарий</dt><dd>{deal.buyerComment}</dd></div>}
           </dl>
+          <div className="mt-3 border-t border-[#0f2d1e]/10 pt-3 dark:border-emerald-400/10">
+            <div className="muted mb-1.5 text-xs">Верификация по паспорту</div>
+            <PassportVerificationInfo
+              personId={deal.buyer.id}
+              status={deal.buyer.verificationStatus}
+              note={deal.buyer.verificationNote}
+              verifiedAt={deal.buyer.verifiedAt}
+              sides={deal.buyer.passportPhotos.map((ph) => ph.side)}
+            />
+          </div>
         </Card>
 
         <Card title="Товар и продавец">

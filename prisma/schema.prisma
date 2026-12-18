@@ -754,12 +754,32 @@ model PersonAccount {
   blockReason       String?
   adminNote         String?
   mustResetPin      Boolean         @default(false)
+  /// Верификация по паспорту: NONE | PENDING | VERIFIED | REJECTED
+  verificationStatus String         @default("NONE")
+  verifiedAt        DateTime?
+  verificationNote  String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
-  sessions  PersonSession[]
-  buyDeals  P2pDeal[]       @relation("P2pBuyer")
-  sellDeals P2pDeal[]       @relation("P2pSeller")
+  sessions       PersonSession[]
+  passportPhotos PersonPassportPhoto[]
+  buyDeals       P2pDeal[]       @relation("P2pBuyer")
+  sellDeals      P2pDeal[]       @relation("P2pSeller")
+}
+
+/// Фото паспорта физлица для верификации (хранятся отдельно, чтобы обычные запросы PersonAccount не тянули байты)
+model PersonPassportPhoto {
+  id        String        @id @default(cuid())
+  personId  String
+  person    PersonAccount @relation(fields: [personId], references: [id], onDelete: Cascade)
+  /// MAIN — главная страница (данные и фото), REGISTRATION — страница с пропиской
+  side      String
+  mimeType  String
+  data      Bytes
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([personId, side])
 }
 
 model PersonSession {

@@ -16,6 +16,9 @@ import { CopyButton } from "@/components/CopyButton";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { SubmitButton } from "@/components/SubmitButton";
 import { updatePersonProfileAction } from "./actions";
+import { PassportVerificationCard } from "@/components/PassportVerificationCard";
+import { normalizeVerificationStatus } from "@/lib/passport";
+import { contractPaidCents, isBuyerDealFinished, isContractPaidOff, isSellerDealFinished } from "@/lib/personDeals";
 
 export const metadata = { title: "Личный кабинет · Покупаю / Продаю" };
 
@@ -26,7 +29,8 @@ export default async function MePage({
 }) {
   const person = await requirePerson();
   const sp = await searchParams;
-  const tab = sp.tab === "sell" || sp.tab === "profile" ? sp.tab : "buy";
+  const tab =
+    sp.tab === "sell" || sp.tab === "profile" || sp.tab === "completed" ? sp.tab : "buy";
 
   const [buyDeals, sellDeals] = await Promise.all([
     prisma.p2pDeal.findMany({
@@ -57,6 +61,23 @@ export default async function MePage({
     }),
   ]);
 
+  const passportSides = await prisma.personPassportPhoto.findMany({
+    where: { personId: person.id },
+    select: { side: true },
+  });
+  const passportUploaded = {
+    main: passportSides.some((s) => s.side === "MAIN"),
+    registration: passportSides.some((s) => s.side === "REGISTRATION"),
+  };
+  const verification = normalizeVerificationStatus(person.verificationStatus);
+
+  const activeBuyDeals = buyDeals.filter((d) => !isBuyerDealFinished(d));
+  const activeSellDeals = sellDeals.filter((d) => !isSellerDealFinished(d));
+  const completedDeals = [
+    ...buyDeals.filter(isBuyerDealFinished).map((d) => ({ role: "buy" as const, deal: d })),
+    ...sellDeals.filter(isSellerDealFinished).map((d) => ({ role: "sell" as const, deal: d })),
+  ].sort((a, b) => b.deal.updatedAt.getTime() - a.deal.updatedAt.getTime() || b.deal.createdAt.getTime() - a.deal.createdAt.getTime());
+
   const waitingSellerCount = sellDeals.filter((d) => d.status === "WAITING_SELLER").length;
   const qrLink = appUrl("/me/buy?seller=" + person.publicId);
   const formattedId = formatPublicId(person.publicId);
@@ -78,6 +99,24 @@ export default async function MePage({
             <div className="text-xs text-emerald-100/80">
               {formatRuPhone(person.phone)}
               {person.city ? " · " + person.city : ""}
+            </div>
+            <div className="pt-1">
+              {verification === "VERIFIED" ? (
+                <span className="inline-flex items-center rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">
+                  ✓ Верифицирован
+                </span>
+              ) : verification === "PENDING" ? (
+                <span className="inline-flex items-center rounded-full bg-amber-300/20 px-2.5 py-0.5 text-xs font-semibold text-amber-100">
+                  Паспорт на проверке
+                </span>
+              ) : (
+                <Link
+                  href="/me?tab=profile"
+                  className="inline-flex items-center rounded-full bg-white/12 px-2.5 py-0.5 text-xs font-semibold text-white/90 backdrop-blur hover:bg-white/20"
+                >
+                  {verification === "REJECTED" ? "Верификация отклонена — загрузите паспорт заново" : "Загрузите паспорт в профиле"}
+                </Link>
+              )}
             </div>
 
             <div className="pt-2">
@@ -146,8 +185,9 @@ export default async function MePage({
       {/* Tabs */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {[
-          ["buy", `Мои покупки (${buyDeals.length})`],
-          ["sell", `Мои продажи (${sellDeals.length})`],
+          ["buy", `Мои покупки (${activeBuyDeals.length})`],
+          ["sell", `Мои продажи (${activeSellDeals.length})`],
+          ["completed", `Завершённые (${completedDeals.length})`],
           ["profile", "Профиль"],
         ].map(([k, label]) => (
           <Link
@@ -168,14 +208,23 @@ export default async function MePage({
       {/* Tab: Мои покупки */}
       {tab === "buy" && (
         <div className="space-y-3">
-          {buyDeals.length === 0 ? (
+          {activeBuyDeals.length === 0 ? (
             <Card>
               <Empty>
-                У вас пока нет покупок. Нажмите <Link href="/me/buy" className="link font-semibold">«Покупаю»</Link>, чтобы оформить товар в рассрочку у друга или любого продавца.
+                {buyDeals.length > 0 ? (
+                  <>
+                    Активных покупок нет. Завершённые покупки — во вкладке{" "}
+                    <Link href="/me?tab=completed" className="link font-semibold">«Завершённые»</Link>.
+                  </>
+                ) : (
+                  <>
+                    У вас пока нет покупок. Нажмите <Link href="/me/buy" className="link font-semibold">«Покупаю»</Link>, чтобы оформить товар в рассрочку у друга или любого продавца.
+                  </>
+                )}
               </Empty>
             </Card>
           ) : (
-            buyDeals.map((d) => {
+            activeBuyDeals.map((d) => {
               const paid = d.contract
                 ? d.contract.schedule.reduce((s, it) => s + it.paidAmount, 0) + d.contract.downPayment
                 : 0;
@@ -238,14 +287,22 @@ export default async function MePage({
       {/* Tab: Мои продажи */}
       {tab === "sell" && (
         <div className="space-y-3">
-          {sellDeals.length === 0 ? (
+          {activeSellDeals.length === 0 ? (
             <Card>
               <Empty>
-                Входящих заявок на продажу пока нет. Передайте покупателю ваш ID <strong>{formattedId}</strong> или покажите QR-код выше.
+                {sellDeals.length > 0 ? (
+                  <>
+                    Активных продаж нет. Завершённые продажи — во вкладке{" "}
+                    <Link href="/me?tab=completed" className="link font-semibold">«Завершённые»</Link>.
+                  </>
+                ) : (
+                  <>Входящих заявок на продажу пока нет. Передайте покупателю ваш ID <strong>{formattedId}</strong> или покажите QR-код выше.
+                  </>
+                )}
               </Empty>
             </Card>
           ) : (
-            sellDeals.map((d) => (
+            activeSellDeals.map((d) => (
               <Link key={d.id} href={"/me/deals/" + d.id} className="card card-hover block p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -276,8 +333,70 @@ export default async function MePage({
         </div>
       )}
 
+      {/* Tab: Завершённые */}
+      {tab === "completed" && (
+        <div className="space-y-3">
+          {completedDeals.length === 0 ? (
+            <Card>
+              <Empty>Завершённых сделок пока нет. Сюда переходят погашенные покупки, завершённые продажи и отменённые сделки.</Empty>
+            </Card>
+          ) : (
+            completedDeals.map(({ role, deal: d }) => {
+              const isBuy = role === "buy";
+              const contract = "contract" in d ? d.contract : null;
+              const paidOff = isBuy && isContractPaidOff(contract);
+              const cancelled = d.status === "CANCELLED" || contract?.status === "CANCELLED";
+              const badge = cancelled
+                ? { label: "Отменена", tone: "red" as const }
+                : isBuy
+                  ? paidOff
+                    ? { label: "Погашен ✓", tone: "green" as const }
+                    : { label: P2P_DEAL_STATUS_LABEL[d.status], tone: P2P_DEAL_STATUS_TONE[d.status] }
+                  : d.status === "COMPLETED"
+                    ? { label: "Продано ✓", tone: "green" as const }
+                    : { label: P2P_DEAL_STATUS_LABEL[d.status], tone: P2P_DEAL_STATUS_TONE[d.status] };
+              const counterparty =
+                "seller" in d
+                  ? "Продавец: " + (d.seller.fullName || "ID " + formatPublicId(d.seller.publicId))
+                  : "Покупатель: " + (d.buyer.fullName || "ID " + formatPublicId(d.buyer.publicId));
+              return (
+                <Link key={role + d.id} href={"/me/deals/" + d.id} className="card card-hover block p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#567164] dark:text-emerald-300/70">{d.code}</span>
+                        <Badge tone={isBuy ? "blue" : "slate"}>{isBuy ? "Покупка" : "Продажа"}</Badge>
+                        <Badge tone={badge.tone}>{badge.label}</Badge>
+                      </div>
+                      <h3 className="mt-1.5 text-base font-bold text-[#0d2118] dark:text-white">{d.itemName}</h3>
+                      <div className="muted mt-0.5 text-xs">
+                        {counterparty} · {d.city} · {formatDate(d.createdAt)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-lg font-extrabold text-[#0d2118] tabular-nums dark:text-white">
+                        {formatRub(contract ? contract.total : d.itemPrice)}
+                      </div>
+                      <div className="muted text-xs">
+                        {contract ? "Итого по договору" : isBuy ? "Цена товара" : "Выкуп продавцу"}
+                      </div>
+                    </div>
+                  </div>
+                  {contract && (
+                    <div className="mt-3 text-xs font-semibold text-[#138a40] dark:text-emerald-300">
+                      Оплачено {formatRub(contractPaidCents(contract))} из {formatRub(contract.total)}
+                    </div>
+                  )}
+                </Link>
+              );
+            })
+          )}
+        </div>
+      )}
+
       {/* Tab: Профиль */}
       {tab === "profile" && (
+        <>
         <Card title="Мой профиль и данные анкеты">
           <p className="muted mb-4 text-xs">
             Эти данные автоматически подставляются при создании новых заявок на покупку, чтобы не заполнять их каждый раз.
@@ -300,19 +419,22 @@ export default async function MePage({
                 <span className="label">Адрес проживания</span>
                 <input name="address" defaultValue={person.address ?? ""} className="input" />
               </label>
-              <label className="block">
-                <span className="label">Место работы / род занятий</span>
-                <input name="workplace" defaultValue={person.workplace ?? ""} className="input" />
-              </label>
-              <label className="block">
-                <span className="label">Ежемесячный доход, ₽</span>
-                <input
-                  name="monthlyIncome"
-                  inputMode="decimal"
-                  defaultValue={person.monthlyIncome ? String(person.monthlyIncome / 100) : ""}
-                  className="input tabular-nums"
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-2.5 sm:col-span-2 sm:gap-3">
+                <label className="block min-w-0">
+                  <span className="label">Работа <span className="font-normal opacity-70">(необязательно)</span></span>
+                  <input name="workplace" defaultValue={person.workplace ?? ""} placeholder="Место работы" className="input w-full min-w-0" />
+                </label>
+                <label className="block min-w-0">
+                  <span className="label">Доход, ₽ <span className="font-normal opacity-70">(необязательно)</span></span>
+                  <input
+                    name="monthlyIncome"
+                    inputMode="decimal"
+                    placeholder="В месяц"
+                    defaultValue={person.monthlyIncome ? String(person.monthlyIncome / 100) : ""}
+                    className="input w-full min-w-0 tabular-nums"
+                  />
+                </label>
+              </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <SubmitButton className="btn px-6 py-2.5 text-sm">Сохранить профиль</SubmitButton>
@@ -322,6 +444,13 @@ export default async function MePage({
             </div>
           </form>
         </Card>
+        <PassportVerificationCard
+          personId={person.id}
+          status={verification}
+          note={verification === "REJECTED" ? person.verificationNote : null}
+          uploaded={passportUploaded}
+        />
+        </>
       )}
     </div>
   );

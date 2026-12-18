@@ -20,6 +20,8 @@ import {
   PLATFORM_FEE_STATUS_LABEL,
   SALES_FEE_BASE_LABEL,
 } from "@/lib/p2p";
+import { PassportVerificationInfo } from "@/components/PassportPhotoThumbs";
+import { normalizeVerificationStatus, VERIFICATION_LABEL, VERIFICATION_TONE } from "@/lib/passport";
 import {
   adminBlockPerson,
   adminCancelP2pDeal,
@@ -28,6 +30,8 @@ import {
   adminResetPersonPin,
   adminUnblockPerson,
   adminUnlockPersonPin,
+  adminVerifyPerson,
+  adminRejectPersonVerification,
   adminUpdateFeeStatus,
   adminUpdateStaffUser,
   toggleOrgStatus,
@@ -100,7 +104,10 @@ export default async function AdminPage({
                 ],
               }
             : {},
-          include: { _count: { select: { buyDeals: true, sellDeals: true } } },
+          include: {
+            _count: { select: { buyDeals: true, sellDeals: true } },
+            passportPhotos: { select: { side: true } },
+          },
           orderBy: { createdAt: "desc" },
           take: 300,
         })
@@ -406,6 +413,7 @@ export default async function AdminPage({
                   <th>ID / Телефон</th>
                   <th>ФИО / Город</th>
                   <th>Статус</th>
+                  <th>Верификация</th>
                   <th>Сделки (Пок. / Прод.)</th>
                   <th>Заметка</th>
                   <th></th>
@@ -438,6 +446,18 @@ export default async function AdminPage({
                           <Badge tone="green">Активен</Badge>
                         )}
                       </td>
+                      <td>
+                        {(() => {
+                          const vs = normalizeVerificationStatus(p.verificationStatus);
+                          const n = p.passportPhotos.length;
+                          return (
+                            <div className="space-y-0.5">
+                              <Badge tone={VERIFICATION_TONE[vs]}>{VERIFICATION_LABEL[vs]}</Badge>
+                              <div className="muted text-[11px]">Фото: {n}/2</div>
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td className="text-xs font-semibold tabular-nums">
                         {p._count.buyDeals} / {p._count.sellDeals}
                       </td>
@@ -453,6 +473,30 @@ export default async function AdminPage({
                                 <input name="adminNote" defaultValue={p.adminNote ?? ""} placeholder="Заметка администратора" className="input" />
                                 <SubmitButton className="btn btn-sm">Сохранить профиль</SubmitButton>
                               </form>
+
+                              <div className="border-t border-[#0f2d1e]/10 pt-3 space-y-2 dark:border-emerald-400/10">
+                                <div className="text-xs font-bold">Верификация по паспорту</div>
+                                <PassportVerificationInfo
+                                  personId={p.id}
+                                  status={p.verificationStatus}
+                                  note={p.verificationNote}
+                                  verifiedAt={p.verifiedAt}
+                                  sides={p.passportPhotos.map((ph) => ph.side)}
+                                />
+                                <div className="flex flex-wrap items-start gap-2">
+                                  {p.verificationStatus !== "VERIFIED" && (
+                                    <form action={adminVerifyPerson.bind(null, p.id)}>
+                                      <SubmitButton className="btn btn-sm">Верифицировать</SubmitButton>
+                                    </form>
+                                  )}
+                                  {p.verificationStatus !== "REJECTED" && (
+                                    <form action={adminRejectPersonVerification.bind(null, p.id)} className="flex flex-1 flex-wrap gap-2">
+                                      <input name="verificationNote" maxLength={300} placeholder="Причина отказа (необязательно)" className="input min-w-0 flex-1 text-xs" />
+                                      <SubmitButton className="btn-danger btn-sm">Отклонить</SubmitButton>
+                                    </form>
+                                  )}
+                                </div>
+                              </div>
 
                               <div className="border-t border-[#0f2d1e]/10 pt-3 space-y-2 dark:border-emerald-400/10">
                                 <div className="text-xs font-bold">Управление PIN-кодом</div>

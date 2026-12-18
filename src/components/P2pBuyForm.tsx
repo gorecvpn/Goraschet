@@ -133,14 +133,16 @@ export function P2pBuyForm({
             <span className="label">Адрес проживания</span>
             <input name="buyerAddress" required defaultValue={defaults.address} placeholder="Улица, дом, кв." className="input" />
           </label>
-          <label className="block">
-            <span className="label">Место работы / род занятий</span>
-            <input name="buyerWorkplace" defaultValue={defaults.workplace} placeholder="ИП / ООО / самозанятый" className="input" />
-          </label>
-          <label className="block">
-            <span className="label">Ежемесячный доход, ₽</span>
-            <input name="buyerMonthlyIncome" inputMode="decimal" defaultValue={defaults.monthlyIncomeRub} placeholder="80 000" className="input tabular-nums" />
-          </label>
+          <div className="grid grid-cols-2 gap-2.5 sm:col-span-2 sm:gap-3">
+            <label className="block min-w-0">
+              <span className="label">Работа <span className="font-normal opacity-70">(необязательно)</span></span>
+              <input name="buyerWorkplace" defaultValue={defaults.workplace} placeholder="ИП / ООО / самозанятый" className="input w-full min-w-0" />
+            </label>
+            <label className="block min-w-0">
+              <span className="label">Доход, ₽ <span className="font-normal opacity-70">(необязательно)</span></span>
+              <input name="buyerMonthlyIncome" inputMode="decimal" defaultValue={defaults.monthlyIncomeRub} placeholder="80 000" className="input w-full min-w-0 tabular-nums" />
+            </label>
+          </div>
           <label className="block sm:col-span-2">
             <span className="label">Поручитель (ФИО и телефон, если есть)</span>
             <input name="buyerGuarantor" placeholder="Необязательно" className="input" />

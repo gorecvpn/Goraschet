@@ -168,6 +168,34 @@ export async function adminEditPerson(personId: string, fd: FormData) {
   }, { readonly: true, ok: "Профиль физлица обновлён" });
 }
 
+export async function adminVerifyPerson(personId: string) {
+  await requireSuperAdmin();
+  return act("/admin?tab=people", async (u) => {
+    const sides = await prisma.personPassportPhoto.findMany({ where: { personId }, select: { side: true } });
+    const has = new Set(sides.map((s) => s.side));
+    if (!has.has("MAIN") || !has.has("REGISTRATION")) {
+      throw new Error("Для верификации нужны оба фото паспорта: главная страница и прописка");
+    }
+    await prisma.personAccount.update({
+      where: { id: personId },
+      data: { verificationStatus: "VERIFIED", verifiedAt: new Date(), verificationNote: null },
+    });
+    await audit({ orgId: u.orgId, id: u.id }, "admin.person.verify", "personAccount", personId, { by: u.email });
+  }, { readonly: true, ok: "Физлицо верифицировано" });
+}
+
+export async function adminRejectPersonVerification(personId: string, fd: FormData) {
+  await requireSuperAdmin();
+  return act("/admin?tab=people", async (u) => {
+    const note = opt(fd, "verificationNote")?.slice(0, 300) ?? null;
+    await prisma.personAccount.update({
+      where: { id: personId },
+      data: { verificationStatus: "REJECTED", verifiedAt: null, verificationNote: note },
+    });
+    await audit({ orgId: u.orgId, id: u.id }, "admin.person.reject_verification", "personAccount", personId, { reason: note, by: u.email });
+  }, { readonly: true, ok: "Верификация отклонена" });
+}
+
 export async function adminDeletePerson(personId: string) {
   await requireSuperAdmin();
   return act("/admin?tab=people", async (u) => {
