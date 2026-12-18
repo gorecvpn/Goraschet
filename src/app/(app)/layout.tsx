@@ -158,7 +158,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
           <NavLink href="/dashboard" className={tab}><span className="text-base">◎</span>Главная</NavLink>
-          <NavLink href="/contracts" className={tab}><span className="text-base">▤</span>Договоры</NavLink>
+          <NavLink href="/clients" className={tab}><span className="text-base">☺</span>Клиенты</NavLink>
           {u.role === "COLLECTOR" ? (
             <NavLink href="/inbox" className={tab}><span className="text-base">✎</span>Обращения</NavLink>
           ) : (
@@ -182,12 +182,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   </span>
                 )}
               </span>
-              Биржа
+              Мурабаха
             </NavLink>
           ) : (
             <NavLink href="/debtors" className={tab}><span className="text-base">⚑</span>Должники</NavLink>
           )}
-          <NavLink href="/clients" className={tab}><span className="text-base">☺</span>Клиенты</NavLink>
+          <NavLink href="/contracts" className={tab}><span className="text-base">▤</span>Договоры</NavLink>
         </nav>
       </div>
       </div>
