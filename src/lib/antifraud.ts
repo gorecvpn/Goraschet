@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
+import { sendAdminTelegramAlert } from "./telegramAlerts";
 import {
   antifraudMessage,
   blacklistLookupPairs,
@@ -32,5 +33,15 @@ export async function checkBlacklist(q: AntifraudQuery): Promise<AntifraudResult
 /** Бросает ошибку с понятным русским текстом, если телефон / паспорт / ИНН в чёрном списке платформы. */
 export async function assertNotBlacklisted(q: AntifraudQuery, action?: string): Promise<void> {
   const res = await checkBlacklist(q);
-  if (res.blocked) throw new Error(antifraudMessage(res.entry, action));
+  if (res.blocked) {
+    if (res.entry) {
+      void sendAdminTelegramAlert("blacklistHit", {
+        type: res.entry.type,
+        value: res.entry.rawValue,
+        reason: res.entry.reason,
+        context: action ?? "Проверка антифрода",
+      }).catch(() => {});
+    }
+    throw new Error(antifraudMessage(res.entry, action));
+  }
 }

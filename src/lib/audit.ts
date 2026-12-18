@@ -111,4 +111,11 @@ export const ACTION_LABEL: Record<string, string> = {
   "admin.invoice.paid": "Админ отметил счёт оплаченным",
   "admin.invoice.cancel": "Админ отменил счёт",
   "admin.org.extend": "Админ продлил подписку компании",
+  "admin.alerts.update": "Обновлены настройки Telegram-алертов",
+  "admin.alerts.test": "Отправлено тестовое Telegram-уведомление",
+  "admin.backup.download": "Скачана резервная копия базы данных",
+  "admin.platform_blacklist.add": "Добавлена запись в чёрный список платформы",
+  "admin.platform_blacklist.toggle": "Изменён статус записи чёрного списка платформы",
+  "admin.platform_blacklist.delete": "Удалена запись из чёрного списка платформы",
+  "admin.blacklist.delete": "Удалена запись из общего чёрного списка",
 };

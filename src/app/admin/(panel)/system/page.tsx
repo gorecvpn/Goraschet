@@ -7,6 +7,9 @@ import { Flash } from "@/components/Flash";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ACTION_LABEL } from "@/lib/audit";
+import { extractAuditActor, formatAuditDetails } from "@/lib/auditFormat";
+import { getBackupDirectoryStatus } from "@/lib/backups";
+import { getTelegramAlertsConfig, TELEGRAM_ALERT_EVENTS } from "@/lib/telegramAlerts";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { formatLimitValue, getBillingPlans } from "@/lib/billing";
@@ -18,6 +21,8 @@ import {
   adminDisableTotp,
   adminEnableTotp,
   adminRevokeOtherSessions,
+  adminSaveTelegramAlerts,
+  adminSendTestTelegramAlert,
   adminStartTotpSetup,
 } from "../../actions";
 
@@ -61,6 +66,8 @@ export default async function AdminSystemPage({
     billingPlans,
     blacklistEntries,
     auditLogs,
+    backupStatus,
+    telegramAlerts,
   ] = await Promise.all([
     prisma.platformAdmin.count(),
     prisma.adminSession.findMany({
@@ -111,8 +118,10 @@ export default async function AdminSystemPage({
         user: { select: { name: true, email: true } },
       },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      take: 20,
     }),
+    getBackupDirectoryStatus(),
+    getTelegramAlertsConfig(),
   ]);
 
   const smsConfigured = Boolean(process.env.SMSRU_API_ID);
@@ -346,6 +355,215 @@ export default async function AdminSystemPage({
         />
       </div>
 
+      {/* Backups */}
+      <div id="backups" className="scroll-mt-6">
+        <Card
+          title="Резервное копирование базы данных"
+          actions={
+            <a href="/api/admin/backup/download" className="btn btn-sm">
+              ↓ Скачать резервную копию (.gz)
+            </a>
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {backupStatus.available ? (
+                <Badge tone="green">Каталог {backupStatus.dir} подключён</Badge>
+              ) : (
+                <Badge tone="amber">Каталог {backupStatus.dir} не смонтирован в контейнер приложения</Badge>
+              )}
+              <span className="muted">
+                Ежедневные дампы PostgreSQL создаются контейнером <code className="font-mono">backup</code> и хранятся 14 дней.
+              </span>
+            </div>
+
+            {backupStatus.available ? (
+              backupStatus.files.length === 0 ? (
+                <Empty>
+                  Каталог <code className="font-mono">{backupStatus.dir}</code> доступен, но файлов резервных копий пока нет. Вы можете скачать снимок БД вручную кнопкой выше.
+                </Empty>
+              ) : (
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Файл дампа</th>
+                      <th>Размер</th>
+                      <th>Создан (МСК)</th>
+                      <th className="text-right">Действие</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {backupStatus.files.map((f) => (
+                      <tr key={f.name}>
+                        <td className="font-mono text-xs font-medium text-[#0f241b] dark:text-white">{f.name}</td>
+                        <td className="muted whitespace-nowrap text-xs tabular-nums">{f.sizeFormatted}</td>
+                        <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(f.modifiedAt)}</td>
+                        <td className="text-right">
+                          <a
+                            href={"/api/admin/backup/download?file=" + encodeURIComponent(f.name)}
+                            className="btn-sec btn-sm"
+                          >
+                            ↓ Скачать
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )
+            ) : (
+              <div className="rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f7fbf8] p-4 text-xs leading-relaxed text-[#284237] dark:border-emerald-400/15 dark:bg-emerald-950/30 dark:text-emerald-100/85">
+                <p className="font-semibold text-[#0f241b] dark:text-white">
+                  Автоматические бэкапы работают в отдельном контейнере <code className="font-mono">backup</code>
+                </p>
+                <p className="mt-1">
+                  Чтобы видеть список ежедневных <code className="font-mono">.sql.gz</code> дампов прямо здесь, добавьте в <code className="font-mono">docker-compose.yml</code> для сервиса <code className="font-mono">app</code> строку:
+                </p>
+                <pre className="mt-2 overflow-x-auto rounded-xl bg-[#0e241a] px-3 py-2 font-mono text-[11px] text-emerald-200">{`volumes:
+  - ./backups:/backups:ro`}</pre>
+                <p className="mt-2">
+                  Кнопка <b>«Скачать резервную копию (.gz)»</b> выше уже работает сейчас: она формирует сжатый бэкап базы данных по запросу и фиксирует скачивание в журнале аудита.
+                </p>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Telegram Alerts */}
+      <div id="alerts" className="scroll-mt-6">
+        <Card
+          title="Telegram-алерты администратору"
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {telegramAlerts.enabled ? (
+                <Badge tone="green">Включены</Badge>
+              ) : (
+                <Badge tone="slate">Выключены</Badge>
+              )}
+              {telegramAlerts.maskedToken ? (
+                <Badge tone="blue">Токен: {telegramAlerts.maskedToken}</Badge>
+              ) : (
+                <Badge tone="amber">Токен не задан</Badge>
+              )}
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <p className="muted text-xs leading-relaxed">
+              Мгновенные уведомления в Telegram о важных событиях платформы ГораСчёт. Настройку можно заполнить в любой момент — пока токен и Chat ID не заданы или уведомления выключены, запросы не отправляются.
+            </p>
+
+            <form action={adminSaveTelegramAlerts} className="space-y-4">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-[#0f241b] dark:text-white">
+                <input
+                  type="checkbox"
+                  name="enabled"
+                  defaultChecked={telegramAlerts.enabled}
+                  className="h-4 w-4 rounded accent-[#169b4e]"
+                />
+                <span>Включить Telegram-уведомления администратору</span>
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="label" htmlFor="tg-bot-token">
+                    Bot Token (от @BotFather)
+                  </label>
+                  <input
+                    id="tg-bot-token"
+                    name="botToken"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder={
+                      telegramAlerts.maskedToken
+                        ? "Сохранён: " + telegramAlerts.maskedToken
+                        : "123456789:AAH..."
+                    }
+                    className="input font-mono text-xs"
+                  />
+                  <div className="muted mt-1 text-[11px]">
+                    {telegramAlerts.hasStoredToken
+                      ? "Оставьте пустым, чтобы не менять сохранённый токен."
+                      : telegramAlerts.hasEnvToken
+                        ? "Используется токен из переменной окружения ADMIN_TELEGRAM_BOT_TOKEN. Можно переопределить здесь."
+                        : "Сохранённый токен скрыт и никогда не отображается в открытом виде."}
+                  </div>
+                  {telegramAlerts.hasStoredToken && (
+                    <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] text-rose-700 dark:text-rose-300">
+                      <input type="checkbox" name="clearToken" className="h-3.5 w-3.5 accent-rose-600" />
+                      <span>Очистить сохранённый токен</span>
+                    </label>
+                  )}
+                </div>
+
+                <div>
+                  <label className="label" htmlFor="tg-chat-id">
+                    Chat ID (чат, группа или канал)
+                  </label>
+                  <input
+                    id="tg-chat-id"
+                    name="chatId"
+                    defaultValue={telegramAlerts.chatId}
+                    placeholder={
+                      telegramAlerts.hasEnvChatId && !telegramAlerts.chatId
+                        ? "Из env: " + telegramAlerts.effectiveChatId
+                        : "-1001234567890 или 123456789"
+                    }
+                    className="input font-mono text-xs"
+                  />
+                  <div className="muted mt-1 text-[11px]">
+                    Числовой ID личного чата, ID группы (<code className="font-mono">-100...</code>) или <code className="font-mono">@username</code> канала.
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="label mb-2">События для уведомлений</div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {TELEGRAM_ALERT_EVENTS.map((ev) => (
+                    <label
+                      key={ev.key}
+                      className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#0f2d1e]/[0.07] bg-[#f7fbf8] p-3 text-xs transition hover:border-emerald-500/30 dark:border-emerald-400/10 dark:bg-emerald-950/30"
+                    >
+                      <input
+                        type="checkbox"
+                        name={"event_" + ev.key}
+                        defaultChecked={telegramAlerts.events[ev.key]}
+                        className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#169b4e]"
+                      />
+                      <span>
+                        <span className="block font-semibold text-[#0f241b] dark:text-white">{ev.label}</span>
+                        <span className="muted mt-0.5 block text-[11px]">{ev.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <SubmitButton className="btn btn-sm">Сохранить настройки</SubmitButton>
+                {telegramAlerts.updatedAt && (
+                  <span className="muted text-[11px]">
+                    Обновлено {formatDateTime(telegramAlerts.updatedAt)}
+                    {telegramAlerts.updatedByAdminEmail ? " · " + telegramAlerts.updatedByAdminEmail : ""}
+                  </span>
+                )}
+              </div>
+            </form>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#0f2d1e]/[0.06] pt-3 dark:border-emerald-400/10">
+              <span className="muted text-xs">
+                Проверьте доставку после сохранения Bot Token и Chat ID:
+              </span>
+              <form action={adminSendTestTelegramAlert}>
+                <SubmitButton className="btn-sec btn-sm">✉ Отправить тестовое сообщение</SubmitButton>
+              </form>
+            </div>
+          </div>
+        </Card>
+      </div>
+
       {/* CSV exports */}
       <Card title="Выгрузка данных (CSV для Excel)">
         <div className="flex flex-wrap gap-2">
@@ -357,6 +575,7 @@ export default async function AdminSystemPage({
               ["deals", "Сделки Мурабаха"],
               ["people", "Физлица"],
               ["fees", "Комиссии"],
+              ["audit", "Журнал аудита"],
             ] as const
           ).map(([type, label]) => (
             <a key={type} href={"/api/admin/export/" + type} className="btn-sec btn-sm">
@@ -513,40 +732,53 @@ export default async function AdminSystemPage({
         )}
       </Card>
 
-      {/* Platform Audit Log */}
+      {/* Platform Audit Log Preview */}
       <Card
-        title={"Журнал событий платформы (последние " + auditLogs.length + " из " + auditCount + ")"}
+        title={"Последние события платформы (" + auditLogs.length + " из " + auditCount.toLocaleString("ru-RU") + ")"}
         actions={
-          <form className="flex gap-2">
-            <input name="q" defaultValue={q} placeholder="Событие, компания, сотрудник..." className="input py-1.5 text-xs" />
-            <button className="btn-sec btn-sm">Найти</button>
-          </form>
+          <div className="flex flex-wrap gap-2">
+            <a href="/api/admin/export/audit" className="btn-sec btn-sm">
+              ⇅ CSV
+            </a>
+            <Link href="/admin/audit" className="btn btn-sm">
+              Открыть полный журнал аудита →
+            </Link>
+          </div>
         }
       >
         {auditLogs.length === 0 ? (
-          <Empty>Событий по запросу не найдено</Empty>
+          <Empty>Событий пока нет</Empty>
         ) : (
           <Table>
             <thead>
               <tr>
-                <th>Время</th>
-                <th>Событие</th>
+                <th>Время (МСК)</th>
+                <th>Кто выполнил</th>
                 <th>Компания</th>
-                <th>Пользователь</th>
-                <th>Объект</th>
+                <th>Действие</th>
+                <th>Детали</th>
               </tr>
             </thead>
             <tbody>
               {auditLogs.map((a) => {
-                const detailsObj = a.details && typeof a.details === "object" && !Array.isArray(a.details)
-                  ? (a.details as Record<string, unknown>)
-                  : null;
-                const adminEmail = typeof detailsObj?.adminEmail === "string" ? detailsObj.adminEmail : null;
+                const actorInfo = extractAuditActor(a);
+                const detailsText = formatAuditDetails(a.details);
                 return (
                   <tr key={a.id}>
                     <td className="muted whitespace-nowrap text-xs tabular-nums">{formatDateTime(a.createdAt)}</td>
-                    <td className="text-xs font-semibold text-[#0f241b] dark:text-white">
-                      {ACTION_LABEL[a.action] ?? a.action}
+                    <td className="text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {actorInfo.kind === "admin" ? (
+                          <Badge tone="green">Платформа</Badge>
+                        ) : actorInfo.kind === "company" ? (
+                          <Badge tone="blue">Компания</Badge>
+                        ) : (
+                          <Badge tone="slate">Система</Badge>
+                        )}
+                        <span className="font-medium text-[#0f241b] dark:text-white">
+                          {actorInfo.email ?? actorInfo.label}
+                        </span>
+                      </div>
                     </td>
                     <td>
                       <Link
@@ -556,20 +788,12 @@ export default async function AdminSystemPage({
                         {a.org.name}
                       </Link>
                     </td>
-                    <td className="text-xs">
-                      {a.user ? (
-                        <>
-                          {a.user.name} <span className="muted">({a.user.email})</span>
-                        </>
-                      ) : adminEmail ? (
-                        <>
-                          Супер-админ <span className="muted">({adminEmail})</span>
-                        </>
-                      ) : (
-                        <span className="muted">Система / Супер-админ</span>
-                      )}
+                    <td className="text-xs font-semibold text-[#0f241b] dark:text-white">
+                      {ACTION_LABEL[a.action] ?? a.action}
                     </td>
-                    <td className="muted font-mono text-[11px]">{a.entity}</td>
+                    <td className="muted max-w-xs truncate text-xs" title={detailsText}>
+                      {detailsText || a.entity}
+                    </td>
                   </tr>
                 );
               })}

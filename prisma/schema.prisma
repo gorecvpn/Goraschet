@@ -1054,3 +1054,11 @@ model SystemAnnouncement {
 
   @@index([active, audience])
 }
+
+/// Системные настройки платформы ГораСчёт (Telegram-алерты, флаги функций, режим техработ и др.).
+model PlatformSetting {
+  key                 String   @id
+  value               String
+  updatedByAdminEmail String?
+  updatedAt           DateTime @updatedAt
+}

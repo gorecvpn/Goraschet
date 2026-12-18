@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentPlatformAdmin } from "@/lib/adminAuth";
 import { toCsv } from "@/lib/csv";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
+import { ACTION_LABEL } from "@/lib/audit";
+import { buildAuditWhere, extractAuditActor, formatAuditDetails, parseAuditActorFilter, parseAuditCategoryFilter } from "@/lib/auditFormat";
 import { getPlan } from "@/lib/plans";
 import { INVOICE_STATUS_LABEL } from "@/lib/billing";
 import { effectiveStatus, STATUS_LABEL } from "@/lib/subscription";
@@ -16,7 +18,7 @@ function rub(kopecks: number | null | undefined): string {
   return ((kopecks ?? 0) / 100).toFixed(2).replace(".", ",");
 }
 
-export async function GET(_req: Request, { params }: { params: Promise<{ type: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ type: string }> }) {
   const admin = await getCurrentPlatformAdmin();
   if (!admin) {
     return NextResponse.json({ error: "Доступ только для супер-админа" }, { status: 403 });
@@ -280,6 +282,44 @@ export async function GET(_req: Request, { params }: { params: Promise<{ type: s
         formatDate(e.createdAt),
         formatDate(e.updatedAt),
       ]),
+    ];
+  } else if (type === "audit") {
+    const sp = new URL(req.url).searchParams;
+    const where = buildAuditWhere({
+      q: sp.get("q") ?? undefined,
+      orgId: sp.get("orgId") ?? undefined,
+      actor: parseAuditActorFilter(sp.get("actor")),
+      category: parseAuditCategoryFilter(sp.get("category")),
+      from: sp.get("from") ?? undefined,
+      to: sp.get("to") ?? undefined,
+    });
+    const logs = await prisma.auditLog.findMany({
+      where,
+      include: {
+        org: { select: { name: true } },
+        user: { select: { name: true, email: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5000,
+    });
+    const actorKindRu = { admin: "Платформа", company: "Компания", system: "Система" } as const;
+    rows = [
+      ["Время (МСК)", "Тип исполнителя", "Исполнитель", "Компания", "Действие", "Код действия", "Объект", "ID объекта", "Детали"],
+      ...logs.map((l) => {
+        const actor = extractAuditActor(l);
+        const actorText = actor.email ? `${actor.label} (${actor.email})` : actor.label;
+        return [
+          formatDateTime(l.createdAt),
+          actorKindRu[actor.kind],
+          actorText,
+          l.org.name,
+          ACTION_LABEL[l.action] ?? l.action,
+          l.action,
+          l.entity,
+          l.entityId ?? "",
+          formatAuditDetails(l.details),
+        ];
+      }),
     ];
   } else {
     return NextResponse.json({ error: "Неизвестный тип выгрузки" }, { status: 400 });

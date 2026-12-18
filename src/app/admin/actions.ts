@@ -38,6 +38,7 @@ import {
   sanitizeAnnouncementLink,
 } from "@/lib/announcementsPure";
 import { assertNotBlacklisted, isAntifraudType, normalizeByType, validateBlacklistValue, type AntifraudType } from "@/lib/antifraud";
+import { saveTelegramAlertsConfig, sendAdminTelegramAlert, sendTestTelegramAlert } from "@/lib/telegramAlerts";
 
 async function assertValidPlanCode(code: string): Promise<string> {
   const normalized = code.trim().toLowerCase();
@@ -1366,11 +1367,24 @@ export async function adminMarkInvoicePaid(invoiceId: string, returnTo?: string)
             },
           },
         });
-        return { number: inv.number, orgName: inv.org.name };
+        return {
+          number: inv.number,
+          orgName: inv.org.name,
+          amountRub: inv.amountRub,
+          planCode: inv.planCode,
+          periodMonths: inv.periodMonths,
+        };
       });
+      void sendAdminTelegramAlert("newInvoicePaid", {
+        orgName: result.orgName,
+        number: result.number,
+        amountRub: result.amountRub,
+        planCode: result.planCode,
+        periodMonths: result.periodMonths,
+        adminEmail: admin.email,
+      }).catch(() => {});
       revalidateAdmin();
       revalidatePath("/settings");
-      void result;
     },
     { ok: "Счёт оплачен, подписка компании продлена" },
   );
@@ -1707,5 +1721,54 @@ export async function adminDeleteAnnouncement(id: string) {
       revalidatePath("/", "layout");
     },
     { ok: "Объявление удалено" },
+  );
+}
+
+// ───────────────────────── Telegram-алерты администратору ─────────────────────────
+
+export async function adminSaveTelegramAlerts(fd: FormData) {
+  return adminAct(
+    "/admin/system",
+    async (admin) => {
+      const enabled = bool(fd, "enabled");
+      const botToken = (fd.get("botToken") ?? "").toString().trim();
+      const clearToken = bool(fd, "clearToken");
+      const chatId = (fd.get("chatId") ?? "").toString().trim();
+      const events = {
+        newCompany: bool(fd, "event_newCompany"),
+        passportUploaded: bool(fd, "event_passportUploaded"),
+        newInvoicePaid: bool(fd, "event_newInvoicePaid"),
+        blacklistHit: bool(fd, "event_blacklistHit"),
+        systemError: bool(fd, "event_systemError"),
+      };
+
+      await saveTelegramAlertsConfig(
+        { enabled, botToken, clearToken, chatId, events },
+        admin.email,
+      );
+
+      await auditAdmin(admin, null, "admin.alerts.update", "platformSetting", "telegram_alerts", {
+        enabled,
+        chatId: chatId || "из env / пусто",
+        tokenUpdated: Boolean(botToken) || clearToken,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Настройки Telegram-алертов сохранены" },
+  );
+}
+
+export async function adminSendTestTelegramAlert() {
+  return adminAct(
+    "/admin/system",
+    async (admin) => {
+      const res = await sendTestTelegramAlert(admin.email);
+      if (!res.ok) throw new Error(res.error ?? "Не удалось отправить тестовое сообщение");
+      await auditAdmin(admin, null, "admin.alerts.test", "platformSetting", "telegram_alerts", {
+        ok: true,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Тестовое сообщение отправлено в Telegram" },
   );
 }

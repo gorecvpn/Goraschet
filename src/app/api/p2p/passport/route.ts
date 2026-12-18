@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentPerson } from "@/lib/personAuth";
+import { sendAdminTelegramAlert } from "@/lib/telegramAlerts";
 import {
   PASSPORT_ALLOWED_MIME,
   PASSPORT_MAX_BYTES,
@@ -69,6 +70,13 @@ export async function POST(req: Request) {
     update: { mimeType: mime, data: buf },
   });
   const res = await recomputeStatus(me.id, me.verificationStatus);
+  void sendAdminTelegramAlert("passportUploaded", {
+    fullName: me.fullName,
+    phone: me.phone,
+    side: passportSideSlug(side),
+    verificationStatus: res.verificationStatus,
+    bothUploaded: res.uploaded.main && res.uploaded.registration,
+  }).catch(() => {});
   return NextResponse.json({ ok: true, side: passportSideSlug(side), ...res });
 }
 

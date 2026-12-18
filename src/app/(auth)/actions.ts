@@ -9,6 +9,7 @@ import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/normalize";
 import { errorMessage } from "@/lib/action";
 import { assertNotBlacklisted } from "@/lib/antifraud";
+import { sendAdminTelegramAlert } from "@/lib/telegramAlerts";
 
 function back(path: string, err: string): never {
   redirect(path + "?err=" + encodeURIComponent(err));
@@ -74,6 +75,7 @@ export async function registerAction(fd: FormData) {
       await tx.auditLog.create({ data: { orgId: org.id, userId: u.id, action: "org.register", entity: "organization", entityId: org.id } });
       return u;
     });
+    void sendAdminTelegramAlert("newCompany", { orgName: company, ownerName: name, email, phone }).catch(() => {});
     await createSession(user.id);
   } catch (e) {
     if (isRedirectError(e)) throw e;
