@@ -12,6 +12,13 @@ import { DEFAULT_TEMPLATE, TEMPLATE_VARS } from "@/lib/contractTemplate";
 import { effectiveStatus, daysLeft, STATUS_LABEL } from "@/lib/subscription";
 import { formatLimitValue, getPlanLimits, INVOICE_STATUS_LABEL } from "@/lib/billing";
 import { formatPromoBenefit } from "@/lib/promosPure";
+import { maskTelegramToken } from "@/lib/telegramAlertsPure";
+import {
+  DEFAULT_TEMPLATE_DUE_TODAY,
+  DEFAULT_TEMPLATE_GENTLE_OVERDUE,
+  DEFAULT_TEMPLATE_UPCOMING,
+  REMINDER_TEMPLATE_VARS_HINT,
+} from "@/lib/remindersPure";
 import { appUrl } from "@/lib/url";
 import type { Tariff } from "@prisma/client";
 import { redeemPromoCodeAction, saveOrg, saveRequisites, saveTariff, saveReminders, saveTemplate, createApiKey, revokeApiKey, createWebhook, toggleWebhook, deleteWebhook, pingWebhooks } from "./actions";
@@ -228,19 +235,96 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </Table>
       </Card>
 
-      <Card title="Напоминания клиентам" className="scroll-mt-20" actions={<span id="reminders" />}>
+      <Card title="Автонапоминания клиентам о платежах" className="scroll-mt-20" actions={<span id="reminders" />}>
+        <p className="muted mb-3 text-sm">
+          Вежливые халяльные напоминания перед датой и в день планового платежа — без штрафов, пеней и давления.
+          Отправка в WhatsApp и Telegram в 1 клик работает сразу, а с токеном Telegram-бота компании напоминания отправляются автоматически.
+        </p>
         <form action={saveReminders} className="grid gap-3 sm:grid-cols-2">
-          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="enabled" defaultChecked={org.remindersEnabled} /> Напоминания включены</label>
-          <Field label="За сколько дней до платежа"><input name="beforeDays" type="number" min={0} defaultValue={org.reminderBeforeDays} className="input" /></Field>
-          <Field label="О просрочке — не чаще раза в N дней"><input name="everyDays" type="number" min={1} defaultValue={org.overdueReminderEveryDays} className="input" /></Field>
-          <Field label="Отправлять с (час)"><input name="hourFrom" type="number" min={8} max={21} defaultValue={org.reminderHourFrom} className="input" /></Field>
-          <Field label="до (час)"><input name="hourTo" type="number" min={9} max={22} defaultValue={org.reminderHourTo} className="input" /></Field>
-          <Field label="Текст перед платежом" className="sm:col-span-2"><textarea name="templateBefore" rows={2} defaultValue={org.templateBefore} className="input" /></Field>
-          <Field label="Текст в день платежа" className="sm:col-span-2"><textarea name="templateDue" rows={2} defaultValue={org.templateDue} className="input" /></Field>
-          <Field label="Текст о просрочке" className="sm:col-span-2"><textarea name="templateOverdue" rows={2} defaultValue={org.templateOverdue} className="input" /></Field>
-          <Field label="Реквизиты для оплаты (несколько — разделяйте строкой ---; подставляются по очереди)" className="sm:col-span-2"><textarea name="requisites" rows={4} defaultValue={org.requisites.join("\n---\n")} className="input" /></Field>
-          <p className="muted text-xs sm:col-span-2">Переменные: {"{client} {contract} {amount} {date} {overdue} {company} {requisites}"}. Сообщения о долге ограничены по 230-ФЗ: не более 2 в сутки, 4 в неделю, 16 в месяц.</p>
-          <div className="sm:col-span-2"><SubmitButton>Сохранить</SubmitButton></div>
+          <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+            <input type="checkbox" name="enabled" defaultChecked={org.remindersEnabled} />
+            Включить автонапоминания в Telegram
+          </label>
+          <Field label="За сколько дней напоминать (1–7)">
+            <input name="reminderDaysBefore" type="number" min={1} max={7} defaultValue={org.reminderDaysBefore} className="input" />
+          </Field>
+          <div className="flex items-end pb-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="reminderOnDueDay" defaultChecked={org.reminderOnDueDay} />
+              Напоминать в день платежа
+            </label>
+          </div>
+          <Field
+            label={
+              org.reminderTelegramToken
+                ? "Telegram Bot Token компании (сохранён: " + maskTelegramToken(org.reminderTelegramToken) + ")"
+                : "Telegram Bot Token компании (необязательно)"
+            }
+            className="sm:col-span-2"
+          >
+            <input
+              name="reminderTelegramToken"
+              type="password"
+              autoComplete="new-password"
+              placeholder={
+                org.reminderTelegramToken
+                  ? "Оставьте пустым, чтобы сохранить текущий токен"
+                  : "Вставьте токен от @BotFather, например 123456789:AA..."
+              }
+              className="input"
+            />
+            {org.reminderTelegramToken && (
+              <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+                <input type="checkbox" name="clearTelegramToken" />
+                Удалить сохранённый токен бота
+              </label>
+            )}
+          </Field>
+          <Field label="Шаблон перед платежом" className="sm:col-span-2">
+            <textarea
+              name="reminderTemplateUpcoming"
+              rows={2}
+              defaultValue={org.reminderTemplateUpcoming ?? DEFAULT_TEMPLATE_UPCOMING}
+              className="input"
+            />
+          </Field>
+          <Field label="Шаблон в день платежа" className="sm:col-span-2">
+            <textarea
+              name="reminderTemplateDueToday"
+              rows={2}
+              defaultValue={org.reminderTemplateDueToday ?? DEFAULT_TEMPLATE_DUE_TODAY}
+              className="input"
+            />
+          </Field>
+          <Field label="Шаблон мягкого напоминания (при задержке)" className="sm:col-span-2">
+            <textarea
+              name="reminderTemplateOverdue"
+              rows={2}
+              defaultValue={org.reminderTemplateOverdue ?? DEFAULT_TEMPLATE_GENTLE_OVERDUE}
+              className="input"
+            />
+          </Field>
+          <p className="muted text-xs sm:col-span-2">
+            Доступные переменные: <code>{REMINDER_TEMPLATE_VARS_HINT}</code>. Рекомендуем сохранять вежливый, уважительный тон без угроз и упоминания пеней.
+          </p>
+          <details className="rounded-xl border border-slate-100 p-3 text-sm sm:col-span-2 dark:border-slate-800">
+            <summary className="cursor-pointer font-medium">Дополнительно: расписание и реквизиты для WhatsApp</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="О задержке — не чаще раза в N дней"><input name="everyDays" type="number" min={1} defaultValue={org.overdueReminderEveryDays} className="input" /></Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="С (час)"><input name="hourFrom" type="number" min={8} max={21} defaultValue={org.reminderHourFrom} className="input" /></Field>
+                <Field label="До (час)"><input name="hourTo" type="number" min={9} max={22} defaultValue={org.reminderHourTo} className="input" /></Field>
+              </div>
+              <Field label="Реквизиты для оплаты (разделяйте строкой ---)" className="sm:col-span-2"><textarea name="requisites" rows={3} defaultValue={org.requisites.join("\n---\n")} className="input" /></Field>
+              <input type="hidden" name="templateBefore" value={org.templateBefore} />
+              <input type="hidden" name="templateDue" value={org.templateDue} />
+              <input type="hidden" name="templateOverdue" value={org.templateOverdue} />
+            </div>
+          </details>
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+            <SubmitButton>Сохранить настройки</SubmitButton>
+            <Link href="/reminders" className="btn-sec btn-sm">Перейти к напоминаниям</Link>
+          </div>
         </form>
       </Card>
 

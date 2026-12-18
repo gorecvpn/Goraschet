@@ -14,6 +14,7 @@ function clientData(fd: FormData) {
     fullName: str(fd, "fullName"),
     phone,
     phone2: opt(fd, "phone2") ? normalizePhone(opt(fd, "phone2")) : null,
+    telegramChatId: opt(fd, "telegramChatId"),
     passport: opt(fd, "passport") ? normalizePassport(opt(fd, "passport")) : null,
     passportIssued: opt(fd, "passportIssued"),
     birthDate: optDate(fd, "birthDate"),

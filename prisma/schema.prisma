@@ -210,7 +210,21 @@ model Organization {
   selectedP2pDeals P2pDeal[] @relation("P2pSelectedOrg")
   platformFees     PlatformFeeAccrual[]
   invoices         SubscriptionInvoice[]
-  promoRedemptions PromoRedemption[]
+  /// За сколько дней до платежа отправлять автонапоминание в Telegram (1..7)
+  reminderDaysBefore       Int                  @default(3)
+  /// Отправлять ли автонапоминание в день платежа
+  reminderOnDueDay         Boolean              @default(true)
+  /// Токен собственного Telegram-бота компании для автонапоминаний клиентам
+  reminderTelegramToken    String?
+  /// Шаблон вежливого напоминания до даты платежа
+  reminderTemplateUpcoming String?
+  /// Шаблон вежливого напоминания в день платежа
+  reminderTemplateDueToday String?
+  /// Шаблон мягкого напоминания при задержке платежа
+  reminderTemplateOverdue  String?
+
+  promoRedemptions    PromoRedemption[]
+  paymentReminderLogs PaymentReminderLog[]
 
   @@index([inn])
 }
@@ -271,6 +285,8 @@ model Client {
   notes          String?
   managerId      String?
   manager        User?        @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
+  /// Telegram Chat ID клиента для автоматических напоминаний ботом компании
+  telegramChatId String?
   publicToken    String       @unique @default(uuid())
   createdAt      DateTime     @default(now())
 
@@ -1153,4 +1169,28 @@ model PromoRedemption {
   @@unique([promoCodeId, orgId])
   @@index([orgId])
   @@index([appliedAt])
+}
+
+/// Журнал отправленных напоминаний о платежах (защита от повторов + история)
+model PaymentReminderLog {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contractId  String
+  paymentId   String?
+  clientId    String
+  /// TELEGRAM_AUTO | WHATSAPP_MANUAL | TELEGRAM_MANUAL | SMS_COPY
+  channel     String
+  /// UPCOMING | DUE_TODAY | GENTLE_OVERDUE
+  kind        String
+  /// Детерминированный ключ для автонапоминаний (${paymentId}:${kind}:${yyyyMmDd}) или уникальный для ручных
+  dedupeKey   String       @unique
+  messageText String
+  /// SENT | FAILED
+  status      String       @default("SENT")
+  errorText   String?
+  sentAt      DateTime     @default(now())
+
+  @@index([orgId, sentAt])
+  @@index([contractId])
 }

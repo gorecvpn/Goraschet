@@ -11,6 +11,7 @@ export function ClientForm({ action, client, managers, next, submit = "Сохр�
       <Field label="ФИО *" className="sm:col-span-2"><input name="fullName" required defaultValue={c?.fullName} className="input" /></Field>
       <Field label="Телефон *"><input name="phone" type="tel" required defaultValue={c ? formatPhone(c.phone) : ""} placeholder="+7 900 000-00-00" className="input" /></Field>
       <Field label="Доп. телефон"><input name="phone2" type="tel" defaultValue={c?.phone2 ? formatPhone(c.phone2) : ""} className="input" /></Field>
+      <Field label="Telegram Chat ID (для автонапоминаний)"><input name="telegramChatId" defaultValue={c?.telegramChatId ?? ""} placeholder="Например, 123456789" className="input" /></Field>
       <Field label="Паспорт (серия и номер)"><input name="passport" defaultValue={c?.passport ?? ""} placeholder="0000 000000" className="input" /></Field>
       <Field label="Кем и когда выдан"><input name="passportIssued" defaultValue={c?.passportIssued ?? ""} className="input" /></Field>
       <Field label="Дата рождения"><input name="birthDate" type="date" defaultValue={c?.birthDate?.toISOString().slice(0, 10) ?? ""} className="input" /></Field>

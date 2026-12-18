@@ -8,6 +8,11 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { CopyButton } from "@/components/CopyButton";
+import { ReminderActions } from "@/components/ReminderActions";
+import {
+  PAYMENT_REMINDER_KIND_LABEL,
+  pickContractReminderItem,
+} from "@/lib/paymentReminders";
 import { todayDate, formatDate, formatDateTime, toISODate } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
 import { realizedProfit, formatBp } from "@/lib/money";
@@ -48,6 +53,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const contractProfit = realizedProfit(c, contractState(c, todayDate()).collected);
   const today = todayDate();
   const s = contractState(c, today);
+  const nextReminder = c.status === "ACTIVE" ? pickContractReminderItem({ org: u.org, contract: c }) : null;
   const finance = canSeeFinance(u);
   const num = u.org.contractPrefix + c.number;
   const nextAmount = s.overdueAmount > 0 ? s.overdueAmount + (s.nextDue && s.nextDue.dueDate.getTime() === today.getTime() ? s.nextDue.amount : 0) : s.nextDue?.amount ?? 0;
@@ -307,6 +313,31 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 {c.status !== "CANCELLED" && <form action={fundContractAction.bind(null, c.id)}><input type="hidden" name="mode" value="fund" /><SubmitButton className="btn-sec btn-sm" confirm={c.fundings.length ? "Пересчитать доли по текущему свободному капиталу?" : undefined}>{c.fundings.length ? "Пересчитать доли" : "Распределить между инвесторами"}</SubmitButton></form>}
                 {c.fundings.length > 0 && <form action={fundContractAction.bind(null, c.id)}><input type="hidden" name="mode" value="clear" /><SubmitButton className="btn-sec btn-sm" confirm="Убрать инвесторов из договора? Их прибыль по нему пересчитается.">Убрать</SubmitButton></form>}
               </div>
+            </Card>
+          )}
+          {active && nextReminder && (u.role === "OWNER" || u.role === "MANAGER") && (
+            <Card title="Напомнить клиенту о платеже">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <Badge tone={nextReminder.kind === "GENTLE_OVERDUE" ? "amber" : nextReminder.kind === "DUE_TODAY" ? "blue" : "slate"}>
+                  {PAYMENT_REMINDER_KIND_LABEL[nextReminder.kind]}
+                </Badge>
+                <span className="muted">
+                  {formatDate(nextReminder.dueDate)} · <Money v={nextReminder.amountLeft} className="font-semibold" />
+                </span>
+              </div>
+              <p className="mb-3 rounded-lg bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
+                {nextReminder.messageText}
+              </p>
+              <ReminderActions
+                contractId={nextReminder.contractId}
+                paymentId={nextReminder.scheduleItemId}
+                clientId={nextReminder.clientId}
+                kind={nextReminder.kind}
+                messageText={nextReminder.messageText}
+                waUrl={nextReminder.waUrl}
+                tgUrl={nextReminder.tgUrl}
+                canSendBot={nextReminder.canSendBot}
+              />
             </Card>
           )}
           <Card title="Кабинет клиента">

@@ -12,6 +12,7 @@ import { getPlan } from "@/lib/plans";
 import { redeemPromoForOrg } from "@/lib/promos";
 import { assertNotBlacklisted } from "@/lib/antifraud";
 import { parseAndValidateRequisites } from "@/lib/requisitesPure";
+import { clampReminderDaysBefore } from "@/lib/remindersPure";
 
 export async function saveOrg(fd: FormData) {
   return act("/settings", async (u) => {
@@ -75,15 +76,50 @@ export async function saveTariff(id: string | null, fd: FormData) {
 
 export async function saveReminders(fd: FormData) {
   return act("/settings#reminders", async (u) => {
-    const from = int(fd, "hourFrom"), to = int(fd, "hourTo");
+    const from = int(fd, "hourFrom", u.org.reminderHourFrom);
+    const to = int(fd, "hourTo", u.org.reminderHourTo);
     if (from < 8 || to > 22 || from >= to) throw new Error("Часы отправки: в пределах 8:00–22:00");
-    await prisma.organization.update({ where: { id: u.orgId }, data: {
-      remindersEnabled: bool(fd, "enabled"), reminderBeforeDays: Math.max(0, int(fd, "beforeDays")), overdueReminderEveryDays: Math.max(1, int(fd, "everyDays")),
-      reminderHourFrom: from, reminderHourTo: to, templateBefore: str(fd, "templateBefore"), templateDue: str(fd, "templateDue"), templateOverdue: str(fd, "templateOverdue"),
-      requisites: (opt(fd, "requisites") ?? "").split(/\n-{3,}\n/).map((s) => s.trim()).filter(Boolean),
-    } });
-    await audit(u, "settings.update", "organization", u.orgId, { section: "reminders" });
-  }, { roles: ["OWNER"] });
+
+    const reminderDaysBefore = clampReminderDaysBefore(int(fd, "reminderDaysBefore", u.org.reminderDaysBefore));
+    const reminderOnDueDay = bool(fd, "reminderOnDueDay");
+    const clearTelegramToken = bool(fd, "clearTelegramToken");
+    const rawNewToken = opt(fd, "reminderTelegramToken");
+
+    let nextTelegramToken: string | null | undefined = undefined;
+    if (clearTelegramToken) {
+      nextTelegramToken = null;
+    } else if (rawNewToken) {
+      if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(rawNewToken)) {
+        throw new Error("Неверный формат токена Telegram-бота (ожидается 123456789:AA...)");
+      }
+      nextTelegramToken = rawNewToken;
+    }
+
+    await prisma.organization.update({
+      where: { id: u.orgId },
+      data: {
+        remindersEnabled: bool(fd, "enabled"),
+        reminderDaysBefore,
+        reminderBeforeDays: reminderDaysBefore,
+        reminderOnDueDay,
+        ...(nextTelegramToken !== undefined ? { reminderTelegramToken: nextTelegramToken } : {}),
+        reminderTemplateUpcoming: opt(fd, "reminderTemplateUpcoming"),
+        reminderTemplateDueToday: opt(fd, "reminderTemplateDueToday"),
+        reminderTemplateOverdue: opt(fd, "reminderTemplateOverdue"),
+        overdueReminderEveryDays: Math.max(1, int(fd, "everyDays", u.org.overdueReminderEveryDays)),
+        reminderHourFrom: from,
+        reminderHourTo: to,
+        templateBefore: opt(fd, "templateBefore") ?? u.org.templateBefore,
+        templateDue: opt(fd, "templateDue") ?? u.org.templateDue,
+        templateOverdue: opt(fd, "templateOverdue") ?? u.org.templateOverdue,
+        requisites: (opt(fd, "requisites") ?? "").split(/\n-{3,}\n/).map((s) => s.trim()).filter(Boolean),
+      },
+    });
+    await audit(u, "settings.update", "organization", u.orgId, {
+      section: "reminders",
+      tokenUpdated: nextTelegramToken !== undefined,
+    });
+  }, { roles: ["OWNER"], ok: "Настройки напоминаний сохранены" });
 }
 
 export async function saveTemplate(fd: FormData) {
