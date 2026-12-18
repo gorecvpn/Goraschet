@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { calcContract, formatRub, formatBp, pickTariff, type MarkupBaseT } from "@/lib/money";
+import { calcContract, formatRub, formatBp, pickTariff } from "@/lib/money";
 import { AnimatedRub } from "./Motion";
 import type { TariffOpt } from "./ContractForm";
 import { MonthsPicker } from "./MonthsPicker";
@@ -17,7 +17,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
   const [term, setTerm] = useState(6);
   const [useTariff, setUseTariff] = useState(tariffs.length > 0);
   const [rate, setRate] = useState("15");
-  const [base, setBase] = useState<MarkupBaseT>("REMAINDER");
+  const base = "REMAINDER" as const;
   const [roundTo, setRoundTo] = useState(100);
   const [mode, setMode] = useState<"LAST" | "EQUAL">("LAST");
   const [clientView, setClientView] = useState(false);
@@ -67,9 +67,9 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
             {!tariff && (
               <>
                 <label className="block"><span className="label">Наценка за весь срок, %</span><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="input font-semibold tabular-nums" /></label>
-                <div className="flex gap-1 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]">
-                  <button type="button" className={seg(base === "REMAINDER")} onClick={() => setBase("REMAINDER")}>от остатка после взноса</button>
-                  <button type="button" className={seg(base === "PRICE")} onClick={() => setBase("PRICE")}>за весь срок</button>
+                <div className="flex gap-1.5 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]" aria-label="Расчёт наценки">
+                  <span className="flex flex-1 cursor-default select-none items-center justify-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />от остатка после взноса</span>
+                  <span className="flex flex-1 cursor-default select-none items-center justify-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />за весь срок</span>
                 </div>
               </>
             )}
@@ -151,7 +151,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
                     "/contracts/new?price=" + num(price) + "&down=" + num(down) + "&term=" + term +
                     (tariff
                       ? ""
-                      : "&markup=" + num(rate) * (base === "PRICE" && priceK > downK ? priceK / (priceK - downK) : 1))
+                      : "&markup=" + num(rate) + "&base=" + base)
                   }
                   className="btn w-full py-3"
                 >
