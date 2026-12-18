@@ -22,6 +22,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin/people", label: "Физлица и паспорта", icon: "☺", group: "Сделки и люди", badgeTone: "rose" },
   { href: "/admin/contracts", label: "Договоры и заявки", icon: "▤", group: "Сделки и люди" },
   { href: "/admin/entities", label: "База и финансы", icon: "◇", group: "Платформа" },
+  { href: "/admin/announcements", label: "Баннеры", icon: "⚑", group: "Администрирование", badgeTone: "emerald" },
   { href: "/admin/users", label: "Пользователи", icon: "♟", group: "Администрирование" },
   { href: "/admin/system", label: "Система и аудит", icon: "⚙", group: "Администрирование" },
 ];

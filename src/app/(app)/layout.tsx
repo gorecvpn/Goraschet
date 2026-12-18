@@ -9,17 +9,20 @@ import { formatDate } from "@/lib/dates";
 import { ROLE_LABEL, inboxScope } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { logoutAction } from "../(auth)/actions";
+import { getActiveAnnouncements } from "@/lib/announcements";
+import { SystemBanners } from "@/components/SystemBanners";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   const items = navFor(u.role);
-  const [unread, openExchange, planLimits, pendingInvoices] = await Promise.all([
+  const [unread, openExchange, planLimits, pendingInvoices, announcements] = await Promise.all([
     u.role === "CASHIER" ? Promise.resolve(0) : prisma.clientMessage.count({ where: { fromClient: true, readAt: null, client: inboxScope(u) } }),
     u.role === "OWNER" || u.role === "MANAGER" ? prisma.p2pDeal.count({ where: { status: "OPEN_FOR_OFFERS" } }) : Promise.resolve(0),
     getPlanLimits(u.org.plan),
     u.role === "OWNER" ? prisma.subscriptionInvoice.count({ where: { orgId: u.orgId, status: "PENDING" } }) : Promise.resolve(0),
+    getActiveAnnouncements("COMPANIES"),
   ]);
   const badges = { "/inbox": unread, "/exchange": openExchange };
   const sub = computeSubscriptionStatus(u.org);
@@ -119,6 +122,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             )}
           </div>
         )}
+
+        {announcements.length > 0 && <SystemBanners banners={announcements} className="mx-3 mt-2 md:mx-6 md:mt-3" />}
 
         <main className="page-enter mx-auto max-w-6xl p-4 pb-28 sm:p-6 md:pb-10">{children}</main>
 

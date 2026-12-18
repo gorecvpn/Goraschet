@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/adminAuth";
 import { prisma } from "@/lib/db";
 import { computeSubscriptionStatus } from "@/lib/billing";
+import { countActiveAnnouncements } from "@/lib/announcements";
 import { AdminMobileMenu, AdminNavLinks } from "@/components/AdminShell";
 import { NavLink } from "@/components/NavLink";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -21,7 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
-  const [orgsForBilling, activeDealsCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount] = await Promise.all([
+  const [orgsForBilling, activeDealsCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount, activeAnnouncementsCount] = await Promise.all([
     prisma.organization.findMany({
       select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
     }),
@@ -39,6 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     }),
     prisma.platformFeeAccrual.count({ where: { status: "UNPAID" } }),
     prisma.subscriptionInvoice.count({ where: { status: "PENDING" } }),
+    countActiveAnnouncements(),
   ]);
 
   const now = new Date();
@@ -54,6 +56,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/verification": verificationQueueCount,
     "/admin/people": pendingPeopleCount,
     "/admin/revenue": unpaidFeesCount,
+    "/admin/announcements": activeAnnouncementsCount,
   };
 
   const userFooter = (

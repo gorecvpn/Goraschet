@@ -1032,3 +1032,25 @@ model PlatformBlacklistEntry {
   @@unique([type, normalizedValue])
   @@index([type, active])
 }
+
+/// Системные баннеры и уведомления платформы ГораСчёт.
+model SystemAnnouncement {
+  id                  String    @id @default(cuid())
+  title               String
+  body                String
+  /// INFO | SUCCESS | WARNING | DANGER
+  level               String    @default("INFO")
+  /// ALL | COMPANIES | ME
+  audience            String    @default("ALL")
+  dismissible         Boolean   @default(true)
+  linkUrl             String?
+  linkLabel           String?
+  active              Boolean   @default(true)
+  startsAt            DateTime?
+  endsAt              DateTime?
+  createdByAdminEmail String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([active, audience])
+}

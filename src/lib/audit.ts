@@ -14,6 +14,11 @@ export async function audit(
 }
 
 export const ACTION_LABEL: Record<string, string> = {
+  "admin.announcement.create": "Создано системное объявление",
+  "admin.announcement.update": "Изменено системное объявление",
+  "admin.announcement.enable": "Включено системное объявление",
+  "admin.announcement.disable": "Выключено системное объявление",
+  "admin.announcement.delete": "Удалено системное объявление",
   "org.register": "Регистрация организации",
   "user.login": "Вход",
   "user.create": "Добавлен сотрудник",

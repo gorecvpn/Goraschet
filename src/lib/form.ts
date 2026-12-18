@@ -33,5 +33,5 @@ export const bool = (fd: FormData, k: string): boolean => {
 const LABELS: Record<string, string> = {
   fullName: "ФИО", phone: "Телефон", name: "Название", email: "E-mail", password: "Пароль",
   productName: "Товар", price: "Цена", termMonths: "Срок", startDate: "Дата договора", firstDueDate: "Дата первого платежа",
-  amount: "Сумма", date: "Дата", cashboxId: "Касса", clientId: "Клиент", reason: "Причина", company: "Название компании",
+  amount: "Сумма", date: "Дата", title: "Заголовок", body: "Текст сообщения", cashboxId: "Касса", clientId: "Клиент", reason: "Причина", company: "Название компании",
 };

@@ -3,11 +3,14 @@ import { getCurrentPerson } from "@/lib/personAuth";
 import { formatPublicId } from "@/lib/p2p";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { personLogoutAction } from "./actions";
+import { getActiveAnnouncements } from "@/lib/announcements";
+import { SystemBanners } from "@/components/SystemBanners";
 
 export const dynamic = "force-dynamic";
 
 export default async function MeLayout({ children }: { children: React.ReactNode }) {
   const person = await getCurrentPerson();
+  const announcements = person ? await getActiveAnnouncements("ME") : [];
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
@@ -51,6 +54,12 @@ export default async function MeLayout({ children }: { children: React.ReactNode
           )}
         </div>
       </header>
+
+      {announcements.length > 0 && (
+        <div className="mx-auto w-full max-w-4xl px-3 pt-4 sm:px-5">
+          <SystemBanners banners={announcements} />
+        </div>
+      )}
 
       <main className="page-enter mx-auto w-full max-w-4xl flex-1 px-3 py-5 pb-24 sm:px-5 sm:py-7 md:pb-10">
         {children}

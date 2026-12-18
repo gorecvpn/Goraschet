@@ -31,6 +31,12 @@ import {
 } from "@/lib/billing";
 import { addDays } from "@/lib/dates";
 import { isValidPin } from "@/lib/p2p";
+import {
+  isAnnouncementAudience,
+  isAnnouncementLevel,
+  parseMoscowDateTimeLocal,
+  sanitizeAnnouncementLink,
+} from "@/lib/announcementsPure";
 import { assertNotBlacklisted, isAntifraudType, normalizeByType, validateBlacklistValue, type AntifraudType } from "@/lib/antifraud";
 
 async function assertValidPlanCode(code: string): Promise<string> {
@@ -1593,5 +1599,113 @@ export async function adminDeleteAntifraudEntry(entryId: string) {
       revalidateAdmin();
     },
     { ok: "Запись удалена из чёрного списка" },
+  );
+}
+
+// ───────────────────────── Системные баннеры и уведомления ─────────────────────────
+
+function readAnnouncementForm(fd: FormData) {
+  const title = str(fd, "title").slice(0, 150);
+  const body = str(fd, "body").slice(0, 2000);
+  const levelRaw = opt(fd, "level") ?? "INFO";
+  const audienceRaw = opt(fd, "audience") ?? "ALL";
+  if (!isAnnouncementLevel(levelRaw)) throw new Error("Неверный уровень важности");
+  if (!isAnnouncementAudience(audienceRaw)) throw new Error("Неверная аудитория");
+  const linkRaw = opt(fd, "linkUrl");
+  let linkUrl: string | null = null;
+  if (linkRaw) {
+    if (linkRaw.length > 500) throw new Error("Ссылка слишком длинная");
+    linkUrl = sanitizeAnnouncementLink(linkRaw);
+    if (!linkUrl) throw new Error("Недопустимая ссылка: разрешены внутренние пути вида «/…» или адреса http:// и https://");
+  }
+  const linkLabel = opt(fd, "linkLabel")?.slice(0, 60) ?? null;
+  const startsAt = parseMoscowDateTimeLocal(opt(fd, "startsAt"));
+  const endsAt = parseMoscowDateTimeLocal(opt(fd, "endsAt"));
+  if (startsAt && endsAt && endsAt <= startsAt) throw new Error("Дата «Скрыть после» должна быть позже даты «Показать с»");
+  return {
+    title,
+    body,
+    level: levelRaw,
+    audience: audienceRaw,
+    linkUrl,
+    linkLabel: linkUrl ? linkLabel : null,
+    startsAt,
+    endsAt,
+    dismissible: bool(fd, "dismissible"),
+    active: bool(fd, "active"),
+  };
+}
+
+export async function adminSaveAnnouncement(fd: FormData) {
+  const id = opt(fd, "id");
+  // При ошибке редактирования остаёмся в режиме редактирования
+  const back = id ? "/admin/announcements?edit=" + encodeURIComponent(id) : "/admin/announcements";
+  return adminAct(
+    back,
+    async (admin) => {
+      const data = readAnnouncementForm(fd);
+      if (id) {
+        const existing = await prisma.systemAnnouncement.findUnique({ where: { id } });
+        if (!existing) throw new Error("Объявление не найдено");
+        await prisma.systemAnnouncement.update({ where: { id }, data });
+        await auditAdmin(admin, null, "admin.announcement.update", "systemAnnouncement", id, {
+          title: data.title,
+          level: data.level,
+          audience: data.audience,
+          active: data.active,
+        });
+        revalidateAdmin();
+        revalidatePath("/", "layout");
+        return "/admin/announcements";
+      }
+      const created = await prisma.systemAnnouncement.create({
+        data: { ...data, createdByAdminEmail: admin.email },
+      });
+      await auditAdmin(admin, null, "admin.announcement.create", "systemAnnouncement", created.id, {
+        title: data.title,
+        level: data.level,
+        audience: data.audience,
+        active: data.active,
+      });
+      revalidateAdmin();
+      revalidatePath("/", "layout");
+      return "/admin/announcements";
+    },
+    { ok: id ? "Объявление обновлено" : "Объявление создано" },
+  );
+}
+
+export async function adminToggleAnnouncement(id: string) {
+  return adminAct(
+    "/admin/announcements",
+    async (admin) => {
+      const existing = await prisma.systemAnnouncement.findUnique({ where: { id } });
+      if (!existing) throw new Error("Объявление не найдено");
+      const next = !existing.active;
+      await prisma.systemAnnouncement.update({ where: { id }, data: { active: next } });
+      await auditAdmin(admin, null, next ? "admin.announcement.enable" : "admin.announcement.disable", "systemAnnouncement", id, {
+        title: existing.title,
+      });
+      revalidateAdmin();
+      revalidatePath("/", "layout");
+    },
+    { ok: "Статус объявления изменён" },
+  );
+}
+
+export async function adminDeleteAnnouncement(id: string) {
+  return adminAct(
+    "/admin/announcements",
+    async (admin) => {
+      const existing = await prisma.systemAnnouncement.findUnique({ where: { id } });
+      if (!existing) throw new Error("Объявление не найдено");
+      await prisma.systemAnnouncement.delete({ where: { id } });
+      await auditAdmin(admin, null, "admin.announcement.delete", "systemAnnouncement", id, {
+        title: existing.title,
+      });
+      revalidateAdmin();
+      revalidatePath("/", "layout");
+    },
+    { ok: "Объявление удалено" },
   );
 }
