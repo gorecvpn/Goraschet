@@ -8,7 +8,8 @@ import { ACTION_LABEL } from "@/lib/audit";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { limitText, PLANS } from "@/lib/plans";
-import { adminDeleteBlacklistEntry } from "../actions";
+import { Modal } from "@/components/Modal";
+import { adminAddBlacklistEntry, adminDeleteBlacklistEntry } from "../../actions";
 
 export const metadata = { title: "Система и аудит" };
 
@@ -43,6 +44,7 @@ export default async function AdminSystemPage({
     remindersCount,
     blacklistCount,
     auditCount,
+    orgs,
     blacklistEntries,
     auditLogs,
   ] = await Promise.all([
@@ -66,6 +68,7 @@ export default async function AdminSystemPage({
     prisma.reminder.count(),
     prisma.blacklistEntry.count(),
     prisma.auditLog.count(),
+    prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.blacklistEntry.findMany({
       include: { org: { select: { id: true, name: true } } },
       orderBy: { createdAt: "desc" },
@@ -93,6 +96,7 @@ export default async function AdminSystemPage({
 
   const smsConfigured = Boolean(process.env.SMSRU_API_ID);
   const cronConfigured = Boolean(process.env.CRON_SECRET);
+  const adminDomain = (process.env.ADMIN_DOMAIN ?? "").trim().toLowerCase();
   const envAdminsCount = (process.env.SUPERADMIN_EMAILS ?? "")
     .split(",")
     .map((s) => s.trim())
@@ -131,7 +135,7 @@ export default async function AdminSystemPage({
       />
 
       {/* Service Health */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="SMS.RU Callcheck (звонок)"
           value={smsConfigured ? "Подключён" : "Тестовый режим"}
@@ -152,7 +156,38 @@ export default async function AdminSystemPage({
           hint="SUPERADMIN_EMAILS (дополнительно к БД)"
           accent="lavender"
         />
+        <Stat
+          label="Отдельный домен админки"
+          value={adminDomain ? adminDomain : "Не задан"}
+          hint={
+            adminDomain
+              ? "ADMIN_DOMAIN задан: панель доступна только на этом домене, на основном сайте /admin отдаёт 404"
+              : "ADMIN_DOMAIN не задан — панель доступна на основном домене по /admin"
+          }
+          tone={adminDomain ? "good" : "default"}
+          accent="peach"
+        />
       </div>
+
+      {/* CSV exports */}
+      <Card title="Выгрузка данных (CSV для Excel)">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["companies", "Компании"],
+              ["users", "Пользователи"],
+              ["contracts", "Договоры"],
+              ["deals", "Сделки Мурабаха"],
+              ["people", "Физлица"],
+              ["fees", "Комиссии"],
+            ] as const
+          ).map(([type, label]) => (
+            <a key={type} href={"/api/admin/export/" + type} className="btn-sec btn-sm">
+              ⇅ {label}
+            </a>
+          ))}
+        </div>
+      </Card>
 
       {/* DB Totals */}
       <Card title="Статистика базы данных">
@@ -208,7 +243,55 @@ export default async function AdminSystemPage({
       </Card>
 
       {/* Platform Blacklist */}
-      <Card title={"Общий чёрный список (" + blacklistCount + ")"}>
+      <Card
+        title={"Общий чёрный список (" + blacklistCount + ")"}
+        actions={
+          <Modal trigger="+ Добавить запись" title="Новая запись чёрного списка" triggerClass="btn btn-sm">
+            <form action={adminAddBlacklistEntry} className="space-y-3">
+              <label className="block text-xs">
+                <span className="muted">Компания, от имени которой вносится запись *</span>
+                <select name="orgId" required defaultValue="" className="input mt-1">
+                  <option value="" disabled>
+                    Выберите компанию
+                  </option>
+                  {orgs.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs">
+                <span className="muted">ФИО</span>
+                <input name="fullName" className="input mt-1" />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs">
+                  <span className="muted">Телефон</span>
+                  <input name="phone" className="input mt-1" />
+                </label>
+                <label className="text-xs">
+                  <span className="muted">Паспорт</span>
+                  <input name="passport" className="input mt-1" />
+                </label>
+              </div>
+              <label className="block text-xs">
+                <span className="muted">Причина *</span>
+                <input name="reason" required className="input mt-1" />
+              </label>
+              <label className="block text-xs">
+                <span className="muted">Сумма долга, ₽</span>
+                <input name="amountDue" inputMode="decimal" className="input mt-1" />
+              </label>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" name="consent" />
+                Есть согласие клиента на передачу данных
+              </label>
+              <SubmitButton className="btn w-full">Добавить в чёрный список</SubmitButton>
+            </form>
+          </Modal>
+        }
+      >
         {blacklistEntries.length === 0 ? (
           <Empty>Записей в чёрном списке пока нет</Empty>
         ) : (

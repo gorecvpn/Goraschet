@@ -3,6 +3,9 @@ import { prisma } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/auth";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { Modal } from "@/components/Modal";
+import { SubmitButton } from "@/components/SubmitButton";
+import { adminDeleteApplication, adminSetApplicationStatus, adminSetContractStatus } from "../../actions";
 import { formatDate, todayDate } from "@/lib/dates";
 import { formatRub } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
@@ -79,6 +82,11 @@ export default async function AdminContractsPage({
   const totalApps = appGroups.reduce((a, b) => a + b._count.id, 0);
 
   const numQuery = Number.parseInt(q.replace(/\D/g, ""), 10);
+  const contractsBack =
+    "/admin/contracts?" + new URLSearchParams({ ...(f !== "all" ? { f } : {}), ...(q ? { q } : {}) }).toString().replace(/\?$/, "");
+  const appsBack =
+    "/admin/contracts?" +
+    new URLSearchParams({ view: "applications", ...(f !== "all" ? { f } : {}), ...(q ? { q } : {}) }).toString();
 
   const contracts =
     view === "contracts"
@@ -268,6 +276,7 @@ export default async function AdminContractsPage({
                   <th>Сумма</th>
                   <th>Оплачено / Остаток</th>
                   <th>Статус</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -310,6 +319,46 @@ export default async function AdminContractsPage({
                       <td>
                         <Badge tone={CONTRACT_TONE[c.status]}>{CONTRACT_LABEL[c.status]}</Badge>
                       </td>
+                      <td className="text-right">
+                        <Modal
+                          trigger="Управление"
+                          title={"Договор " + c.org.contractPrefix + c.number + " · " + c.org.name}
+                          triggerClass="btn-sec btn-sm"
+                        >
+                          <div className="space-y-3 text-xs">
+                            <div className="muted">
+                              Клиент: <span className="font-semibold">{c.client.fullName}</span> · Текущий статус:{" "}
+                              <span className="font-semibold">{CONTRACT_LABEL[c.status]}</span>
+                            </div>
+                            {c.status !== "CLOSED" && (
+                              <form action={adminSetContractStatus.bind(null, c.id, "CLOSED")} className="space-y-2 rounded-2xl border border-[#0f2d1e]/10 p-3 dark:border-emerald-400/15">
+                                <input type="hidden" name="returnTo" value={contractsBack} />
+                                <input name="reason" placeholder="Комментарий (необязательно)" className="input" />
+                                <SubmitButton className="btn btn-sm w-full" confirm="Закрыть договор?">
+                                  Закрыть договор
+                                </SubmitButton>
+                              </form>
+                            )}
+                            {c.status !== "CANCELLED" && (
+                              <form action={adminSetContractStatus.bind(null, c.id, "CANCELLED")} className="space-y-2 rounded-2xl border border-rose-200 p-3 dark:border-rose-500/30">
+                                <input type="hidden" name="returnTo" value={contractsBack} />
+                                <input name="reason" placeholder="Причина отмены (необязательно)" className="input" />
+                                <SubmitButton className="btn-danger btn-sm w-full" confirm="Отменить договор? Оплаты и график сохранятся, договор получит статус «Отменён».">
+                                  Отменить договор
+                                </SubmitButton>
+                              </form>
+                            )}
+                            {c.status !== "ACTIVE" && (
+                              <form action={adminSetContractStatus.bind(null, c.id, "ACTIVE")}>
+                                <input type="hidden" name="returnTo" value={contractsBack} />
+                                <SubmitButton className="btn-sec btn-sm w-full" confirm="Вернуть договор в действующие?">
+                                  Вернуть в действующие
+                                </SubmitButton>
+                              </form>
+                            )}
+                          </div>
+                        </Modal>
+                      </td>
                     </tr>
                   );
                 })}
@@ -331,6 +380,7 @@ export default async function AdminContractsPage({
                   <th>Товар и цена</th>
                   <th>Источник</th>
                   <th>Статус</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -360,6 +410,31 @@ export default async function AdminContractsPage({
                     </td>
                     <td>
                       <Badge tone={APP_STATUS_TONE[a.status]}>{APP_STATUS_LABEL[a.status]}</Badge>
+                    </td>
+                    <td className="text-right">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <Modal trigger="Статус" title={"Заявка: " + a.fullName} triggerClass="btn-sec btn-sm">
+                          <form action={adminSetApplicationStatus.bind(null, a.id)} className="space-y-3">
+                            <input type="hidden" name="returnTo" value={appsBack} />
+                            <label className="block text-xs">
+                              <span className="muted">Статус заявки</span>
+                              <select name="status" defaultValue={a.status} className="input mt-1">
+                                {(Object.keys(APP_STATUS_LABEL) as ApplicationStatus[]).map((st) => (
+                                  <option key={st} value={st}>
+                                    {APP_STATUS_LABEL[st]}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <SubmitButton className="btn w-full">Сохранить статус</SubmitButton>
+                          </form>
+                        </Modal>
+                        <form action={adminDeleteApplication.bind(null, a.id, appsBack)}>
+                          <SubmitButton className="btn-danger btn-sm" confirm={"Удалить заявку " + a.fullName + "? Это действие необратимо."}>
+                            Удалить
+                          </SubmitButton>
+                        </form>
+                      </div>
                     </td>
                   </tr>
                 ))}

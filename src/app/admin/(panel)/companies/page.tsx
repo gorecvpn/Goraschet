@@ -12,7 +12,7 @@ import { formatBp } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
 import { ROLE_LABEL } from "@/lib/access";
 import { BILLING_MODEL_LABEL, SALES_FEE_BASE_LABEL } from "@/lib/p2p";
-import { adminUpdateStaffUser, toggleOrgStatus, updateSubscription } from "../actions";
+import { adminCreateCompany, adminDeleteCompany, adminUpdateStaffUser, toggleOrgStatus, updateSubscription } from "../../actions";
 
 export const metadata = { title: "Компании" };
 
@@ -105,6 +105,85 @@ export default async function AdminCompaniesPage({
             <a href="/api/admin/export/companies" className="btn-sec btn-sm">
               Скачать CSV
             </a>
+            <Modal trigger="+ Создать компанию" title="Новая компания и владелец" triggerClass="btn btn-sm">
+              <form action={adminCreateCompany} className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Название компании *</span>
+                    <input name="companyName" required className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Код (slug) для витрины</span>
+                    <input name="slug" placeholder="авто, если пусто" className="input mt-1" />
+                  </label>
+                </div>
+                <label className="block text-xs">
+                  <span className="muted">ФИО владельца *</span>
+                  <input name="ownerName" required className="input mt-1" />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">E-mail владельца *</span>
+                    <input name="email" type="email" required className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Пароль владельца *</span>
+                    <input name="password" type="password" required minLength={6} placeholder="Минимум 6 символов" className="input mt-1" />
+                  </label>
+                </div>
+                <label className="block text-xs">
+                  <span className="muted">Телефон</span>
+                  <input name="phone" className="input mt-1" />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Тариф</span>
+                    <select name="plan" defaultValue="start" className="input mt-1">
+                      {Object.values(PLANS).map((pl) => (
+                        <option key={pl.id} value={pl.id}>
+                          {pl.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Статус</span>
+                    <select name="status" defaultValue="TRIAL" className="input mt-1">
+                      <option value="TRIAL">Пробный</option>
+                      <option value="ACTIVE">Активна</option>
+                      <option value="EXPIRED">Истекла</option>
+                      <option value="BLOCKED">Заблокирована</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Модель биллинга</span>
+                    <select name="billingModel" defaultValue="SUBSCRIPTION" className="input mt-1">
+                      <option value="SUBSCRIPTION">Подписка</option>
+                      <option value="SALES_PERCENT">% с продаж</option>
+                      <option value="HYBRID">Гибрид</option>
+                    </select>
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Комиссия с продаж, %</span>
+                    <input name="salesFeePercent" defaultValue="0" className="input mt-1" />
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-4 pt-1 text-xs">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name="exchangeEnabled" defaultChecked />
+                    Доступ к Бирже Мурабаха
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name="exchangeVerified" />
+                    Верифицирована на бирже
+                  </label>
+                </div>
+                <p className="muted text-[11px]">Будут созданы стандартные кассы «Наличные» и «Карта», тарифы наценки и категории расходов.</p>
+                <SubmitButton className="btn w-full">Создать компанию</SubmitButton>
+              </form>
+            </Modal>
             <form className="flex gap-2">
               {f !== "all" && <input type="hidden" name="f" value={f} />}
               <input name="q" defaultValue={q} placeholder="Название, код, email..." className="input" />
@@ -352,6 +431,14 @@ export default async function AdminCompaniesPage({
                             <SubmitButton className="btn-danger btn-sm">Блок</SubmitButton>
                           </form>
                         )}
+                        <form action={adminDeleteCompany.bind(null, o.id)}>
+                          <SubmitButton
+                            className="btn-danger btn-sm"
+                            confirm={"Удалить компанию «" + o.name + "» вместе со всеми её сотрудниками, клиентами, договорами, оплатами и кассами? Это действие необратимо."}
+                          >
+                            Удалить
+                          </SubmitButton>
+                        </form>
                       </div>
                     </td>
                   </tr>

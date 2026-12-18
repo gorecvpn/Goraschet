@@ -14,7 +14,7 @@ import {
   P2P_DEAL_STATUS_TONE,
   P2P_OFFER_STATUS_LABEL,
 } from "@/lib/p2p";
-import { adminCancelP2pDeal } from "../actions";
+import { adminCancelP2pDeal } from "../../actions";
 import type { P2pDealStatus, P2pFulfillmentMode } from "@prisma/client";
 
 export const metadata = { title: "Сделки Мурабаха" };

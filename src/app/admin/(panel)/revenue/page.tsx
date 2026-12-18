@@ -10,7 +10,7 @@ import { getPlan } from "@/lib/plans";
 import { formatDate } from "@/lib/dates";
 import { formatBp, formatRub } from "@/lib/money";
 import { BILLING_MODEL_LABEL, PLATFORM_FEE_STATUS_LABEL, SALES_FEE_BASE_LABEL } from "@/lib/p2p";
-import { adminUpdateFeeStatus } from "../actions";
+import { adminUpdateFeeStatus } from "../../actions";
 import type { PlatformFeeStatus } from "@prisma/client";
 
 export const metadata = { title: "Доходы и комиссии" };

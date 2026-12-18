@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { AdminMobileMenu, AdminNavLinks } from "@/components/AdminShell";
 import { NavLink } from "@/components/NavLink";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { logoutAction } from "../(auth)/actions";
+import { adminLogoutAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +17,8 @@ export const metadata = {
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const u = await requireSuperAdmin();
+  const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
+  const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
   const [companiesCount, activeDealsCount, pendingPeopleCount, unpaidFeesCount] = await Promise.all([
     prisma.organization.count(),
@@ -48,15 +50,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <div className="muted truncate">{u.email}</div>
         </div>
       </div>
-      <Link
-        href="/dashboard"
+      <a
+        href={siteUrl}
+        {...(separateDomain ? { target: "_blank", rel: "noopener noreferrer" } : {})}
         className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f4faf6] px-3 py-2 text-xs font-semibold text-[#116b35] transition hover:bg-[#e7f5ec] dark:border-emerald-400/15 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
       >
-        ← В кабинет компании
-      </Link>
+        Открыть сайт ГораСчёт ↗
+      </a>
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <ThemeToggle />
-        <form action={logoutAction}>
+        <form action={adminLogoutAction}>
           <button className="btn-sec btn-sm rounded-full">Выйти</button>
         </form>
       </div>

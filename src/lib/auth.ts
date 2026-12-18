@@ -61,9 +61,16 @@ export async function requireUser(roles?: Role[]): Promise<CurrentUser> {
 }
 
 export async function requireSuperAdmin(): Promise<CurrentUser> {
-  const u = await requireUser();
-  if (!isSuperAdmin(u)) redirect("/dashboard?err=" + encodeURIComponent("Только для администратора платформы"));
+  const u = await getCurrentUser();
+  if (!u) redirect("/admin/login");
+  if (!isSuperAdmin(u)) redirect("/admin/login?error=forbidden");
   return u;
+}
+
+/** Супер-админ по списку SUPERADMIN_EMAILS в окружении. */
+export function isEnvSuperAdmin(email: string) {
+  const list = (process.env.SUPERADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return list.includes(email.toLowerCase());
 }
 
 export function isSuperAdmin(u: { isSuperAdmin: boolean; email: string }) {

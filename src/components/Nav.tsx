@@ -1,7 +1,7 @@
 import type { Role } from "@prisma/client";
 import { NavLink } from "./NavLink";
 
-export type NavItem = { href: string; label: string; icon: string; roles?: Role[]; super?: boolean; group: string };
+export type NavItem = { href: string; label: string; icon: string; roles?: Role[]; super?: boolean; external?: boolean; group: string };
 
 export const NAV: NavItem[] = [
   { href: "/dashboard", label: "Главная", icon: "◎", group: "Работа" },
@@ -29,8 +29,15 @@ export const NAV: NavItem[] = [
   { href: "/admin", label: "Админ платформы", icon: "★", super: true, group: "Управление" },
 ];
 
-export function navFor(role: Role, isSuper: boolean) {
-  return NAV.filter((n) => (n.super ? isSuper : !n.roles || n.roles.includes(role)));
+/**
+ * adminDomain — значение ADMIN_DOMAIN. Если панель супер-админа вынесена на отдельный домен,
+ * ссылка «Админ платформы» ведёт туда (внешняя), иначе — на внутренний /admin.
+ */
+export function navFor(role: Role, isSuper: boolean, adminDomain?: string | null) {
+  const domain = (adminDomain ?? "").trim().toLowerCase();
+  return NAV.filter((n) => (n.super ? isSuper : !n.roles || n.roles.includes(role))).map((n) =>
+    n.super && domain ? { ...n, href: "https://" + domain + "/admin", external: true } : n,
+  );
 }
 
 export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Record<string, number> }) {
@@ -42,6 +49,14 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Re
           <div className="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-[#6b8577] dark:text-emerald-200/45">{g}</div>
           <div className="flex flex-col gap-0.5">
             {items.filter((i) => i.group === g).map((n) => (
+              n.external ? (
+              <a key={n.href} href={n.href} target="_blank" rel="noopener noreferrer" className="nav-link">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
+                  {n.icon}
+                </span>
+                <span className="truncate">{n.label} ↗</span>
+              </a>
+              ) : (
               <NavLink key={n.href} href={n.href}>
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
                   {n.icon}
@@ -53,6 +68,7 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Re
                   </span>
                 ) : null}
               </NavLink>
+              )
             ))}
           </div>
         </div>

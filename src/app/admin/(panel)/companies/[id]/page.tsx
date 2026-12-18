@@ -20,7 +20,16 @@ import {
   PLATFORM_FEE_STATUS_LABEL,
   SALES_FEE_BASE_LABEL,
 } from "@/lib/p2p";
-import { adminUpdateFeeStatus, adminUpdateStaffUser, toggleOrgStatus, updateSubscription } from "../../actions";
+import {
+  adminCreateUser,
+  adminDeleteCompany,
+  adminDeleteUser,
+  adminUpdateCompanyInfo,
+  adminUpdateFeeStatus,
+  adminUpdateStaffUser,
+  toggleOrgStatus,
+  updateSubscription,
+} from "../../../actions";
 
 export const metadata = { title: "Карточка компании" };
 
@@ -194,6 +203,51 @@ export default async function AdminCompanyDetailPage({
 
       {/* Subscription & Billing Settings + Staff */}
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Данные компании">
+          <form action={adminUpdateCompanyInfo.bind(null, org.id)} className="space-y-3">
+            <input type="hidden" name="returnTo" value={returnTo} />
+            <label className="block text-xs">
+              <span className="muted">Название</span>
+              <input name="companyName" required defaultValue={org.name} className="input mt-1" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs">
+                <span className="muted">Код (slug) витрины</span>
+                <input name="slug" defaultValue={org.code} className="input mt-1" />
+              </label>
+              <label className="text-xs">
+                <span className="muted">Телефон</span>
+                <input name="phone" defaultValue={org.phone ?? ""} className="input mt-1" />
+              </label>
+            </div>
+            <label className="block text-xs">
+              <span className="muted">E-mail</span>
+              <input name="email" type="email" defaultValue={org.email ?? ""} className="input mt-1" />
+            </label>
+            <div className="flex flex-wrap gap-4 pt-1 text-xs">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" name="blacklistEnabled" defaultChecked={org.blacklistEnabled} />
+                Участвует в общем чёрном списке
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" name="storefrontEnabled" defaultChecked={org.storefrontEnabled} />
+                Публичная витрина включена
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <SubmitButton className="btn">Сохранить данные</SubmitButton>
+            </div>
+          </form>
+          <form action={adminDeleteCompany.bind(null, org.id)} className="mt-3 border-t border-[#0f2d1e]/[0.07] pt-3 dark:border-emerald-400/10">
+            <SubmitButton
+              className="btn-danger btn-sm"
+              confirm={"Удалить компанию «" + org.name + "» вместе со всеми её сотрудниками, клиентами, договорами, оплатами и кассами? Это действие необратимо."}
+            >
+              Удалить компанию
+            </SubmitButton>
+          </form>
+        </Card>
+
         <Card title="Тариф, биллинг и Биржа Мурабаха">
           <form action={updateSubscription.bind(null, org.id)} className="space-y-3">
             <input type="hidden" name="returnTo" value={returnTo} />
@@ -264,7 +318,47 @@ export default async function AdminCompanyDetailPage({
           </form>
         </Card>
 
-        <Card title={"Сотрудники (" + org.users.length + ")"}>
+        <Card
+          title={"Сотрудники (" + org.users.length + ")"}
+          actions={
+            <Modal trigger="+ Сотрудник" title={"Новый сотрудник: " + org.name} triggerClass="btn btn-sm">
+              <form action={adminCreateUser} className="space-y-3">
+                <input type="hidden" name="returnTo" value={returnTo} />
+                <input type="hidden" name="orgId" value={org.id} />
+                <label className="block text-xs">
+                  <span className="muted">Имя *</span>
+                  <input name="name" required className="input mt-1" />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">E-mail *</span>
+                    <input name="email" type="email" required className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Пароль *</span>
+                    <input name="password" type="password" required minLength={6} placeholder="Минимум 6 символов" className="input mt-1" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Телефон</span>
+                    <input name="phone" className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Роль</span>
+                    <select name="role" defaultValue="MANAGER" className="input mt-1">
+                      <option value="OWNER">Владелец</option>
+                      <option value="MANAGER">Менеджер</option>
+                      <option value="CASHIER">Кассир</option>
+                      <option value="COLLECTOR">Взыскатель</option>
+                    </select>
+                  </label>
+                </div>
+                <SubmitButton className="btn w-full">Создать сотрудника</SubmitButton>
+              </form>
+            </Modal>
+          }
+        >
           {org.users.length === 0 ? (
             <Empty>Сотрудников нет</Empty>
           ) : (
@@ -305,6 +399,11 @@ export default async function AdminCompanyDetailPage({
                         <SubmitButton className="btn w-full">Сохранить</SubmitButton>
                       </form>
                     </Modal>
+                    <form action={adminDeleteUser.bind(null, usr.id, returnTo)}>
+                      <SubmitButton className="btn-danger btn-sm" confirm={"Удалить сотрудника " + usr.name + " (" + usr.email + ")?"}>
+                        Удалить
+                      </SubmitButton>
+                    </form>
                   </div>
                 </div>
               ))}

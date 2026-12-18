@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { formatDate } from "@/lib/dates";
 import { formatPhone } from "@/lib/normalize";
 import { ROLE_LABEL } from "@/lib/access";
-import { adminToggleSuperAdmin, adminToggleUserActive, adminUpdateStaffUser } from "../actions";
+import { adminCreateUser, adminDeleteUser, adminToggleSuperAdmin, adminToggleUserActive, adminUpdateStaffUser } from "../../actions";
 
 export const metadata = { title: "Пользователи" };
 
@@ -28,6 +28,8 @@ export default async function AdminUsersPage({
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   );
+
+  const orgs = await prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } });
 
   const users = await prisma.user.findMany({
     where: q
@@ -73,6 +75,58 @@ export default async function AdminUsersPage({
             <a href="/api/admin/export/users" className="btn-sec btn-sm">
               Скачать CSV
             </a>
+            <Modal trigger="+ Создать пользователя" title="Новый пользователь" triggerClass="btn btn-sm">
+              <form action={adminCreateUser} className="space-y-3">
+                <input type="hidden" name="returnTo" value="/admin/users" />
+                <label className="block text-xs">
+                  <span className="muted">Компания *</span>
+                  <select name="orgId" required defaultValue="" className="input mt-1">
+                    <option value="" disabled>
+                      Выберите компанию
+                    </option>
+                    {orgs.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-xs">
+                  <span className="muted">Имя *</span>
+                  <input name="name" required className="input mt-1" />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">E-mail *</span>
+                    <input name="email" type="email" required className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Пароль *</span>
+                    <input name="password" type="password" required minLength={6} placeholder="Минимум 6 символов" className="input mt-1" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs">
+                    <span className="muted">Телефон</span>
+                    <input name="phone" className="input mt-1" />
+                  </label>
+                  <label className="text-xs">
+                    <span className="muted">Роль в компании</span>
+                    <select name="role" defaultValue="MANAGER" className="input mt-1">
+                      <option value="OWNER">Владелец</option>
+                      <option value="MANAGER">Менеджер</option>
+                      <option value="CASHIER">Кассир</option>
+                      <option value="COLLECTOR">Взыскатель</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" name="isSuperAdmin" />
+                  Права супер-администратора платформы
+                </label>
+                <SubmitButton className="btn w-full">Создать пользователя</SubmitButton>
+              </form>
+            </Modal>
             <form className="flex gap-2">
               {f !== "all" && <input type="hidden" name="f" value={f} />}
               <input name="q" defaultValue={q} placeholder="Имя, email, компания..." className="input" />
@@ -203,6 +257,13 @@ export default async function AdminUsersPage({
                           <form action={adminToggleUserActive.bind(null, usr.id, !usr.active)}>
                             <SubmitButton className={usr.active ? "btn-danger btn-sm" : "btn-sec btn-sm"}>
                               {usr.active ? "Откл." : "Вкл."}
+                            </SubmitButton>
+                          </form>
+                        )}
+                        {!isMe && (
+                          <form action={adminDeleteUser.bind(null, usr.id, "/admin/users")}>
+                            <SubmitButton className="btn-danger btn-sm" confirm={"Удалить пользователя " + usr.name + " (" + usr.email + ")?"}>
+                              Удалить
                             </SubmitButton>
                           </form>
                         )}

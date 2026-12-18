@@ -18,7 +18,7 @@ import {
   adminUnblockPerson,
   adminUnlockPersonPin,
   adminVerifyPerson,
-} from "../actions";
+} from "../../actions";
 
 export const metadata = { title: "Физлица и паспорта" };
 

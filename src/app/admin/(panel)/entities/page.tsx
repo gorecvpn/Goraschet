@@ -3,6 +3,14 @@ import { prisma } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/auth";
 import { Badge, Card, Empty, Money, PageHeader, Stat, Table } from "@/components/ui";
 import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
+import {
+  adminDeleteApiKey,
+  adminDeleteWebhook,
+  adminResolveMessage,
+  adminRevokeApiKey,
+  adminToggleWebhook,
+} from "../../actions";
 import { formatDate, formatDateTime, startOfMonth, todayDate } from "@/lib/dates";
 import { formatBp, formatRub } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
@@ -220,6 +228,22 @@ export default async function AdminEntitiesPage({
           prisma.reminder.count(),
         ])
       : [[], 0, 0, 0];
+
+  const [apiKeys, webhooks] =
+    tab === "messages"
+      ? await Promise.all([
+          prisma.apiKey.findMany({
+            include: { org: { select: { id: true, name: true } }, _count: { select: { applications: true } } },
+            orderBy: { createdAt: "desc" },
+            take: 100,
+          }),
+          prisma.webhook.findMany({
+            include: { org: { select: { id: true, name: true } }, _count: { select: { deliveries: true } } },
+            orderBy: { createdAt: "desc" },
+            take: 100,
+          }),
+        ])
+      : [[], []];
 
   return (
     <div className="space-y-5">
@@ -606,6 +630,7 @@ export default async function AdminEntitiesPage({
                     <th>Клиент</th>
                     <th>Сообщение</th>
                     <th>Статус</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -628,6 +653,127 @@ export default async function AdminEntitiesPage({
                         ) : (
                           <Badge tone="blue">Ответ</Badge>
                         )}
+                      </td>
+                      <td className="text-right">
+                        {m.fromClient && !m.readAt && (
+                          <form action={adminResolveMessage.bind(null, m.id)}>
+                            <SubmitButton className="btn-sec btn-sm">Решено</SubmitButton>
+                          </form>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </Card>
+
+          <Card title={"API-ключи компаний (" + apiKeys.length + ")"}>
+            {apiKeys.length === 0 ? (
+              <Empty>API-ключей пока нет</Empty>
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <th>Создан</th>
+                    <th>Компания</th>
+                    <th>Название / префикс</th>
+                    <th>Права</th>
+                    <th>Заявок</th>
+                    <th>Последнее использование</th>
+                    <th>Статус</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {apiKeys.map((k) => {
+                    const expired = !!k.expiresAt && k.expiresAt < new Date();
+                    return (
+                      <tr key={k.id}>
+                        <td className="muted text-xs">{formatDate(k.createdAt)}</td>
+                        <td>
+                          <Link href={"/admin/companies/" + k.org.id} className="text-xs font-semibold text-[#116b35] hover:underline dark:text-emerald-300">
+                            {k.org.name}
+                          </Link>
+                        </td>
+                        <td className="text-xs">
+                          <div className="font-semibold">{k.name}</div>
+                          <div className="muted font-mono">{k.prefix}…</div>
+                        </td>
+                        <td className="text-xs">{k.scopes.join(", ") || "—"}</td>
+                        <td className="tabular-nums text-xs">{k._count.applications}</td>
+                        <td className="muted text-xs">{k.lastUsedAt ? formatDateTime(k.lastUsedAt) : "—"}</td>
+                        <td>
+                          {k.revokedAt ? (
+                            <Badge tone="red">Отозван</Badge>
+                          ) : expired ? (
+                            <Badge tone="amber">Истёк</Badge>
+                          ) : (
+                            <Badge tone="green">Активен</Badge>
+                          )}
+                        </td>
+                        <td className="text-right">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {!k.revokedAt && (
+                              <form action={adminRevokeApiKey.bind(null, k.id)}>
+                                <SubmitButton className="btn-sec btn-sm" confirm={"Отозвать API-ключ «" + k.name + "» компании " + k.org.name + "?"}>
+                                  Отозвать
+                                </SubmitButton>
+                              </form>
+                            )}
+                            <form action={adminDeleteApiKey.bind(null, k.id)}>
+                              <SubmitButton className="btn-danger btn-sm" confirm={"Удалить API-ключ «" + k.name + "»? Интеграции, использующие его, перестанут работать."}>
+                                Удалить
+                              </SubmitButton>
+                            </form>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            )}
+          </Card>
+
+          <Card title={"Вебхуки компаний (" + webhooks.length + ")"}>
+            {webhooks.length === 0 ? (
+              <Empty>Вебхуков пока нет</Empty>
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <th>Создан</th>
+                    <th>Компания</th>
+                    <th>Адрес</th>
+                    <th>Доставок</th>
+                    <th>Статус</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {webhooks.map((w) => (
+                    <tr key={w.id}>
+                      <td className="muted text-xs">{formatDate(w.createdAt)}</td>
+                      <td>
+                        <Link href={"/admin/companies/" + w.org.id} className="text-xs font-semibold text-[#116b35] hover:underline dark:text-emerald-300">
+                          {w.org.name}
+                        </Link>
+                      </td>
+                      <td className="max-w-xs truncate font-mono text-xs">{w.url}</td>
+                      <td className="tabular-nums text-xs">{w._count.deliveries}</td>
+                      <td>{w.active ? <Badge tone="green">Активен</Badge> : <Badge tone="slate">Отключён</Badge>}</td>
+                      <td className="text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <form action={adminToggleWebhook.bind(null, w.id, !w.active)}>
+                            <SubmitButton className="btn-sec btn-sm">{w.active ? "Отключить" : "Включить"}</SubmitButton>
+                          </form>
+                          <form action={adminDeleteWebhook.bind(null, w.id)}>
+                            <SubmitButton className="btn-danger btn-sm" confirm={"Удалить вебхук " + w.url + " компании " + w.org.name + "?"}>
+                              Удалить
+                            </SubmitButton>
+                          </form>
+                        </div>
                       </td>
                     </tr>
                   ))}
