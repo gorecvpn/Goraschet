@@ -86,3 +86,12 @@ export async function saveInvestorSettings(fd: FormData) {
     await audit(u, "settings.update", "organization", u.orgId, { investorMode: mode, investorDefaultShareBp: share });
   }, { roles: ["OWNER"] });
 }
+
+/** Сменить личную ссылку кабинета инвестора: старая ссылка сразу перестаёт работать. */
+export async function rotateInvestorLink(id: string) {
+  return act("/investors/" + id, async (u) => {
+    const i = await prisma.investor.findFirstOrThrow({ where: { id, orgId: u.orgId } });
+    await prisma.investor.update({ where: { id: i.id }, data: { publicToken: crypto.randomUUID() } });
+    await audit(u, "investor.link.rotate", "investor", i.id, { name: i.name });
+  }, { roles: ["OWNER"], ok: "Ссылка кабинета инвестора обновлена" });
+}

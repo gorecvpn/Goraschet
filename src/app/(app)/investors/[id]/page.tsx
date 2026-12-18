@@ -14,7 +14,9 @@ import { loadInvestorBooks } from "@/lib/funding";
 import { formatDate, todayDate, toISODate } from "@/lib/dates";
 import { CONTRACT_STATUS_LABEL } from "@/lib/contracts";
 import { formatPhone } from "@/lib/normalize";
-import { updateInvestor, investorTx, deleteInvestorTx, payoutInvestor } from "../actions";
+import { CopyButton } from "@/components/CopyButton";
+import { appUrl } from "@/lib/url";
+import { updateInvestor, investorTx, deleteInvestorTx, payoutInvestor, rotateInvestorLink } from "../actions";
 
 export default async function InvestorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   const { id } = await params;
@@ -30,6 +32,7 @@ export default async function InvestorPage({ params, searchParams }: { params: P
   const b = summarizeInvestor(inv, books.contracts, books.txs);
   const byId = new Map(books.contracts.map((c) => [c.id, c]));
   const contracts = b.positions.map((p) => ({ p, c: byId.get(p.contractId)! })).sort((x, y) => y.c.number - x.c.number);
+  const link = appUrl("/i/" + inv.publicToken);
   return (
     <div>
       <RecordRecent href={"/investors/" + inv.id} title={inv.name} subtitle="Инвестор" kind="investor" />
@@ -111,6 +114,15 @@ export default async function InvestorPage({ params, searchParams }: { params: P
           )}
         </Card>
         <div className="space-y-4">
+          <Card title="Кабинет инвестора">
+            <p className="muted mb-2 text-sm">Инвестор видит вложения, долю прибыли и выплаты по личной ссылке без входа в систему.</p>
+            <div className="mb-3 break-all rounded-xl bg-[#f1f7f4] px-3 py-2 text-xs text-[#355245] dark:bg-emerald-950/40 dark:text-emerald-200/80">{link}</div>
+            <div className="flex flex-wrap gap-2">
+              <CopyButton text={link} label="Скопировать ссылку" />
+              <a href={"/i/" + inv.publicToken} target="_blank" rel="noreferrer" className="btn-sec btn-sm">Открыть</a>
+              <form action={rotateInvestorLink.bind(null, inv.id)}><SubmitButton className="btn-sec btn-sm" confirm="Сменить ссылку? Старая ссылка перестанет открываться.">Сменить ссылку</SubmitButton></form>
+            </div>
+          </Card>
           <Card title="Движения">
             {txs.length === 0 ? <Empty>Нет движений</Empty> : (
               <ul className="space-y-2 text-sm">
