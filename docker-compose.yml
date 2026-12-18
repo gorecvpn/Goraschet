@@ -18,6 +18,8 @@ services:
       retries: 20
 
   app:
+    # Готовый образ из GitHub Actions (ghcr.io). Если образа нет — docker compose build app соберёт локально.
+    image: ${GORASCHET_IMAGE:-ghcr.io/gorecvpn/goraschet:latest}
     build: .
     restart: unless-stopped
     env_file: .env

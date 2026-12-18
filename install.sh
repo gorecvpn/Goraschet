@@ -739,17 +739,52 @@ cmd_update() {
   git -C "$APP_DIR" log --oneline "$before..$after" | sed 's/^/  /'
   if [[ $INTERACTIVE -eq 1 ]] && ! ask_yesno "Обновить? Перед обновлением будет сделан бэкап базы." y; then info "Отменено."; return 0; fi
   backup_now >/dev/null
-  git -C "$APP_DIR" checkout --quiet -B "$BRANCH" "$after"
-  info "Собираю новую версию…"
-  if ! dc build; then
-    err "Сборка не удалась — возвращаю прежнюю версию."
+  if ! git -C "$APP_DIR" merge --ff-only --quiet "$after"; then
+    err "Не удалось обновить код без слияния (git merge --ff-only). Возвращаю прежнюю версию."
     git -C "$APP_DIR" reset --hard --quiet "$before"
     return 1
+  fi
+  # Готовый образ собирает GitHub Actions и публикует в ghcr.io с тегом sha-<коммит>.
+  # Берём именно тег текущего коммита: если сборка в GitHub ещё не закончилась, тега нет,
+  # скачивание не удастся — и мы соберём образ на сервере, а не запустим старую версию.
+  local pulled=0 short img target
+  short="$(git -C "$APP_DIR" rev-parse --short=7 HEAD)"
+  img="ghcr.io/gorecvpn/goraschet:sha-${short}"
+  if [[ "${GORASCHET_BUILD_LOCAL:-}" != 1 ]]; then
+    info "Скачиваю готовый образ…"
+    # docker compose pull app скачивает образ, указанный в image: сервиса app.
+    if GORASCHET_IMAGE="$img" dc pull app; then
+      target="${GORASCHET_IMAGE:-}"
+      if [[ -z "$target" && -f "$ENV_FILE" ]]; then
+        target="$(sed -n 's/^GORASCHET_IMAGE=//p' "$ENV_FILE" | tail -n1)"
+        target="$(printf '%s' "$target" | tr -d '[:space:]')"
+      fi
+      target="${target:-ghcr.io/gorecvpn/goraschet:latest}"
+      if docker tag "$img" "$target"; then
+        pulled=1
+        ok "Готовый образ получен (sha-${short})."
+      fi
+    else
+      warn "Готовый образ sha-${short} недоступен (ещё собирается в GitHub или нет доступа) — собираю на сервере."
+    fi
+  fi
+
+  if [[ "$pulled" -eq 0 ]]; then
+    info "Собираю новую версию…"
+    if ! DOCKER_BUILDKIT=1 dc build app; then
+      err "Сборка не удалась — возвращаю прежнюю версию."
+      git -C "$APP_DIR" reset --hard --quiet "$before"
+      return 1
+    fi
   fi
   # файлы установщика могли обновиться — пересоздаём конфигурацию и команду
   write_override
   if [[ "$STATE_HTTPS" == caddy ]]; then write_caddy; fi
-  dc up -d --remove-orphans
+  if [[ "$pulled" -eq 1 ]]; then
+    dc up -d --no-build --remove-orphans
+  else
+    dc up -d --remove-orphans
+  fi
   if wait_app "$STATE_PORT"; then
     if [[ -f "$APP_DIR/install.sh" ]]; then install_command; fi
     ok "Обновлено до $(git -C "$APP_DIR" rev-parse --short HEAD)."
