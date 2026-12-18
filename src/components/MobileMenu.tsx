@@ -54,7 +54,7 @@ export function MobileMenu({ children }: { children: ReactNode }) {
           className="fixed inset-0 -z-10 bg-[#06160f]/35 backdrop-blur-[2px] animate-fade dark:bg-black/55"
         />
       )}
-      <div className={"sber-pill relative overflow-hidden rounded-[22px]"}>
+      <div className="relative overflow-hidden rounded-[22px] border border-white/65 bg-white/75 shadow-[0_6px_24px_rgba(15,45,30,0.08)] backdrop-blur-xl backdrop-saturate-150 dark:border-emerald-300/15 dark:bg-[#0d1f17]/75 dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
         <div className="flex items-center justify-between px-4 py-2.5">
           <span className="flex items-center gap-2 font-bold tracking-tight text-[#0d2118] dark:text-white">
             <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" /> ГораСчёт
@@ -76,7 +76,7 @@ export function MobileMenu({ children }: { children: ReactNode }) {
           <div
             id={panelId}
             onClick={onMenuClick}
-            className="max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain border-t border-[#0f2d1e]/[0.06] px-2.5 pb-2 pt-2.5 animate-enter dark:border-emerald-400/10"
+            className="max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain border-t bg-white/40 backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#0d1f17]/30 border-[#0f2d1e]/[0.06] px-2.5 pb-2 pt-2.5 animate-enter dark:border-emerald-400/10"
           >
             {children}
           </div>

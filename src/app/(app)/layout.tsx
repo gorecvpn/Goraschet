@@ -37,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
 
   const tab =
-    "flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium text-[#567164] transition active:scale-95 aria-[current=page]:font-semibold aria-[current=page]:text-[#148f47] dark:text-emerald-100/55 dark:aria-[current=page]:text-emerald-300";
+    "flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium whitespace-nowrap text-[#567164] transition active:scale-95 aria-[current=page]:font-semibold aria-[current=page]:text-[#148f47] dark:text-emerald-100/55 dark:aria-[current=page]:text-emerald-300";
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">
             <Link href="/dashboard" className="group flex items-center gap-2.5 px-5 py-4 font-bold tracking-tight text-[#0d2118] dark:text-white">
               <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl transition-transform duration-300 group-hover:scale-105" />
-              <span className="text-base">ГораСчёт</span>
+              <span className="text-[18px] leading-none">ГораСчёт</span>
             </Link>
             <SearchTriggerButton />
             <div className="flex-1 overflow-y-auto px-2.5 pb-4">
@@ -73,13 +73,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <main className="page-enter mx-auto max-w-6xl p-4 pb-28 sm:p-6 md:pb-10">{children}</main>
 
           <nav
-            className="no-print fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-[26px] border border-[#0f2d1e]/[0.08] bg-white/92 px-1 shadow-[0_12px_32px_rgba(15,45,30,0.14)] backdrop-blur-xl md:hidden dark:border-emerald-400/15 dark:bg-[#121f1a]/92"
+            className="no-print fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-[26px] border border-white/60 bg-white/65 px-1 shadow-[0_10px_30px_rgba(13,33,24,0.12)] backdrop-blur-xl backdrop-saturate-150 md:hidden dark:border-emerald-300/15 dark:bg-[#0d1f17]/65"
             style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           >
-            <NavLink href="/dashboard" className={tab}><span className="text-base">◎</span>Главная</NavLink>
-            <NavLink href="/clients" className={tab}><span className="text-base">☺</span>Клиенты</NavLink>
+            <NavLink href="/dashboard" className={tab}><span className="text-[18px] leading-none">◎</span>Главная</NavLink>
+            <NavLink href="/clients" className={tab}><span className="text-[18px] leading-none">☺</span>Клиенты</NavLink>
             {u.role === "COLLECTOR" ? (
-              <NavLink href="/debtors?tab=call" className={tab}><span className="text-base">✆</span>Обзвон</NavLink>
+              <NavLink href="/debtors?tab=call" className={tab}><span className="text-[18px] leading-none">✆</span>Обзвон</NavLink>
             ) : (
               <Link href="/payments/new" className="-mt-5 flex flex-col items-center">
                 <span
@@ -88,11 +88,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 >
                   +
                 </span>
-                <span className="mt-0.5 text-[10px] font-medium text-[#567164] dark:text-emerald-100/65">Оплата</span>
+                <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">Оплата</span>
               </Link>
             )}
-            <NavLink href="/contracts" className={tab}><span className="text-base">▤</span>Договоры</NavLink>
-            <NavLink href="/debtors" className={tab}><span className="text-base">⚑</span>Должники</NavLink>
+            <NavLink href="/contracts" className={tab}><span className="text-[18px] leading-none">▤</span>Договоры</NavLink>
+            <NavLink href="/debtors" className={tab}><span className="text-[18px] leading-none">⚑</span>Должники</NavLink>
           </nav>
         </div>
       </div>
