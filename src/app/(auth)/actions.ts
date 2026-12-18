@@ -8,6 +8,7 @@ import { createSession, destroySession, hashPassword, verifyPassword, loginThrot
 import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/normalize";
 import { errorMessage } from "@/lib/action";
+import { assertNotBlacklisted } from "@/lib/antifraud";
 
 function back(path: string, err: string): never {
   redirect(path + "?err=" + encodeURIComponent(err));
@@ -48,6 +49,7 @@ export async function registerAction(fd: FormData) {
     if (!company || !name) throw new Error("Укажите название компании и ваше имя");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Неверный e-mail");
     if (phone.length < 10) throw new Error("Неверный телефон");
+    await assertNotBlacklisted({ phone, inn: (fd.get("inn") ?? "").toString() }, "Регистрация компании недоступна");
     if (password.length < 8) throw new Error("Пароль — не короче 8 символов");
     if (await prisma.user.findUnique({ where: { email } })) throw new Error("Пользователь с таким e-mail уже есть");
     const trialDays = parseInt(process.env.TRIAL_DAYS ?? "7", 10) || 7;

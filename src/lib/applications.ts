@@ -2,6 +2,7 @@ import type { ApplicationSource, ApplicationStatus, Organization } from "@prisma
 import { prisma } from "./db";
 import { calcContract, pickStorefrontTariff, pickTariff, scoreApplication } from "./money";
 import { checkBlacklist } from "./blacklist";
+import { assertNotBlacklisted } from "./antifraud";
 import { normalizePhone, normalizePassport } from "./normalize";
 import { emitEvent } from "./webhooks";
 import { todayDate } from "./dates";
@@ -67,6 +68,7 @@ export async function createApplication(org: Organization, a: NewApplication) {
     markupBp: useOwnMarkup ? a.markupBp! : tariff!.markupBp,
     period: useOwnMarkup ? "TERM" : tariff!.period, base: useOwnMarkup ? "REMAINDER" : tariff!.base, roundTo: org.roundTo,
   });
+  await assertNotBlacklisted({ phone, passport: a.passport }, "Заявка не может быть принята");
   const hits = org.blacklistEnabled ? (await checkBlacklist(org.id, phone, a.passport)).filter((h) => !h.own) : [];
   const existing = await prisma.contract.findMany({ where: { orgId: org.id, status: "ACTIVE", client: { phone } }, include: { schedule: true } });
   const debt = existing.reduce((s, c) => s + overdueInfo(c.schedule, todayDate()).overdueAmount, 0);

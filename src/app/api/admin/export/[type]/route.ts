@@ -265,6 +265,22 @@ export async function GET(_req: Request, { params }: { params: Promise<{ type: s
         formatDate(inv.createdAt),
       ]),
     ];
+  } else if (type === "blacklist") {
+    const entries = await prisma.platformBlacklistEntry.findMany({ orderBy: { createdAt: "desc" } });
+    const typeLabel: Record<string, string> = { PHONE: "Телефон", PASSPORT: "Паспорт", INN: "ИНН" };
+    rows = [
+      ["Тип", "Значение", "Нормализованное значение", "Причина", "Активна", "Добавил админ", "Создана", "Изменена"],
+      ...entries.map((e) => [
+        typeLabel[e.type] ?? e.type,
+        e.rawValue,
+        e.normalizedValue,
+        e.reason,
+        e.active ? "Да" : "Нет",
+        e.createdByAdminEmail ?? "",
+        formatDate(e.createdAt),
+        formatDate(e.updatedAt),
+      ]),
+    ];
   } else {
     return NextResponse.json({ error: "Неизвестный тип выгрузки" }, { status: 400 });
   }

@@ -21,7 +21,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const separateDomain = Boolean((process.env.ADMIN_DOMAIN || "").trim());
   const siteUrl = (process.env.APP_URL || "").trim() || "/dashboard";
 
-  const [orgsForBilling, activeDealsCount, pendingPeopleCount, unpaidFeesCount, pendingInvoicesCount] = await Promise.all([
+  const [orgsForBilling, activeDealsCount, pendingPeopleCount, verificationQueueCount, unpaidFeesCount, pendingInvoicesCount] = await Promise.all([
     prisma.organization.findMany({
       select: { subscriptionStatus: true, trialEndsAt: true, paidUntil: true, billingModel: true },
     }),
@@ -29,6 +29,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       where: { status: { in: ["WAITING_SELLER", "OPEN_FOR_OFFERS", "COMPANY_SELECTED"] } },
     }),
     prisma.personAccount.count({ where: { verificationStatus: "PENDING" } }),
+    prisma.personAccount.count({
+      where: {
+        OR: [
+          { verificationStatus: "PENDING" },
+          { verificationStatus: "NONE", passportPhotos: { some: {} } },
+        ],
+      },
+    }),
     prisma.platformFeeAccrual.count({ where: { status: "UNPAID" } }),
     prisma.subscriptionInvoice.count({ where: { status: "PENDING" } }),
   ]);
@@ -43,6 +51,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/companies": orgsForBilling.length,
     "/admin/billing": pendingInvoicesCount + urgentSubscriptionsCount,
     "/admin/deals": activeDealsCount,
+    "/admin/verification": verificationQueueCount,
     "/admin/people": pendingPeopleCount,
     "/admin/revenue": unpaidFeesCount,
   };

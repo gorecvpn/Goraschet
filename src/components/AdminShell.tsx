@@ -18,6 +18,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin/billing", label: "Тарифы и биллинг", icon: "◈", group: "Платформа", badgeTone: "amber" },
   { href: "/admin/revenue", label: "Доходы и комиссии", icon: "₽", group: "Платформа", badgeTone: "amber" },
   { href: "/admin/deals", label: "Сделки Мурабаха", icon: "⇄", group: "Сделки и люди", badgeTone: "emerald" },
+  { href: "/admin/verification", label: "На проверке", icon: "✓", group: "Сделки и люди", badgeTone: "rose" },
   { href: "/admin/people", label: "Физлица и паспорта", icon: "☺", group: "Сделки и люди", badgeTone: "rose" },
   { href: "/admin/contracts", label: "Договоры и заявки", icon: "▤", group: "Сделки и люди" },
   { href: "/admin/entities", label: "База и финансы", icon: "◇", group: "Платформа" },

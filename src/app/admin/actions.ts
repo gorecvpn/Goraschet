@@ -31,6 +31,7 @@ import {
 } from "@/lib/billing";
 import { addDays } from "@/lib/dates";
 import { isValidPin } from "@/lib/p2p";
+import { assertNotBlacklisted, isAntifraudType, normalizeByType, validateBlacklistValue, type AntifraudType } from "@/lib/antifraud";
 
 async function assertValidPlanCode(code: string): Promise<string> {
   const normalized = code.trim().toLowerCase();
@@ -781,6 +782,7 @@ export async function adminCreateCompany(fd: FormData) {
       if (salesFeeBps < 0 || salesFeeBps > 5000) throw new Error("Комиссия с продаж — от 0 до 50%");
       const exchangeEnabled = bool(fd, "exchangeEnabled");
       const exchangeVerified = bool(fd, "exchangeVerified");
+      await assertNotBlacklisted({ phone }, "Создание компании недоступно");
       if (await prisma.user.findUnique({ where: { email } })) throw new Error("Пользователь с таким e-mail уже есть");
       const code = await makeUniqueOrgCode(name, opt(fd, "slug"));
       const dbPlan = await prisma.billingPlan.findUnique({ where: { code: plan.toLowerCase() }, select: { trialDays: true } });
@@ -1419,5 +1421,177 @@ export async function adminExtendOrg30Days(orgId: string, returnTo?: string) {
       revalidatePath("/settings");
     },
     { ok: "Подписка продлена на 30 дней" },
+  );
+}
+
+// ───────────────────────── Очередь верификации паспортов и антифрод ─────────────────────────
+
+function verificationBack(fd: FormData): string {
+  return safeBack(opt(fd, "back"), "/admin/verification");
+}
+
+export async function adminVerificationApprove(personId: string, fd: FormData) {
+  return adminAct(
+    verificationBack(fd),
+    async (admin) => {
+      const sides = await prisma.personPassportPhoto.findMany({ where: { personId }, select: { side: true } });
+      const has = new Set(sides.map((s) => s.side));
+      if (!has.has("MAIN") || !has.has("REGISTRATION")) {
+        throw new Error("Для подтверждения нужны оба фото паспорта: главный разворот и прописка");
+      }
+      await prisma.personAccount.update({
+        where: { id: personId },
+        data: { verificationStatus: "VERIFIED", verifiedAt: new Date(), verificationNote: null },
+      });
+      await auditAdmin(admin, null, "admin.person.verify", "personAccount", personId, { source: "verification_queue" });
+      revalidateAdmin();
+    },
+    { ok: "Паспорт подтверждён, физлицо верифицировано" },
+  );
+}
+
+export async function adminVerificationReject(personId: string, fd: FormData) {
+  return adminAct(
+    verificationBack(fd),
+    async (admin) => {
+      const preset = opt(fd, "presetReason");
+      const custom = opt(fd, "verificationNote");
+      const note = [preset, custom].filter(Boolean).join(". ").slice(0, 300) || null;
+      if (!note) throw new Error("Укажите причину отклонения");
+      await prisma.personAccount.update({
+        where: { id: personId },
+        data: { verificationStatus: "REJECTED", verifiedAt: null, verificationNote: note },
+      });
+      await auditAdmin(admin, null, "admin.person.reject_verification", "personAccount", personId, {
+        reason: note,
+        source: "verification_queue",
+      });
+      revalidateAdmin();
+    },
+    { ok: "Верификация отклонена" },
+  );
+}
+
+/** Добавляет телефон и паспорт физлица в антифрод-чёрный список, отклоняет верификацию и блокирует аккаунт. */
+export async function adminVerificationBlacklist(personId: string, fd: FormData) {
+  return adminAct(
+    verificationBack(fd),
+    async (admin) => {
+      const person = await prisma.personAccount.findUnique({
+        where: { id: personId },
+        select: { id: true, phone: true, passport: true, fullName: true },
+      });
+      if (!person) throw new Error("Физлицо не найдено");
+      const reason = (opt(fd, "reason") || "Добавлен из очереди верификации паспортов").slice(0, 300);
+      const items: { type: AntifraudType; raw: string }[] = [];
+      if (person.phone) items.push({ type: "PHONE", raw: person.phone });
+      if (person.passport) items.push({ type: "PASSPORT", raw: person.passport });
+      const added: string[] = [];
+      for (const it of items) {
+        const normalizedValue = normalizeByType(it.type, it.raw);
+        if (validateBlacklistValue(it.type, normalizedValue)) continue;
+        await prisma.platformBlacklistEntry.upsert({
+          where: { type_normalizedValue: { type: it.type, normalizedValue } },
+          create: {
+            type: it.type,
+            normalizedValue,
+            rawValue: it.raw,
+            reason,
+            active: true,
+            createdByAdminEmail: admin.email,
+          },
+          update: { active: true, reason, rawValue: it.raw },
+        });
+        added.push(it.type);
+      }
+      if (!added.length) throw new Error("У физлица нет корректного телефона или паспорта для чёрного списка");
+      await prisma.$transaction([
+        prisma.personAccount.update({
+          where: { id: personId },
+          data: {
+            verificationStatus: "REJECTED",
+            verifiedAt: null,
+            verificationNote: "Данные внесены в чёрный список платформы",
+            blockedAt: new Date(),
+            blockReason: "Чёрный список платформы: " + reason,
+          },
+        }),
+        prisma.personSession.deleteMany({ where: { personId } }),
+      ]);
+      await auditAdmin(admin, null, "admin.antifraud.person_blacklist", "personAccount", personId, {
+        types: added,
+        reason,
+        fullName: person.fullName,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Физлицо внесено в чёрный список, верификация отклонена, аккаунт заблокирован" },
+  );
+}
+
+export async function adminAddAntifraudEntry(fd: FormData) {
+  return adminAct(
+    "/admin/verification?tab=blacklist",
+    async (admin) => {
+      const typeRaw = str(fd, "type").toUpperCase();
+      if (!isAntifraudType(typeRaw)) throw new Error("Выберите тип: телефон, паспорт или ИНН");
+      const rawValue = str(fd, "value").slice(0, 64);
+      const reason = str(fd, "reason").slice(0, 300);
+      const normalizedValue = normalizeByType(typeRaw, rawValue);
+      const invalid = validateBlacklistValue(typeRaw, normalizedValue);
+      if (invalid) throw new Error(invalid);
+      const existing = await prisma.platformBlacklistEntry.findUnique({
+        where: { type_normalizedValue: { type: typeRaw, normalizedValue } },
+      });
+      const entry = await prisma.platformBlacklistEntry.upsert({
+        where: { type_normalizedValue: { type: typeRaw, normalizedValue } },
+        create: { type: typeRaw, normalizedValue, rawValue, reason, active: true, createdByAdminEmail: admin.email },
+        update: { active: true, reason, rawValue },
+      });
+      await auditAdmin(admin, null, existing ? "admin.antifraud.update" : "admin.antifraud.add", "platformBlacklistEntry", entry.id, {
+        type: typeRaw,
+        value: rawValue,
+        reason,
+        reactivated: existing ? !existing.active : undefined,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Запись сохранена в чёрном списке" },
+  );
+}
+
+export async function adminToggleAntifraudEntry(entryId: string) {
+  return adminAct(
+    "/admin/verification?tab=blacklist",
+    async (admin) => {
+      const entry = await prisma.platformBlacklistEntry.findUnique({ where: { id: entryId } });
+      if (!entry) throw new Error("Запись чёрного списка не найдена");
+      const next = !entry.active;
+      await prisma.platformBlacklistEntry.update({ where: { id: entryId }, data: { active: next } });
+      await auditAdmin(admin, null, next ? "admin.antifraud.activate" : "admin.antifraud.deactivate", "platformBlacklistEntry", entryId, {
+        type: entry.type,
+        value: entry.rawValue,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Статус записи изменён" },
+  );
+}
+
+export async function adminDeleteAntifraudEntry(entryId: string) {
+  return adminAct(
+    "/admin/verification?tab=blacklist",
+    async (admin) => {
+      const entry = await prisma.platformBlacklistEntry.findUnique({ where: { id: entryId } });
+      if (!entry) throw new Error("Запись чёрного списка не найдена");
+      await prisma.platformBlacklistEntry.delete({ where: { id: entryId } });
+      await auditAdmin(admin, null, "admin.antifraud.delete", "platformBlacklistEntry", entryId, {
+        type: entry.type,
+        value: entry.rawValue,
+        reason: entry.reason,
+      });
+      revalidateAdmin();
+    },
+    { ok: "Запись удалена из чёрного списка" },
   );
 }

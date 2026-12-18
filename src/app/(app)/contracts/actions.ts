@@ -10,6 +10,7 @@ import { autoFundContract } from "@/lib/funding";
 import { clientScope, contractScope, cashboxScope, canDelete, canSeeFinance, PAYMENT_ROLES } from "@/lib/access";
 import { recalcContract } from "@/lib/contracts";
 import { checkBlacklist } from "@/lib/blacklist";
+import { assertNotBlacklisted } from "@/lib/antifraud";
 import { assertOptionalLimit, getPlanLimits } from "@/lib/billing";
 import { addPayment, deletePayment, payoff, rescheduleItem, postponeSchedule, changePayDay, forgiveRest } from "@/lib/payments";
 import { emitEvent } from "@/lib/webhooks";
@@ -34,6 +35,8 @@ export async function createContract(fd: FormData) {
   return act(back, async (u) => {
     const client = await prisma.client.findFirst({ where: { id: str(fd, "clientId"), ...clientScope(u) } });
     if (!client) throw new Error("Клиент не найден");
+    await assertNotBlacklisted({ phone: client.phone, passport: client.passport }, "Оформление договора с этим клиентом недоступно");
+    if (client.phone2) await assertNotBlacklisted({ phone: client.phone2 }, "Оформление договора с этим клиентом недоступно");
     const activeCount = await prisma.contract.count({ where: { orgId: u.orgId, status: "ACTIVE" } });
     const planLimits = await getPlanLimits(u.org.plan);
     assertOptionalLimit(activeCount, planLimits.maxContracts, "активных договоров");

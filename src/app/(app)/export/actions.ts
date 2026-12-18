@@ -8,6 +8,7 @@ import { parseDate, addMonths } from "@/lib/dates";
 import { normalizePhone, normalizePassport } from "@/lib/normalize";
 import { recalcContract } from "@/lib/contracts";
 import { getPlanLimits } from "@/lib/billing";
+import { assertNotBlacklisted } from "@/lib/antifraud";
 
 const COLS = ["ФИО", "Телефон", "Паспорт", "Адрес", "Товар", "Цена", "Закупка", "Взнос", "Наценка", "Срок", "Дата договора", "Первый платёж", "Оплачено"];
 
@@ -33,6 +34,7 @@ export async function importContracts(fd: FormData) {
         if (active + ok >= limit) throw new Error("лимит активных договоров тарифа");
         const phone = normalizePhone(get(r, 1));
         if (phone.length < 10) throw new Error("неверный телефон");
+        await assertNotBlacklisted({ phone, passport: get(r, 2) }, "клиент в чёрном списке платформы ГораСчёт");
         const price = parseRub(get(r, 5));
         const down = parseRub(get(r, 7));
         const term = parseInt(get(r, 9), 10);

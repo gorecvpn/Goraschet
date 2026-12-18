@@ -1012,3 +1012,23 @@ model SubscriptionInvoice {
   @@index([status])
   @@index([createdAt])
 }
+
+/// Антифрод-чёрный список платформы ГораСчёт (телефон / паспорт / ИНН).
+/// Имя BlacklistEntry занято общим чёрным списком компаний, поэтому модель называется PlatformBlacklistEntry.
+model PlatformBlacklistEntry {
+  id                  String   @id @default(cuid())
+  /// PHONE | PASSPORT | INN
+  type                String
+  /// Только цифры (телефон — 7XXXXXXXXXX)
+  normalizedValue     String
+  /// Исходное значение, как его ввёл администратор
+  rawValue            String
+  reason              String
+  active              Boolean  @default(true)
+  createdByAdminEmail String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([type, normalizedValue])
+  @@index([type, active])
+}

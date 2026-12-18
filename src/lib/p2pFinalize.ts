@@ -6,6 +6,7 @@ import { recalcContract } from "./contracts";
 import { audit } from "./audit";
 import { calcPlatformFee, canFinalizeDeal } from "./p2p";
 import { normalizePassport, normalizePhone } from "./normalize";
+import { assertNotBlacklisted } from "./antifraud";
 
 export interface FinalizeP2pDealOptions {
   dealId: string;
@@ -56,6 +57,9 @@ export async function finalizeP2pDealToContract(opts: FinalizeP2pDealOptions): P
       data: { status: "COMPLETED", companyPaidSellerAt: deal.companyPaidSellerAt ?? new Date() },
     });
     if (lock.count !== 1) throw new Error("Сделка уже оформлена или изменила статус");
+
+    await assertNotBlacklisted({ phone: deal.buyerPhone, passport: deal.buyerPassport }, "Оформление сделки Мурабаха недоступно");
+    await assertNotBlacklisted({ phone: deal.seller.phone, passport: deal.seller.passport }, "Оформление сделки Мурабаха недоступно: продавец в чёрном списке");
 
     const org = await tx.organization.update({
       where: { id: opts.orgId },

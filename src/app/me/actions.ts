@@ -26,6 +26,7 @@ import { finalizeP2pDealToContract } from "@/lib/p2pFinalize";
 import { parseRub } from "@/lib/money";
 import { opt, str } from "@/lib/form";
 import type { P2pFulfillmentMode } from "@prisma/client";
+import { assertNotBlacklisted } from "@/lib/antifraud";
 
 function fail(url: string, msg: string): never {
   const sep = url.includes("?") ? "&" : "?";
@@ -45,6 +46,11 @@ export async function personLoginAction(fd: FormData) {
 
   const person = await prisma.personAccount.findUnique({ where: { phone } });
   if (!person) fail("/me/login", "Аккаунт с этим номером не найден. Зарегистрируйтесь.");
+  try {
+    await assertNotBlacklisted({ phone: person.phone, passport: person.passport }, "Вход недоступен");
+  } catch (e) {
+    fail("/me/login", e instanceof Error ? e.message : "Вход недоступен");
+  }
 
   const check = await verifyPersonPinWithLockout(person, pin);
   if (!check.ok) fail("/me/login", check.error);
@@ -68,6 +74,12 @@ export async function personRegisterAction(fd: FormData) {
   const v = await prisma.phoneVerification.findUnique({ where: { id: verificationId } });
   if (!v || v.purpose !== "REGISTER" || v.status !== "VERIFIED") {
     fail("/me/register", "Подтверждение номера не найдено или уже использовано");
+  }
+
+  try {
+    await assertNotBlacklisted({ phone: v.phone }, "Регистрация недоступна");
+  } catch (e) {
+    fail("/me/register", e instanceof Error ? e.message : "Регистрация недоступна");
   }
 
   const existing = await prisma.personAccount.findUnique({ where: { phone: v.phone } });
@@ -112,6 +124,11 @@ export async function personResetPinAction(fd: FormData) {
 
   const person = await prisma.personAccount.findUnique({ where: { phone: v.phone } });
   if (!person) fail("/me/register", "Аккаунт не найден");
+  try {
+    await assertNotBlacklisted({ phone: person.phone, passport: person.passport }, "Восстановление PIN недоступно");
+  } catch (e) {
+    fail("/me/login", e instanceof Error ? e.message : "Восстановление PIN недоступно");
+  }
   if (person.blockedAt) fail("/me/login", "Аккаунт заблокирован администратором");
 
   const pinHash = await hashPin(pin);
@@ -152,6 +169,11 @@ export async function updatePersonProfileAction(fd: FormData) {
       fail("/me?tab=profile", "Неверно указан доход");
     }
   }
+  try {
+    await assertNotBlacklisted({ phone: me.phone, passport: passport ?? me.passport }, "Сохранение профиля недоступно");
+  } catch (e) {
+    fail("/me?tab=profile", e instanceof Error ? e.message : "Сохранение профиля недоступно");
+  }
   await prisma.personAccount.update({
     where: { id: me.id },
     data: { fullName, city, passport, address, workplace, monthlyIncome },
@@ -168,6 +190,16 @@ export async function createP2pDealAction(fd: FormData) {
   if (!seller) fail("/me/buy", "Продавец с таким 7-значным ID не найден");
   if (seller.id === me.id) fail("/me/buy", "Нельзя оформить покупку у самого себя");
   if (seller.blockedAt) fail("/me/buy", "Аккаунт продавца заблокирован");
+  try {
+    await assertNotBlacklisted({ phone: me.phone, passport: me.passport }, "Оформление сделки Мурабаха недоступно");
+  } catch (e) {
+    fail("/me/buy", e instanceof Error ? e.message : "Оформление сделки Мурабаха недоступно");
+  }
+  try {
+    await assertNotBlacklisted({ phone: seller.phone, passport: seller.passport }, "Оформление сделки Мурабаха с этим продавцом недоступно");
+  } catch (e) {
+    fail("/me/buy", e instanceof Error ? e.message : "Оформление сделки Мурабаха недоступно");
+  }
 
   let itemName: string;
   let city: string;
@@ -182,6 +214,15 @@ export async function createP2pDealAction(fd: FormData) {
     fail("/me/buy", e instanceof Error ? e.message : "Заполните все обязательные поля");
   }
   if (itemPrice <= 0) fail("/me/buy", "Цена товара должна быть больше нуля");
+
+  const buyerPassportEarly = opt(fd, "buyerPassport");
+  if (buyerPassportEarly) {
+    try {
+      await assertNotBlacklisted({ passport: buyerPassportEarly }, "Оформление сделки Мурабаха недоступно");
+    } catch (e) {
+      fail("/me/buy", e instanceof Error ? e.message : "Оформление сделки Мурабаха недоступно");
+    }
+  }
 
   const desiredTermMonths = Math.max(1, Math.min(60, parseInt(opt(fd, "desiredTermMonths") ?? "6", 10) || 6));
 

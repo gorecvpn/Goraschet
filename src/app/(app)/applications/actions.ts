@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { str, opt, money, optMoney, int, percent } from "@/lib/form";
 import { createApplication, setApplicationStatus } from "@/lib/applications";
 import type { ApplicationStatus } from "@prisma/client";
+import { assertNotBlacklisted } from "@/lib/antifraud";
 
 export async function createManualApplication(fd: FormData) {
   return act("/applications/new", async (u) => {
@@ -32,6 +33,7 @@ export async function toContract(id: string) {
     if (app.status === "CONTRACTED") throw new Error("Договор уже оформлен");
     if (app.status === "REJECTED" || app.status === "CANCELLED") throw new Error("Заявка закрыта");
     let client = await prisma.client.findFirst({ where: { orgId: u.orgId, phone: app.phone } });
+    await assertNotBlacklisted({ phone: app.phone, passport: app.passport ?? client?.passport }, "Оформление по этой заявке недоступно");
     if (!client) {
       client = await prisma.client.create({ data: { orgId: u.orgId, fullName: app.fullName, phone: app.phone, passport: app.passport, address: app.address, workplace: app.workplace, managerId: u.role === "MANAGER" ? u.id : null, notes: "Из заявки (" + app.source.toLowerCase() + ")" } });
       await audit(u, "client.create", "client", client.id, { fromApplication: app.id });

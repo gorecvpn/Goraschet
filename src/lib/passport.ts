@@ -51,3 +51,11 @@ export function sniffImageMime(buf: Uint8Array): (typeof PASSPORT_ALLOWED_MIME)[
   ) return "image/webp";
   return null;
 }
+
+/** Готовые причины отклонения верификации паспорта (очередь «На проверке»). */
+export const VERIFICATION_REJECT_PRESETS = [
+  "Размытое фото / не читается текст",
+  "Не видна страница с пропиской",
+  "ФИО не совпадает с паспортом",
+  "Истёкший или повреждённый документ",
+] as const;
