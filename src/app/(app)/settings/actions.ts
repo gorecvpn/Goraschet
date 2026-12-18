@@ -5,7 +5,6 @@ import { audit } from "@/lib/audit";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { str, opt, int, percent, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
-import { parseAndValidateRequisites } from "@/lib/requisitesPure";
 import { clampReminderDaysBefore } from "@/lib/remindersPure";
 
 export async function saveOrg(fd: FormData) {
@@ -25,35 +24,6 @@ export async function saveOrg(fd: FormData) {
     });
     await audit(u, "settings.update", "organization", u.orgId, { section: "org" });
   }, { roles: ["OWNER"] });
-}
-
-export async function saveRequisites(fd: FormData) {
-  return act("/settings?tab=org#requisites", async (u) => {
-    const parsed = parseAndValidateRequisites({
-      legalName: opt(fd, "legalName"),
-      inn: opt(fd, "inn"),
-      kpp: opt(fd, "kpp"),
-      ogrn: opt(fd, "ogrn"),
-      legalAddress: opt(fd, "legalAddress"),
-      bankName: opt(fd, "bankName"),
-      bik: opt(fd, "bik"),
-      checkingAccount: opt(fd, "checkingAccount"),
-      corrAccount: opt(fd, "corrAccount"),
-      signerName: opt(fd, "signerName"),
-      signerTitle: opt(fd, "signerTitle"),
-      contractCity: opt(fd, "contractCity"),
-    });
-    if (!parsed.ok) throw new Error(parsed.error);
-    await prisma.organization.update({
-      where: { id: u.orgId },
-      data: parsed.data,
-    });
-    await audit(u, "settings.update", "organization", u.orgId, {
-      section: "requisites",
-      legalName: parsed.data.legalName,
-      inn: parsed.data.inn,
-    });
-  }, { roles: ["OWNER"], ok: "Реквизиты ИП / ООО сохранены" });
 }
 
 export async function saveTariff(id: string | null, fd: FormData) {
