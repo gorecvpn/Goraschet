@@ -41,6 +41,14 @@ const FAQ: [string, string][] = [
   ["Работает ли с телефона?", "Да. ГораСчёт удобно работает с телефона и компьютера, есть светлая и тёмная тема."],
 ];
 
+const PLANS: { id: string; name: string; price: string; bullets: string[] }[] = [
+  { id: "mini", name: "Мини", price: "990", bullets: ["до 15 активных договоров", "только владелец", "до 2 касс"] },
+  { id: "standard", name: "Стандарт", price: "3 990", bullets: ["до 85 активных договоров", "до 3 сотрудников", "до 3 касс", "автонапоминания"] },
+  { id: "business", name: "Бизнес", price: "9 990", bullets: ["до 300 активных договоров", "до 7 сотрудников", "до 10 касс", "автонапоминания"] },
+  { id: "pro", name: "Про", price: "19 990", bullets: ["до 1 000 активных договоров", "сотрудники без лимита", "кассы без лимита", "автонапоминания"] },
+  { id: "network", name: "Сеть", price: "34 900", bullets: ["до 3 000 активных договоров", "сотрудники без лимита", "кассы без лимита", "автонапоминания"] },
+];
+
 export default async function Landing() {
   const user = await getCurrentUser().catch(() => null);
 
@@ -53,7 +61,7 @@ export default async function Landing() {
             <span className="font-extrabold tracking-tight text-[#0d2118] dark:text-white">ГораСчёт</span>
           </Link>
           <nav className="sber-pill hidden items-center gap-1 px-2 py-1.5 text-sm md:flex">
-            {[["#features", "Возможности"], ["#how", "Как работает"], ["#faq", "Вопросы"]].map(([href, label]) => (
+            {[["#features", "Возможности"], ["#how", "Как работает"], ["#pricing", "Тарифы"], ["#faq", "Вопросы"]].map(([href, label]) => (
               <a key={href} href={href} className="rounded-full px-3.5 py-1.5 font-medium text-[#355245] transition hover:bg-emerald-50 hover:text-[#0d2118] dark:text-emerald-100/80 dark:hover:bg-emerald-900/40 dark:hover:text-white">
                 {label}
               </a>
@@ -194,6 +202,43 @@ export default async function Landing() {
         </div>
       </section>
 
+      {/* Тарифы */}
+      <section id="pricing" className="mx-auto max-w-6xl scroll-mt-24 px-4 pb-20 pt-14">
+        <div className="mb-8 text-center">
+          <h2 className="text-3xl font-extrabold tracking-tight text-[#0d2118] dark:text-white sm:text-4xl">
+            Тарифы зависят от активных договоров
+          </h2>
+          <p className="muted mt-2 text-sm">Закрытые договоры не считаются.</p>
+        </div>
+        <div className="stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {PLANS.map((p) => {
+            const popular = p.id === "business";
+            return (
+              <div key={p.id} className={"card card-hover relative flex flex-col justify-between " + (popular ? "ring-2 ring-[#19b965] sber-pastel-mint" : "")}>
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-base font-bold text-[#0d2118] dark:text-white">{p.name}</div>
+                    {popular && <span className="rounded-full bg-[#19b965] px-2.5 py-0.5 text-[10px] font-bold text-white">Популярный</span>}
+                  </div>
+                  <div className="mt-3 text-2xl font-extrabold tracking-tight tabular-nums text-[#0d2118] dark:text-white">
+                    {p.price} ₽<span className="muted text-xs font-medium">/мес</span>
+                  </div>
+                  <ul className="muted mt-4 space-y-1.5 text-xs sm:text-sm">
+                    {p.bullets.map((b) => <li key={b}>✓ {b}</li>)}
+                    <li>✓ договоры Мурабаха с PDF и графиком</li>
+                    <li>✓ оплаты, должники, прибыль и отчёты</li>
+                    <li>✓ чёрный список, выгрузка и импорт</li>
+                  </ul>
+                </div>
+                <Link href={user ? "/dashboard" : "/register"} className={"mt-5 w-full " + (popular ? "btn btn-sm py-2" : "btn-sec btn-sm py-2")}>
+                  {user ? "Открыть кабинет" : "Начать работу"}
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-4 py-12 sm:py-16">
         <h2 className="mb-8 text-center text-3xl font-extrabold tracking-tight text-[#0d2118] dark:text-white sm:text-4xl">Частые вопросы</h2>
         <div className="space-y-3">
@@ -217,6 +262,7 @@ export default async function Landing() {
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm text-slate-400">
             <a href="#features" className="transition hover:text-white">Возможности</a>
+            <a href="#pricing" className="transition hover:text-white">Тарифы</a>
             <Link href="/login" className="transition hover:text-white">Вход</Link>
             <Link href="/register" className="font-semibold text-emerald-400 transition hover:text-emerald-300">Регистрация</Link>
           </div>
