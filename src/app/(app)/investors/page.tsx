@@ -41,10 +41,10 @@ export default async function InvestorsPage({ searchParams }: { searchParams: Pr
                 <div className="grid grid-cols-2 gap-2"><input name="phone" placeholder="Телефон" className="input" /><input name="email" type="email" placeholder="E-mail" className="input" /></div>
                 <label className="block"><span className="label">Его доля от прибыли договоров, %</span><input name="share" inputMode="decimal" defaultValue={String(u.org.investorDefaultShareBp / 100)} className="input" /></label>
                 <p className="muted text-xs">Остальное — доля компании за работу. Если сделка без прибыли, инвестор ничего не теряет сверх общего риска сделки и ничего не «набегает».</p>
-                <div className="grid grid-cols-3 gap-2">
-                  <input name="amount" inputMode="decimal" placeholder="Первый вклад, ₽" className="input" />
-                  <select name="cashboxId" className="input">{boxes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-                  <input name="date" type="date" defaultValue={today} className="input" />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <label className="block min-w-0"><span className="label">Первый вклад, ₽</span><input name="amount" inputMode="decimal" placeholder="0" className="input w-full min-w-0" /></label>
+                  <label className="block min-w-0"><span className="label">Касса</span><select name="cashboxId" className="input w-full min-w-0">{boxes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+                  <label className="block min-w-0"><span className="label">Дата</span><input name="date" type="date" defaultValue={today} className="input w-full min-w-0" /></label>
                 </div>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="autoReinvestProfit" /> Прибыль оставлять в обороте (не выплачивать)</label>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="autoReinvestReturns" defaultChecked /> Вернувшийся капитал снова пускать в договоры</label>

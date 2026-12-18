@@ -10,6 +10,8 @@ FROM deps AS builder
 WORKDIR /app
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+# Постоянный ключ между сборками: идентификаторы серверных действий не меняются при каждом деплое.
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=3XXYa8boePS5nDjkkcZ9YMU/xmkIpOFWz9yntt5+2fg=
 RUN --mount=type=cache,target=/app/.next/cache npm run build
 
 FROM node:22-alpine AS runner
