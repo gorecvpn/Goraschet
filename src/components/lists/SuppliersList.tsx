@@ -2,8 +2,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ListRowButton,
-  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, SortButton, matchQuery, rub, type SheetItem,
+  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -50,7 +49,6 @@ export function SuppliersList({
   const [tab, setTab] = useState<Tab>(initialTab === "archive" ? "archive" : "active");
   const [onlyDebt, setOnlyDebt] = useState(false);
   const [sort, setSort] = useState<Sort>("debt");
-  const [menu, setMenu] = useState<SupplierRow | null>(null);
   const [paying, setPaying] = useState<SupplierRow | null>(null);
   const [editing, setEditing] = useState<SupplierRow | null>(null);
   const [history, setHistory] = useState<SupplierRow | null>(null);
@@ -90,7 +88,6 @@ export function SuppliersList({
         hint: r.debt > 0 ? "Долг " + rub(r.debt) : undefined,
         icon: "💸",
         onClick: () => {
-          setMenu(null);
           setPaying(r);
         },
       },
@@ -99,7 +96,6 @@ export function SuppliersList({
         hint: r.ops.length + " записей",
         icon: "📜",
         onClick: () => {
-          setMenu(null);
           setHistory(r);
         },
       },
@@ -107,7 +103,6 @@ export function SuppliersList({
         label: "Редактировать",
         icon: "✏️",
         onClick: () => {
-          setMenu(null);
           setEditing(r);
         },
       },
@@ -192,7 +187,7 @@ export function SuppliersList({
                     )}
                   </div>
                 </ListRowButton>
-                <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenu(r)} />
+                <RowMenu label={"Действия: " + r.name} title={r.name} subtitle={r.phoneFmt || (r.debt > 0 ? "Долг " + rub(r.debt) : undefined)} items={menuItems(r)} />
               </div>
             ))}
           </div>
@@ -200,14 +195,6 @@ export function SuppliersList({
         <ListFooter left={"Поставщиков: " + rows.length} right={"Долг: " + rub(totalDebt)} />
       </ListCard>
 
-      <ActionSheet
-        open={Boolean(menu)}
-        title={menu?.name ?? ""}
-        subtitle={menu ? (menu.debt > 0 ? "Долг " + rub(menu.debt) : "Оплачено") : undefined}
-        onClose={() => setMenu(null)}
-      >
-        {menu && menuItems(menu).map((item) => <SheetLink key={item.label} item={item} onDone={() => setMenu(null)} />)}
-      </ActionSheet>
 
       <ActionSheet
         open={Boolean(paying)}

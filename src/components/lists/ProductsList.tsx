@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowButton,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, SortButton, matchQuery, rub, type SheetItem,
+  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -33,7 +32,6 @@ export function ProductsList({
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("active");
   const [sort, setSort] = useState<Sort>("name");
-  const [menu, setMenu] = useState<ProductRow | null>(null);
   const [editing, setEditing] = useState<ProductRow | null>(null);
 
   const counts = useMemo(
@@ -68,7 +66,6 @@ export function ProductsList({
       label: "Редактировать товар",
       icon: "✏️",
       onClick: () => {
-        setMenu(null);
         setEditing(p);
       },
     },
@@ -143,7 +140,7 @@ export function ProductsList({
                     )}
                   </div>
                 </ListRowButton>
-                <RowMenuButton label={"Действия: " + p.name} onClick={() => setMenu(p)} />
+                <RowMenu label={"Действия: " + p.name} title={p.name} subtitle={rub(p.price) + (p.sku ? " · " + p.sku : "")} items={menuItems(p)} />
               </div>
             ))}
           </div>
@@ -151,14 +148,6 @@ export function ProductsList({
         <ListFooter left={"Товаров: " + rows.length} />
       </ListCard>
 
-      <ActionSheet
-        open={Boolean(menu)}
-        title={menu?.name ?? ""}
-        subtitle={menu ? rub(menu.price) + (menu.stock != null ? " · " + menu.stock + " шт." : "") : undefined}
-        onClose={() => setMenu(null)}
-      >
-        {menu && menuItems(menu).map((item) => <SheetLink key={item.label} item={item} onDone={() => setMenu(null)} />)}
-      </ActionSheet>
 
       <ActionSheet
         open={Boolean(editing)}

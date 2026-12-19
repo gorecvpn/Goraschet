@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ListRowLink,
-  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
+  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox,
   SortButton, matchQuery, rub,
 } from "./ListKit";
 
@@ -55,7 +55,6 @@ export function DebtorsList({
   const [sort, setSort] = useState<Sort>("risk");
   const [showMin, setShowMin] = useState(initialMin > 0);
   const [minDays, setMinDays] = useState(initialMin);
-  const [menuId, setMenuId] = useState<string | null>(null);
   const [contactId, setContactId] = useState<string | null>(null);
 
   const searched = useMemo(
@@ -80,7 +79,6 @@ export function DebtorsList({
     return tab === "today" ? r.dueTodayAmount + r.overdueAmount : r.overdueAmount;
   }
   const sum = rows.reduce((s, r) => s + amount(r), 0);
-  const menu = all.find((r) => r.id === menuId) ?? null;
   const contact = all.find((r) => r.id === contactId) ?? null;
 
   const tabs: [Tab, string][] = [
@@ -153,7 +151,18 @@ export function DebtorsList({
                       <span className="muted block text-xs">{tab === "today" ? "к оплате" : "просрочено"}</span>
                     </span>
                   </ListRowLink>
-                  <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenuId(r.id)} />
+                  <RowMenu
+                    label={"Действия: " + r.name}
+                    title={r.name}
+                    subtitle={r.number + " · " + r.phoneFmt + (r.lastContact ? " · контакт " + r.lastContact : " · контактов не было")}
+                    note={r.lastContactText || undefined}
+                    items={[
+                      { label: "Открыть договор", href: "/contracts/" + r.id, icon: "📄" },
+                      { label: "Карточка клиента", href: "/clients/" + r.clientId, icon: "👤" },
+                      { label: "Открыть чат WhatsApp", href: "https://wa.me/" + r.phone, external: true, icon: "💬" },
+                      { label: "Записать контакт / обещание", icon: "📝", onClick: () => setContactId(r.id) },
+                    ]}
+                  />
                 </div>
                 <div className="mt-2 flex items-center gap-2 pl-[52px]">
                   <a href={"tel:+" + r.phone} className={iconBtn} aria-label={"Позвонить " + r.name} title="Позвонить">✆</a>
@@ -177,31 +186,6 @@ export function DebtorsList({
         <ListFooter left={<>Всего: {rows.length}</>} right={<span className="text-rose-600 dark:text-rose-400">{rub(sum)}</span>} />
       </ListCard>
 
-      <ActionSheet
-        open={!!menu}
-        title={menu?.name ?? ""}
-        subtitle={menu ? menu.number + " · " + menu.phoneFmt + (menu.lastContact ? " · контакт " + menu.lastContact : " · контактов не было") : undefined}
-        onClose={() => setMenuId(null)}
-      >
-        {menu && (
-          <>
-            {menu.lastContactText && <p className="muted px-4 pb-2 text-sm">{menu.lastContactText}</p>}
-            <Link href={"/contracts/" + menu.id} onClick={() => setMenuId(null)} className="flex w-full items-center gap-3 border-t border-[#0f2d1e]/[0.06] px-4 py-3.5 text-[15px] dark:border-emerald-400/10">📄<span className="flex-1">Открыть договор</span><span className="text-slate-300">›</span></Link>
-            <Link href={"/clients/" + menu.clientId} onClick={() => setMenuId(null)} className="flex w-full items-center gap-3 border-t border-[#0f2d1e]/[0.06] px-4 py-3.5 text-[15px] dark:border-emerald-400/10">👤<span className="flex-1">Карточка клиента</span><span className="text-slate-300">›</span></Link>
-            <a href={"https://wa.me/" + menu.phone} target="_blank" rel="noreferrer" onClick={() => setMenuId(null)} className="flex w-full items-center gap-3 border-t border-[#0f2d1e]/[0.06] px-4 py-3.5 text-[15px] dark:border-emerald-400/10">💬<span className="flex-1">Открыть чат WhatsApp</span><span className="text-slate-300">›</span></a>
-            <button
-              type="button"
-              onClick={() => {
-                setContactId(menu.id);
-                setMenuId(null);
-              }}
-              className="flex w-full items-center gap-3 border-t border-[#0f2d1e]/[0.06] px-4 py-3.5 text-left text-[15px] dark:border-emerald-400/10"
-            >
-              📝<span className="flex-1">Записать контакт / обещание</span><span className="text-slate-300">›</span>
-            </button>
-          </>
-        )}
-      </ActionSheet>
 
       <ActionSheet open={!!contact} title={contact ? "Контакт: " + contact.name : ""} subtitle={contact?.number} onClose={() => setContactId(null)}>
         {contact && (

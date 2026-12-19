@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import {
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, RowMenuButton, SearchBox,
-  SheetLink, matchQuery, rub, type SheetItem,
+  Avatar, ListCard, ListEmpty, ListFooter, RowMenu, SearchBox, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 
 export type BlacklistRow = {
@@ -24,7 +23,6 @@ export function BlacklistList({
   removeFromBlacklist: (id: string) => Promise<void>;
 }) {
   const [q, setQ] = useState("");
-  const [menu, setMenu] = useState<BlacklistRow | null>(null);
   const [, startTransition] = useTransition();
 
   const rows = useMemo(
@@ -52,7 +50,6 @@ export function BlacklistList({
       icon: "🗑",
       onClick: () => {
         if (!window.confirm("Удалить запись (например, долг погашен)?")) return;
-        setMenu(null);
         startTransition(() => {
           void removeFromBlacklist(e.id);
         });
@@ -93,7 +90,7 @@ export function BlacklistList({
                     <div className="muted text-xs">{e.createdAtLabel}</div>
                   </div>
                 </div>
-                <RowMenuButton label={"Действия: " + (e.fullName || "запись")} onClick={() => setMenu(e)} />
+                <RowMenu label={"Действия: " + (e.fullName || "запись")} title={e.fullName || "Запись в ЧС"} subtitle={[e.phoneFmt, e.reason].filter(Boolean).join(" · ") || undefined} items={menuItems(e)} />
               </div>
             ))}
           </div>
@@ -101,14 +98,6 @@ export function BlacklistList({
         <ListFooter left={"Записей: " + rows.length} />
       </ListCard>
 
-      <ActionSheet
-        open={Boolean(menu)}
-        title={menu?.fullName || "Запись в ЧС"}
-        subtitle={menu ? [menu.phoneFmt, menu.reason].filter(Boolean).join(" · ") : undefined}
-        onClose={() => setMenu(null)}
-      >
-        {menu && menuItems(menu).map((item) => <SheetLink key={item.label} item={item} onDone={() => setMenu(null)} />)}
-      </ActionSheet>
     </div>
   );
 }

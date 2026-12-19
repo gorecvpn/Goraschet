@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowLink,
-  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, PillSelect, RowMenuButton, SearchBox,
-  SheetLink, SortButton, copyText, csvCell, dealsWord, downloadCsv, matchQuery, rub, useToast, type SheetItem,
+  Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, PillSelect, RowMenu, SearchBox, SortButton, copyText, csvCell, dealsWord, downloadCsv, matchQuery, rub, useToast, type SheetItem,
 } from "./ListKit";
 
 export type ClientRow = {
@@ -41,7 +40,6 @@ export function ClientsList({
   const [role, setRole] = useState<Role>("all");
   const [sort, setSort] = useState<Sort>("debt");
   const [onlyLate, setOnlyLate] = useState(initialTab === "overdue");
-  const [menuId, setMenuId] = useState<string | null>(null);
   const { toast, node } = useToast();
 
   const counts = {
@@ -69,39 +67,33 @@ export function ClientsList({
   }, [all, q, tab, role, sort, onlyLate]);
 
   const sumRemaining = rows.reduce((s, r) => s + r.remaining, 0);
-  const menu = all.find((r) => r.id === menuId) ?? null;
-
-  const menuItems: SheetItem[] = menu
-    ? [
-        { label: "Открыть карточку", href: "/clients/" + menu.id, icon: "👤" },
-        ...(canManage ? [{ label: "Новый договор", href: "/contracts/new?clientId=" + menu.id, icon: "📄" }] : []),
-        { label: "Позвонить", href: "tel:+" + menu.phone, external: true, icon: "✆", hint: menu.phoneFmt },
-        { label: "Написать в WhatsApp", href: "https://wa.me/" + menu.phone, external: true, icon: "💬" },
-        { label: "Открыть кабинет клиента", href: menu.cabinet, external: true, icon: "🔗" },
-        {
-          label: "Скопировать ссылку на кабинет",
-          icon: "📋",
-          onClick: async () => {
-            toast((await copyText(menu.cabinet)) ? "Ссылка скопирована" : "Не удалось скопировать");
-            setMenuId(null);
-          },
-        },
-        ...(canManage
-          ? menu.blacklisted
-            ? canBlacklist
-              ? [{
-                  label: "Убрать из чёрного списка",
-                  icon: "✅",
-                  onClick: () => {
-                    setMenuId(null);
-                    void removeFromBlacklist(menu.id);
-                  },
-                }]
-              : []
-            : [{ label: "В чёрный список…", href: "/blacklist?fullName=" + encodeURIComponent(menu.name) + "&phone=" + encodeURIComponent(menu.phone) + (menu.passport ? "&passport=" + encodeURIComponent(menu.passport) : ""), icon: "⛔", hint: "С подтверждением согласия клиента" }]
-          : []),
-      ]
-    : [];
+  const menuItems = (r: ClientRow): SheetItem[] => [
+    { label: "Открыть карточку", href: "/clients/" + r.id, icon: "👤" },
+    ...(canManage ? [{ label: "Новый договор", href: "/contracts/new?clientId=" + r.id, icon: "📄" }] : []),
+    { label: "Позвонить", href: "tel:+" + r.phone, external: true, icon: "✆", hint: r.phoneFmt },
+    { label: "Написать в WhatsApp", href: "https://wa.me/" + r.phone, external: true, icon: "💬" },
+    { label: "Открыть кабинет клиента", href: r.cabinet, external: true, icon: "🔗" },
+    {
+      label: "Скопировать ссылку на кабинет",
+      icon: "📋",
+      onClick: async () => {
+        toast((await copyText(r.cabinet)) ? "Ссылка скопирована" : "Не удалось скопировать");
+      },
+    },
+    ...(canManage
+      ? r.blacklisted
+        ? canBlacklist
+          ? [{
+              label: "Убрать из чёрного списка",
+              icon: "✅",
+              onClick: () => {
+                void removeFromBlacklist(r.id);
+              },
+            }]
+          : []
+        : [{ label: "В чёрный список…", href: "/blacklist?fullName=" + encodeURIComponent(r.name) + "&phone=" + encodeURIComponent(r.phone) + (r.passport ? "&passport=" + encodeURIComponent(r.passport) : ""), icon: "⛔", hint: "С подтверждением согласия клиента" }]
+      : []),
+  ];
 
   return (
     <div className="space-y-3">
@@ -162,7 +154,7 @@ export function ClientsList({
                     <span className={"block text-xs " + (r.overdue > 0 ? "text-rose-500 dark:text-rose-400" : "muted")}>{r.overdue > 0 ? "просрочка" : "долг"}</span>
                   </span>
                 </ListRowLink>
-                <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenuId(r.id)} />
+                <RowMenu label={"Действия: " + r.name} title={r.name} subtitle={r.phoneFmt} items={menuItems(r)} />
               </div>
             ))}
           </div>
@@ -189,11 +181,6 @@ export function ClientsList({
         />
       </ListCard>
 
-      <ActionSheet open={!!menu} title={menu?.name ?? ""} subtitle={menu?.phoneFmt} onClose={() => setMenuId(null)}>
-        {menuItems.map((it) => (
-          <SheetLink key={it.label} item={it} onDone={() => setMenuId(null)} />
-        ))}
-      </ActionSheet>
       {node}
     </div>
   );

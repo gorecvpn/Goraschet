@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowButton,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, matchQuery, rub, type SheetItem,
+  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -32,7 +31,6 @@ export function StaffList({
 }) {
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("all");
-  const [menu, setMenu] = useState<StaffRow | null>(null);
   const [editing, setEditing] = useState<StaffRow | null>(null);
 
   const counts = useMemo(
@@ -65,7 +63,6 @@ export function StaffList({
         label: "Изменить права и данные",
         icon: "✏️",
         onClick: () => {
-          setMenu(null);
           setEditing(x);
         },
       },
@@ -145,7 +142,7 @@ export function StaffList({
                       </div>
                     </div>
                   </ListRowButton>
-                  <RowMenuButton label={"Действия: " + x.name} onClick={() => setMenu(x)} />
+                  <RowMenu label={"Действия: " + x.name} title={x.name} subtitle={x.roleLabel + (x.phoneFmt ? " · " + x.phoneFmt : "")} items={menuItems(x)} />
                 </div>
               );
             })}
@@ -154,14 +151,6 @@ export function StaffList({
         <ListFooter left={"Сотрудников: " + rows.length} />
       </ListCard>
 
-      <ActionSheet
-        open={Boolean(menu)}
-        title={menu?.name ?? ""}
-        subtitle={menu ? menu.roleLabel + " · " + menu.email : undefined}
-        onClose={() => setMenu(null)}
-      >
-        {menu && menuItems(menu).map((item) => <SheetLink key={item.label} item={item} onDone={() => setMenu(null)} />)}
-      </ActionSheet>
 
       <ActionSheet
         open={Boolean(editing)}

@@ -2,7 +2,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 /** Общие элементы удобной мобильной раскладки списков (поиск + фильтр + сортировка, лента вкладок, строки, меню ⋮). */
 
@@ -146,7 +155,7 @@ export function RowMenuButton({ label, onClick }: { label: string; onClick: () =
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="mr-1 flex size-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-[#e6f3ec] hover:text-[#148f47] dark:text-emerald-200/50 dark:hover:bg-emerald-950/70"
+      className="mr-1 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 touch-manipulation transition hover:bg-[#e6f3ec] hover:text-[#148f47] active:bg-[#d7efe2] dark:text-emerald-200/50 dark:hover:bg-emerald-950/70"
     >
       <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
         <circle cx="12" cy="5" r="1.8" />
@@ -158,99 +167,54 @@ export function RowMenuButton({ label, onClick }: { label: string; onClick: () =
 }
 
 /**
- * Строка-ссылка списка, открывающаяся с первого касания на телефоне.
- * На Android Chrome после возврата «назад» (жест от края) браузер иногда не генерирует
- * click по <a>, хотя касание дошло до строки. Поэтому на touch/pen переход выполняется
- * уже на pointerup, если палец почти не сдвинулся, а последующий click (если он всё же
- * пришёл) гасится, чтобы не было двойного перехода.
+ * Строка-ссылка списка: мгновенный визуальный отклик и переход с первого касания.
+ * Использует стандартный <Link> + useTransition (без хрупкого перехвата pointerup),
+ * чтобы строка сразу подсвечивалась во время загрузки карточки и не требовала повторных нажатий.
  */
-const ROW_TOUCH = " select-none touch-manipulation [-webkit-touch-callout:none] active:bg-[#eef7f1] dark:active:bg-emerald-950/40";
-const TAP_SLOP = 12;
+const ROW_TOUCH =
+  " relative select-none touch-manipulation cursor-pointer [-webkit-touch-callout:none] active:bg-[#eef7f1] dark:active:bg-emerald-950/40";
 
 export function ListRowLink({ href, className = "", children, onClick, ...rest }: ComponentProps<typeof Link> & { href: string }) {
   const router = useRouter();
-  const start = useRef<{ id: number; x: number; y: number } | null>(null);
-  const handled = useRef(false);
+  const [pending, startTransition] = useTransition();
   return (
     <Link
       href={href}
+      prefetch={true}
       draggable={false}
-      className={className + ROW_TOUCH}
-      onPointerDown={(e) => {
-        handled.current = false;
-        start.current = e.pointerType === "mouse" ? null : { id: e.pointerId, x: e.clientX, y: e.clientY };
-      }}
-      onPointerMove={(e) => {
-        const s = start.current;
-        if (s && s.id === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) start.current = null;
-      }}
-      onPointerCancel={() => {
-        start.current = null;
-      }}
-      onPointerUp={(e) => {
-        const s = start.current;
-        start.current = null;
-        if (!s || s.id !== e.pointerId || e.pointerType === "mouse") return;
-        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) return;
-        handled.current = true;
-        router.push(href);
-      }}
+      aria-busy={pending || undefined}
+      className={className + ROW_TOUCH + (pending ? " bg-[#eef7f1] opacity-75 dark:bg-emerald-950/40" : "")}
       onClick={(e) => {
-        if (handled.current) {
-          handled.current = false;
-          e.preventDefault();
-          return;
-        }
         onClick?.(e);
+        if (e.defaultPrevented) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        if (pending) return;
+        startTransition(() => {
+          router.push(href);
+        });
       }}
       {...rest}
     >
       {children}
+      {pending && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-gradient-to-r from-[#21a038] via-[#19b965] to-[#12b5a6]"
+        />
+      )}
     </Link>
   );
 }
 
-/** То же для строки-кнопки (открывает окно/шторку): срабатывает на pointerup касания. */
+/** Строка-кнопка (открывает форму/окно): чистый click + touch-manipulation. */
 export function ListRowButton({ className = "", children, onClick, ...rest }: ComponentProps<"button">) {
-  const start = useRef<{ id: number; x: number; y: number } | null>(null);
-  const handled = useRef(false);
   return (
-    <button
-      type="button"
-      className={className + ROW_TOUCH}
-      onPointerDown={(e) => {
-        handled.current = false;
-        start.current = e.pointerType === "mouse" ? null : { id: e.pointerId, x: e.clientX, y: e.clientY };
-      }}
-      onPointerMove={(e) => {
-        const s = start.current;
-        if (s && s.id === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) start.current = null;
-      }}
-      onPointerCancel={() => {
-        start.current = null;
-      }}
-      onPointerUp={(e) => {
-        const s = start.current;
-        start.current = null;
-        if (!s || s.id !== e.pointerId || e.pointerType === "mouse") return;
-        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) return;
-        handled.current = true;
-        onClick?.(e as unknown as ReactMouseEvent<HTMLButtonElement>);
-      }}
-      onClick={(e) => {
-        if (handled.current) {
-          handled.current = false;
-          return;
-        }
-        onClick?.(e);
-      }}
-      {...rest}
-    >
+    <button type="button" className={className + ROW_TOUCH} onClick={onClick} {...rest}>
       {children}
     </button>
   );
 }
-
 
 export type SheetItem = {
   label: string;
@@ -262,7 +226,214 @@ export type SheetItem = {
   hint?: string;
 };
 
-/** Нижняя шторка действий (на десктопе — по центру). */
+/**
+ * Компактное контекстное меню строки ⋮ (в стиле системы: лёгкое всплывающее меню рядом с кнопкой).
+ * Не перекрывает весь экран, не блокирует прокрутку, автоматически подстраивается под края экрана
+ * и срабатывает с первого нажатия.
+ */
+export function RowMenu({
+  label,
+  title,
+  subtitle,
+  note,
+  items,
+}: {
+  label: string;
+  title?: string;
+  subtitle?: string;
+  note?: string;
+  items: SheetItem[];
+}) {
+  const router = useRouter();
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
+
+  const computePos = () => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mobile = vw < 768;
+    const topSafe = mobile ? 68 : 12;
+    const bottomSafe = mobile ? 92 : 12;
+    const width = Math.min(268, vw - 24);
+    const right = Math.max(12, Math.min(vw - width - 12, vw - rect.right));
+    const spaceBelow = vh - bottomSafe - rect.bottom - 6;
+    const spaceAbove = rect.top - topSafe - 6;
+    const measured = menuRef.current?.offsetHeight ?? 0;
+    const estHeight = measured || Math.min(360, items.length * 44 + (title ? 46 : 8) + (note ? 36 : 0));
+    const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(160, Math.min(380, openUp ? spaceAbove : spaceBelow));
+    if (openUp) {
+      setPos({ position: "fixed", right, bottom: Math.max(bottomSafe, vh - rect.top + 6), width, maxHeight });
+    } else {
+      setPos({ position: "fixed", right, top: Math.max(topSafe, rect.bottom + 6), width, maxHeight });
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    computePos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, items.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+    } else {
+      computePos();
+      setOpen(true);
+    }
+  };
+
+  const itemCls = (danger?: boolean) =>
+    "flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left text-[14px] font-medium touch-manipulation transition hover:bg-[#f1faf5] active:bg-[#e3f5eb] dark:hover:bg-emerald-950/60 dark:active:bg-emerald-950 " +
+    (danger ? "text-rose-600 dark:text-rose-400" : "text-[#0d2118] dark:text-emerald-50");
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle();
+        }}
+        className={
+          "mr-1 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full touch-manipulation transition " +
+          (open
+            ? "bg-[#e6f3ec] text-[#148f47] dark:bg-emerald-950/80 dark:text-emerald-300"
+            : "text-slate-400 hover:bg-[#e6f3ec] hover:text-[#148f47] active:bg-[#d7efe2] dark:text-emerald-200/50 dark:hover:bg-emerald-950/70")
+        }
+      >
+        <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
+          <circle cx="12" cy="5" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="12" cy="19" r="1.8" />
+        </svg>
+      </button>
+
+      {open && typeof document !== "undefined" && pos &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-[119]" onClick={() => setOpen(false)} aria-hidden />
+            <div
+              ref={menuRef}
+              role="menu"
+              aria-label={label}
+              style={pos}
+              className="z-[120] overflow-y-auto overscroll-contain rounded-2xl border border-[#0f2d1e]/[0.09] bg-white/95 py-1 shadow-[0_14px_38px_rgba(13,33,24,0.16)] backdrop-blur-xl animate-pop dark:border-emerald-400/15 dark:bg-[#10221a]/95 dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]"
+            >
+              {(title || subtitle) && (
+                <div className="border-b border-[#0f2d1e]/[0.06] px-3 py-2 dark:border-emerald-400/10">
+                  {title && <div className="truncate text-xs font-semibold text-[#0d2118] dark:text-white">{title}</div>}
+                  {subtitle && <div className="muted truncate text-[11px]">{subtitle}</div>}
+                </div>
+              )}
+              {note && <p className="muted border-b border-[#0f2d1e]/[0.06] px-3 py-2 text-xs dark:border-emerald-400/10">{note}</p>}
+              <div className="divide-y divide-[#0f2d1e]/[0.04] dark:divide-emerald-400/[0.06]">
+                {items.map((item) => {
+                  const inner = (
+                    <>
+                      {item.icon && (
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-sm dark:bg-emerald-900/45" aria-hidden>
+                          {item.icon}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate leading-snug">{item.label}</span>
+                        {item.hint && <span className="muted block truncate text-[11px] font-normal">{item.hint}</span>}
+                      </span>
+                    </>
+                  );
+                  if (item.href && item.external) {
+                    return (
+                      <a
+                        key={item.label}
+                        role="menuitem"
+                        href={item.href}
+                        target={item.href.startsWith("http") ? "_blank" : undefined}
+                        rel="noreferrer"
+                        className={itemCls(item.danger)}
+                        onClick={() => setTimeout(() => setOpen(false), 60)}
+                      >
+                        {inner}
+                      </a>
+                    );
+                  }
+                  if (item.href) {
+                    const href = item.href;
+                    return (
+                      <a
+                        key={item.label}
+                        role="menuitem"
+                        href={href}
+                        className={itemCls(item.danger)}
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                            setOpen(false);
+                            return;
+                          }
+                          e.preventDefault();
+                          setOpen(false);
+                          router.push(href);
+                        }}
+                      >
+                        {inner}
+                      </a>
+                    );
+                  }
+                  return (
+                    <button
+                      key={item.label}
+                      role="menuitem"
+                      type="button"
+                      className={itemCls(item.danger)}
+                      onClick={() => {
+                        setOpen(false);
+                        item.onClick?.();
+                      }}
+                    >
+                      {inner}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** Модальная шторка для форм (редактирование, запись контакта, пополнение и т.п.). */
 export function ActionSheet({ open, title, subtitle, onClose, children }: { open: boolean; title: string; subtitle?: string; onClose: () => void; children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -312,8 +483,9 @@ export function ActionSheet({ open, title, subtitle, onClose, children }: { open
 }
 
 export function SheetLink({ item, onDone }: { item: SheetItem; onDone: () => void }) {
+  const router = useRouter();
   const cls =
-    "flex w-full items-center gap-3 border-t border-[#0f2d1e]/[0.06] px-4 py-3.5 text-left text-[15px] transition hover:bg-[#f4fbf7] dark:border-emerald-400/10 dark:hover:bg-emerald-950/40 " +
+    "flex w-full cursor-pointer items-center gap-3 border-t border-[#0f2d1e]/[0.06] px-4 py-3.5 text-left text-[15px] touch-manipulation transition hover:bg-[#f4fbf7] dark:border-emerald-400/10 dark:hover:bg-emerald-950/40 " +
     (item.danger ? "text-rose-600 dark:text-rose-400" : "text-[#0d2118] dark:text-white");
   const inner = (
     <>
@@ -331,16 +503,29 @@ export function SheetLink({ item, onDone }: { item: SheetItem; onDone: () => voi
   );
   if (item.href && item.external) {
     return (
-      <a href={item.href} target={item.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className={cls} onClick={onDone}>
+      <a href={item.href} target={item.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className={cls} onClick={() => setTimeout(onDone, 60)}>
         {inner}
       </a>
     );
   }
   if (item.href) {
+    const href = item.href;
     return (
-      <Link href={item.href} className={cls} onClick={onDone}>
+      <a
+        href={href}
+        className={cls}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+            onDone();
+            return;
+          }
+          e.preventDefault();
+          onDone();
+          router.push(href);
+        }}
+      >
         {inner}
-      </Link>
+      </a>
     );
   }
   return (
@@ -348,6 +533,7 @@ export function SheetLink({ item, onDone }: { item: SheetItem; onDone: () => voi
       type="button"
       className={cls}
       onClick={() => {
+        onDone();
         item.onClick?.();
       }}
     >

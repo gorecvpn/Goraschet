@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowLink,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, SortButton, copyText, matchQuery, rub, useToast, type SheetItem,
+  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, copyText, matchQuery, rub, useToast, type SheetItem,
 } from "./ListKit";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -45,7 +44,6 @@ export function InvestorsList({
     initialTab === "payout" || initialTab === "paused" || initialTab === "archive" ? initialTab : "active",
   );
   const [sort, setSort] = useState<Sort>("balance");
-  const [menu, setMenu] = useState<InvestorRow | null>(null);
   const [payoutFor, setPayoutFor] = useState<InvestorRow | null>(null);
   const { toast, node: toastNode } = useToast();
 
@@ -96,7 +94,6 @@ export function InvestorsList({
         hint: "К выплате " + rub(r.payable),
         icon: "💸",
         onClick: () => {
-          setMenu(null);
           setPayoutFor(r);
         },
       });
@@ -110,7 +107,6 @@ export function InvestorsList({
           onClick: async () => {
             const url = window.location.origin + "/i/" + r.publicToken;
             const ok = await copyText(url);
-            setMenu(null);
             toast(ok ? "Ссылка на кабинет скопирована" : "Не удалось скопировать");
           },
         },
@@ -194,7 +190,7 @@ export function InvestorsList({
                     )}
                   </div>
                 </ListRowLink>
-                <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenu(r)} />
+                <RowMenu label={"Действия: " + r.name} title={r.name} subtitle={r.phoneFmt || r.profitShareLabel} items={menuItems(r)} />
               </div>
             ))}
           </div>
@@ -205,14 +201,6 @@ export function InvestorsList({
         />
       </ListCard>
 
-      <ActionSheet
-        open={Boolean(menu)}
-        title={menu?.name ?? ""}
-        subtitle={menu ? "Баланс " + rub(menu.balance) + " · доля " + menu.profitShareLabel : undefined}
-        onClose={() => setMenu(null)}
-      >
-        {menu && menuItems(menu).map((item) => <SheetLink key={item.label} item={item} onDone={() => setMenu(null)} />)}
-      </ActionSheet>
 
       <ActionSheet
         open={Boolean(payoutFor)}

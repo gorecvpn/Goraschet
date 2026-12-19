@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowLink,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, SortButton, matchQuery, rub, type SheetItem,
+  Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 
 export type ApplicationRow = {
@@ -50,7 +49,6 @@ export function ApplicationsList({
       : "OPEN",
   );
   const [sort, setSort] = useState<Sort>("new");
-  const [menu, setMenu] = useState<ApplicationRow | null>(null);
 
   const inTab = (a: ApplicationRow, t: Tab) => {
     if (t === "ALL") return true;
@@ -163,7 +161,7 @@ export function ApplicationsList({
                     </span>
                   </div>
                 </ListRowLink>
-                <RowMenuButton label={"Действия: " + a.fullName} onClick={() => setMenu(a)} />
+                <RowMenu label={"Действия: " + a.fullName} title={a.fullName} subtitle={a.phoneFmt + (a.productName ? " · " + a.productName : "")} items={menuItems(a)} />
               </div>
             ))}
           </div>
@@ -174,14 +172,6 @@ export function ApplicationsList({
         />
       </ListCard>
 
-      <ActionSheet
-        open={Boolean(menu)}
-        title={menu?.fullName ?? ""}
-        subtitle={menu ? menu.productName + " · " + rub(menu.price) + " · " + menu.statusLabel : undefined}
-        onClose={() => setMenu(null)}
-      >
-        {menu && menuItems(menu).map((item) => <SheetLink key={item.label} item={item} onDone={() => setMenu(null)} />)}
-      </ActionSheet>
     </div>
   );
 }

@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useState, type ReactNode } from "react";
 import { ListRowLink,
-  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, SortButton, matchQuery, rub, type SheetItem,
+  Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 
 export type PaymentRow = {
@@ -38,7 +37,6 @@ export function PaymentsList({
   const [kind, setKind] = useState<Kind>((["ALL", "REGULAR", "DOWN_PAYMENT", "EARLY_PAYOFF"] as string[]).includes(initialKind) ? (initialKind as Kind) : "ALL");
   const [sort, setSort] = useState<Sort>("new");
   const [showFilters, setShowFilters] = useState(false);
-  const [menuId, setMenuId] = useState<string | null>(null);
 
   const searched = useMemo(() => all.filter((r) => matchQuery(q, [r.clientName, r.contractNumber, r.cashbox])), [all, q]);
   const counts = {
@@ -57,14 +55,11 @@ export function PaymentsList({
     });
   }, [searched, kind, sort]);
   const total = rows.reduce((s, r) => s + r.amount, 0);
-  const menu = all.find((r) => r.id === menuId) ?? null;
-  const items: SheetItem[] = menu
-    ? [
-        { label: "Квитанция", href: "/payments/" + menu.id + "/receipt", icon: "🧾" },
-        { label: "Открыть договор " + menu.contractNumber, href: "/contracts/" + menu.contractId, icon: "📄" },
-        { label: "Карточка клиента", href: "/clients/" + menu.clientId, icon: "👤" },
-      ]
-    : [];
+  const menuItems = (r: PaymentRow): SheetItem[] => [
+        { label: "Квитанция", href: "/payments/" + r.id + "/receipt", icon: "🧾" },
+        { label: "Открыть договор " + r.contractNumber, href: "/contracts/" + r.contractId, icon: "📄" },
+        { label: "Карточка клиента", href: "/clients/" + r.clientId, icon: "👤" },
+      ];
 
   const tabs: [Kind, string][] = [
     ["ALL", "Все"],
@@ -124,7 +119,7 @@ export function PaymentsList({
                     <span className="muted block text-xs">{r.kindLabel.toLowerCase()}</span>
                   </span>
                 </ListRowLink>
-                <RowMenuButton label={"Действия: оплата " + r.clientName} onClick={() => setMenuId(r.id)} />
+                <RowMenu label={"Действия: оплата " + r.clientName} title={r.clientName} subtitle={r.contractNumber + " · " + r.date + " · " + rub(r.amount)} items={menuItems(r)} />
               </div>
             ))}
           </div>
@@ -132,11 +127,6 @@ export function PaymentsList({
         <ListFooter left={<>Всего: {rows.length} оплат{periodNote ? " · " + periodNote : ""}</>} right={<span className="text-[#148f47] dark:text-emerald-300">{rub(total)}</span>} />
       </ListCard>
 
-      <ActionSheet open={!!menu} title={menu ? menu.clientName : ""} subtitle={menu ? menu.contractNumber + " · " + menu.date + " · " + rub(menu.amount) : undefined} onClose={() => setMenuId(null)}>
-        {items.map((it) => (
-          <SheetLink key={it.label} item={it} onDone={() => setMenuId(null)} />
-        ))}
-      </ActionSheet>
     </div>
   );
 }

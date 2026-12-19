@@ -2,8 +2,7 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { ListRowLink,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
-  SheetLink, SortButton, matchQuery, rub, type SheetItem,
+  Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 
 export type ContractRow = {
@@ -43,7 +42,6 @@ export function ContractsList({
   const [q, setQ] = useState(initialQ);
   const [status, setStatus] = useState<Status>((["ACTIVE", "OVERDUE", "CLOSED", "CANCELLED", "ALL"] as string[]).includes(initialStatus) ? (initialStatus as Status) : "ACTIVE");
   const [sort, setSort] = useState<Sort>("new");
-  const [menuId, setMenuId] = useState<string | null>(null);
 
   const searched = useMemo(() => all.filter((r) => matchQuery(q, [r.number, r.clientName, r.product, r.clientPhone])), [all, q]);
   const counts = {
@@ -70,17 +68,13 @@ export function ContractsList({
 
   const sumTotal = rows.reduce((a, r) => a + r.total, 0);
   const sumRemaining = rows.reduce((a, r) => a + r.remaining, 0);
-  const menu = all.find((r) => r.id === menuId) ?? null;
-
-  const items: SheetItem[] = menu
-    ? [
-        { label: "Открыть договор", href: "/contracts/" + menu.id, icon: "📄" },
-        { label: "Карточка клиента", href: "/clients/" + menu.clientId, icon: "👤" },
-        ...(canPay && menu.status === "ACTIVE" && menu.remaining > 0 ? [{ label: "Принять оплату", href: "/payments/new?contractId=" + menu.id, icon: "💵" }] : []),
-        { label: "Открыть PDF договора", href: "/api/contracts/" + menu.id + "/pdf?inline=1", external: true, icon: "🖨️" },
-        { label: "Позвонить клиенту", href: "tel:+" + menu.clientPhone, external: true, icon: "✆" },
-      ]
-    : [];
+  const menuItems = (r: ContractRow): SheetItem[] => [
+    { label: "Открыть договор", href: "/contracts/" + r.id, icon: "📄" },
+    { label: "Карточка клиента", href: "/clients/" + r.clientId, icon: "👤" },
+    ...(canPay && r.status === "ACTIVE" && r.remaining > 0 ? [{ label: "Принять оплату", href: "/payments/new?contractId=" + r.id, icon: "💵" }] : []),
+    { label: "Открыть PDF договора", href: "/api/contracts/" + r.id + "/pdf?inline=1", external: true, icon: "🖨️" },
+    { label: "Позвонить клиенту", href: "tel:+" + r.clientPhone, external: true, icon: "✆" },
+  ];
 
   const tabs: [Status, string][] = [
     ["ACTIVE", "Действующие"],
@@ -169,7 +163,7 @@ export function ContractsList({
                       </span>
                     </span>
                   </ListRowLink>
-                  <RowMenuButton label={"Действия: " + r.number} onClick={() => setMenuId(r.id)} />
+                  <RowMenu label={"Действия: " + r.number} title={r.number + " · " + r.clientName} subtitle={r.product} items={menuItems(r)} />
                 </div>
               );
             })}
@@ -185,11 +179,6 @@ export function ContractsList({
         />
       </ListCard>
 
-      <ActionSheet open={!!menu} title={menu ? menu.number + " · " + menu.clientName : ""} subtitle={menu?.product} onClose={() => setMenuId(null)}>
-        {items.map((it) => (
-          <SheetLink key={it.label} item={it} onDone={() => setMenuId(null)} />
-        ))}
-      </ActionSheet>
     </div>
   );
 }
