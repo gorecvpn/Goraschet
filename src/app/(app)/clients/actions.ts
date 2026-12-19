@@ -55,3 +55,19 @@ export async function deleteClient(id: string) {
     return "/clients";
   }, { ok: "Клиент удалён" });
 }
+
+/** Убрать клиента из чёрного списка своей компании (записи, совпадающие по телефону или паспорту). */
+export async function removeClientFromBlacklist(id: string) {
+  return act("/clients", async (u) => {
+    const c = await prisma.client.findFirstOrThrow({ where: { id, ...clientScope(u) } });
+    const or = [] as { phone?: string; passport?: string }[];
+    const p = normalizePhone(c.phone);
+    const pass = normalizePassport(c.passport);
+    if (p.length >= 10) or.push({ phone: p });
+    if (pass.length >= 6) or.push({ passport: pass });
+    if (!or.length) throw new Error("У клиента нет телефона или паспорта для поиска в чёрном списке");
+    const r = await prisma.blacklistEntry.deleteMany({ where: { orgId: u.orgId, OR: or } });
+    if (!r.count) throw new Error("Запись в чёрном списке не найдена");
+    await audit(u, "blacklist.remove", "client", c.id, { phone: c.phone, removed: r.count });
+  }, { roles: ["OWNER", "MANAGER"], ok: "Клиент убран из чёрного списка" });
+}
