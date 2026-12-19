@@ -66,7 +66,7 @@ export function SectionTabs({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="no-print flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#0f2d1e]/[0.08] bg-white/80 p-1.5 shadow-sm backdrop-blur dark:border-emerald-400/10 dark:bg-[#0d1d16]/85"
+        className="no-print flex flex-nowrap items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-2xl border border-[#0f2d1e]/[0.08] bg-white/80 p-1.5 shadow-sm backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-emerald-400/10 dark:bg-[#0d1d16]/85"
       >
         {tabs.map((t) => {
           const isActive = t.id === current?.id;
@@ -78,7 +78,7 @@ export function SectionTabs({
               aria-selected={isActive}
               onClick={() => selectTab(t.id)}
               className={
-                "inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:text-sm " +
+                "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm " +
                 (isActive
                   ? "bg-[#148f47] text-white shadow-sm dark:bg-emerald-600"
                   : "text-[#2c473a] hover:bg-emerald-500/[0.08] dark:text-emerald-100/80 dark:hover:bg-emerald-400/10")
@@ -100,12 +100,10 @@ export function SectionTabs({
             </button>
           );
         })}
-        {extraAction && <div className="ml-auto flex items-center">{extraAction}</div>}
+        {extraAction && <div className="ml-auto shrink-0">{extraAction}</div>}
       </div>
 
-      <div role="tabpanel" className="space-y-4">
-        {current?.content}
-      </div>
+      <div role="tabpanel">{current?.content}</div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { PageHeader, Card, Money, Stat, Table } from "@/components/ui";
+import { PageHeader, Card, Money, Stat } from "@/components/ui";
 import { BarChart } from "@/components/BarChart";
 import { WithdrawCard } from "@/components/WithdrawCard";
 import { todayDate, startOfMonth, endOfMonth, parseDate, toISODate } from "@/lib/dates";
@@ -57,7 +57,14 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
         </Card>
         <Card title="Расходы по категориям">
           {byCat.size === 0 ? <p className="muted text-sm">Расходов нет</p> : (
-            <Table><tbody>{[...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => <tr key={k}><td>{k}</td><td className="text-right"><Money v={v} /></td></tr>)}</tbody></Table>
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+              {[...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => (
+                <li key={k} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <span className="min-w-0 truncate">{k}</span>
+                  <Money v={v} className="shrink-0 font-semibold" />
+                </li>
+              ))}
+            </ul>
           )}
         </Card>
       </div>

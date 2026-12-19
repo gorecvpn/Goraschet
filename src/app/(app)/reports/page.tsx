@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { PageHeader, Card, Money, Table, Stat } from "@/components/ui";
+import { PageHeader, Card, Money, Stat } from "@/components/ui";
 import { todayDate, startOfMonth, parseDate, toISODate, formatDate } from "@/lib/dates";
 import { contractState, profitFromPayments } from "@/lib/stats";
 import { CASH_TX_LABEL } from "@/lib/cash";
@@ -70,29 +70,77 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title="По менеджерам">
-          <Table>
-            <thead><tr><th>Менеджер</th><th>Договоров</th><th>Собрано</th><th>Портфель</th><th>Просрочка</th></tr></thead>
-            <tbody>{byManager.map((r) => <tr key={r.name}><td>{r.name}</td><td>{r.issued} · <Money v={r.issuedSum} /></td><td><Money v={r.collected} /></td><td><Money v={r.portfolio} /></td><td><Money v={r.overdue} className={r.overdue ? "text-rose-600" : ""} /></td></tr>)}</tbody>
-          </Table>
+          {byManager.length === 0 ? <p className="muted text-sm">Нет данных за период</p> : (
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+              {byManager.map((r) => (
+                <li key={r.name} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{r.name}</div>
+                    <div className="muted truncate text-xs">
+                      Договоров: {r.issued} · <Money v={r.issuedSum} /> · портфель <Money v={r.portfolio} />
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="font-semibold text-[#148f47] dark:text-emerald-400"><Money v={r.collected} /></div>
+                    {r.overdue > 0 ? (
+                      <div className="text-xs text-rose-600 dark:text-rose-400">проср. <Money v={r.overdue} /></div>
+                    ) : (
+                      <div className="muted text-xs">собрано</div>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
         <Card title="Движение денег (ДДС)">
-          <Table><tbody>{[...flow.entries()].map(([k, v]) => <tr key={k}><td>{CASH_TX_LABEL[k as keyof typeof CASH_TX_LABEL]}</td><td className="text-right"><Money v={v} className={v < 0 ? "text-rose-600" : "text-emerald-600"} /></td></tr>)}
-            <tr><td className="font-semibold">Итого</td><td className="text-right font-semibold"><Money v={[...flow.values()].reduce((a, b) => a + b, 0)} /></td></tr></tbody></Table>
+          <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+            {[...flow.entries()].map(([k, v]) => (
+              <li key={k} className="flex items-center justify-between gap-3 py-2 first:pt-0">
+                <span className="min-w-0 truncate">{CASH_TX_LABEL[k as keyof typeof CASH_TX_LABEL]}</span>
+                <Money v={v} className={"shrink-0 font-semibold " + (v < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")} />
+              </li>
+            ))}
+            <li className="flex items-center justify-between gap-3 pt-2.5 font-semibold">
+              <span>Итого</span>
+              <Money v={[...flow.values()].reduce((a, b) => a + b, 0)} />
+            </li>
+          </ul>
         </Card>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title="Продажи по месяцам">
-          <Table>
-            <thead><tr><th>Месяц</th><th>Договоров</th><th>Сумма</th><th>Наценка</th><th>Средний чек</th></tr></thead>
-            <tbody>{sales.map((s) => <tr key={s.key}><td>{monthLabel(s.key)}</td><td>{s.count}</td><td><Money v={s.total} /></td><td><Money v={s.markup} /></td><td><Money v={s.avg} /></td></tr>)}</tbody>
-          </Table>
+          <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+            {sales.map((s) => (
+              <li key={s.key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">{monthLabel(s.key)}</div>
+                  <div className="muted text-xs">Договоров: {s.count} · ср. чек <Money v={s.avg} /></div>
+                </div>
+                <div className="shrink-0 text-right tabular-nums">
+                  <div className="font-semibold"><Money v={s.total} /></div>
+                  <div className="muted text-xs">наценка <Money v={s.markup} /></div>
+                </div>
+              </li>
+            ))}
+          </ul>
         </Card>
         <Card title="Просрочка по давности (сейчас)">
-          <Table>
-            <thead><tr><th>Срок</th><th>Договоров</th><th>Сумма</th></tr></thead>
-            <tbody>{aging.map((b) => <tr key={b.label}><td>{b.label}</td><td>{b.count}</td><td><Money v={b.sum} className={b.sum ? "text-rose-600" : ""} /></td></tr>)}
-              <tr><td className="font-semibold">Итого</td><td className="font-semibold">{aging.reduce((a, b) => a + b.count, 0)}</td><td className="font-semibold"><Money v={aging.reduce((a, b) => a + b.sum, 0)} /></td></tr></tbody>
-          </Table>
+          <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+            {aging.map((b) => (
+              <li key={b.label} className="flex items-center justify-between gap-3 py-2 first:pt-0">
+                <div>
+                  <span className="font-medium">{b.label}</span>
+                  <span className="muted ml-2 text-xs">{b.count} дог.</span>
+                </div>
+                <Money v={b.sum} className={"font-semibold " + (b.sum ? "text-rose-600 dark:text-rose-400" : "")} />
+              </li>
+            ))}
+            <li className="flex items-center justify-between gap-3 pt-2.5 font-semibold">
+              <span>Итого ({aging.reduce((a, b) => a + b.count, 0)} дог.)</span>
+              <Money v={aging.reduce((a, b) => a + b.sum, 0)} />
+            </li>
+          </ul>
           <p className="muted mt-2 text-xs">Только суммы по графику — штрафов и пени нет.</p>
         </Card>
         <Card title="Клиенты">
@@ -103,26 +151,52 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </div>
           <div className="mb-3 flex flex-wrap gap-2 text-xs">{grades.map(({ g, n }) => <span key={g} className="rounded-lg bg-slate-100 px-2 py-1 dark:bg-slate-800">{GRADE_LABEL[g]}: <b>{n}</b></span>)}</div>
           {risky.length > 0 && (
-            <Table>
-              <thead><tr><th>Рискованные</th><th>В срок</th><th>Не оплачено</th></tr></thead>
-              <tbody>{risky.map((r) => <tr key={r.clientId}><td><Link className="link" href={"/clients/" + r.clientId}>{names.get(r.clientId)}</Link></td><td>{r.onTime} из {r.due}</td><td>{r.unpaid}</td></tr>)}</tbody>
-            </Table>
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+              {risky.map((r) => (
+                <li key={r.clientId} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                  <Link className="link truncate font-medium" href={"/clients/" + r.clientId}>{names.get(r.clientId)}</Link>
+                  <span className="muted shrink-0 text-xs">в срок {r.onTime}/{r.due} · не опл. {r.unpaid}</span>
+                </li>
+              ))}
+            </ul>
           )}
         </Card>
         <Card title="Поставщики" actions={<Link href="/suppliers" className="link text-sm">Все →</Link>}>
           {sup.rows.length === 0 ? <p className="muted text-sm">Поставщиков нет</p> : (
-            <Table>
-              <thead><tr><th>Поставщик</th><th>Закуплено</th><th>Оплачено</th><th>Долг</th></tr></thead>
-              <tbody>{sup.rows.filter((r) => r.purchased || r.paid).map((r) => <tr key={r.s.id}><td>{r.s.name}</td><td><Money v={r.purchased} /></td><td><Money v={r.paid} /></td><td><Money v={r.debt} className={r.debt > 0 ? "text-amber-600" : ""} /></td></tr>)}</tbody>
-            </Table>
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+              {sup.rows.filter((r) => r.purchased || r.paid).map((r) => (
+                <li key={r.s.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{r.s.name}</div>
+                    <div className="muted text-xs">Зак. <Money v={r.purchased} /> · опл. <Money v={r.paid} /></div>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <Money v={r.debt} className={"font-semibold " + (r.debt > 0 ? "text-amber-600 dark:text-amber-400" : "")} />
+                    <div className="muted text-xs">{r.debt > 0 ? "долг" : "оплачено"}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </Card>
         <Card title="Инвесторы" className="lg:col-span-2" actions={<Link href="/investors" className="link text-sm">Все →</Link>}>
           {inv.length === 0 ? <p className="muted text-sm">Инвесторов нет</p> : (
-            <Table>
-              <thead><tr><th>Инвестор</th><th>Вложено</th><th>В договорах</th><th>Прибыль</th><th>Доходность</th><th>Выплачено</th><th>К выплате</th></tr></thead>
-              <tbody>{inv.map(({ i, s }) => <tr key={i.id}><td>{i.name}</td><td><Money v={s.invested} /></td><td><Money v={s.inDeals} /></td><td><Money v={s.accrued} /></td><td>{s.invested ? formatBp(s.yieldBp) : "—"}</td><td><Money v={s.paidOut} /></td><td><Money v={s.payable} /></td></tr>)}</tbody>
-            </Table>
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+              {inv.map(({ i, s }) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <Link href={"/investors/" + i.id} className="link truncate font-medium">{i.name}</Link>
+                    <div className="muted truncate text-xs">
+                      Вложено <Money v={s.invested} /> · в договорах <Money v={s.inDeals} /> · дох. {s.invested ? formatBp(s.yieldBp) : "—"}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="font-semibold text-emerald-600 dark:text-emerald-400">+<Money v={s.accrued} /></div>
+                    <div className="muted text-xs">выпл. <Money v={s.paidOut} />{s.payable > 0 ? <> · к выпл. <Money v={s.payable} /></> : null}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </Card>
       </div>

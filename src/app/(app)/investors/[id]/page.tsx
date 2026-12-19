@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { PageHeader, Card, Money, Table, Empty, Stat, Badge } from "@/components/ui";
+import { PageHeader, Card, Money, Empty, Stat, Badge } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { RecordRecent } from "@/components/RecentItems";
 import { Modal } from "@/components/Modal";
@@ -94,23 +94,30 @@ export default async function InvestorPage({ params, searchParams }: { params: P
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card title="Договоры на его деньги" className="lg:col-span-2">
           {contracts.length === 0 ? <Empty>Его деньги пока не вложены ни в один договор</Empty> : (
-            <Table>
-              <thead><tr><th>№</th><th>Клиент</th><th>Вложено</th><th className="hidden sm:table-cell">Доля</th><th>Собрано</th><th>Его прибыль</th><th>Статус</th></tr></thead>
-              <tbody>{contracts.map(({ c, p }) => {
+            <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
+              {contracts.map(({ c, p }) => {
                 const col = collected(c);
                 return (
-                  <tr key={c.id}>
-                    <td><Link className="link" href={"/contracts/" + c.id}>{u.org.contractPrefix}{c.number}</Link></td>
-                    <td>{c.client.fullName}</td>
-                    <td><Money v={p.capital} /><div className="muted text-xs">в работе <Money v={p.inDeal} /></div></td>
-                    <td className="hidden sm:table-cell">{(p.sharePpm / (PPM / 100)).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}% · {formatBp(p.profitShareBp)}</td>
-                    <td><Money v={col} /></td>
-                    <td><Money v={p.profit} className="text-emerald-600 dark:text-emerald-400" /></td>
-                    <td><Badge>{CONTRACT_STATUS_LABEL[c.status]}</Badge></td>
-                  </tr>
+                  <li key={c.id} className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link className="link font-medium" href={"/contracts/" + c.id}>{u.org.contractPrefix}{c.number}</Link>
+                        <Badge>{CONTRACT_STATUS_LABEL[c.status]}</Badge>
+                      </div>
+                      <div className="truncate text-sm text-[#0d2118] dark:text-white">{c.client.fullName}</div>
+                      <div className="muted text-xs">
+                        Доля {(p.sharePpm / (PPM / 100)).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}% · {formatBp(p.profitShareBp)} · собрано <Money v={col} />
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <div className="font-semibold"><Money v={p.capital} /></div>
+                      <div className="muted text-xs">в работе <Money v={p.inDeal} /></div>
+                      <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">+<Money v={p.profit} /></div>
+                    </div>
+                  </li>
                 );
-              })}</tbody>
-            </Table>
+              })}
+            </ul>
           )}
         </Card>
         <div className="space-y-4">

@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { cashboxScope } from "@/lib/access";
-import { PageHeader, Card, Money, Table, Empty, Stat } from "@/components/ui";
+import { PageHeader, Card, Money, Empty, Stat } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -52,26 +52,57 @@ export default async function CashboxPage({ params, searchParams }: { params: Pr
         <Stat label="На конец" value={<Money v={opening + inc + out} />} />
       </div>
       <Card>
-        <form className="mb-3 grid grid-cols-3 gap-2">
+        <form className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <input type="date" name="from" defaultValue={toISODate(from)} className="input" />
           <input type="date" name="to" defaultValue={toISODate(to)} className="input" />
-          <button className="btn-sec">Показать</button>
+          <button className="btn-sec col-span-2 sm:col-span-1">Показать</button>
         </form>
-        {txs.length === 0 ? <Empty>Операций нет</Empty> : (
-          <Table>
-            <thead><tr><th>Дата</th><th>Операция</th><th className="text-right">Сумма</th><th className="hidden md:table-cell">Кто</th><th></th></tr></thead>
-            <tbody>
-              {txs.map((t) => (
-                <tr key={t.id}>
-                  <td className="whitespace-nowrap">{formatDate(t.date)}</td>
-                  <td>{CASH_TX_LABEL[t.type]}{t.category ? " · " + t.category : ""}<div className="muted text-xs">{t.note}</div></td>
-                  <td className="text-right"><Money v={t.amount} className={t.amount < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"} /></td>
-                  <td className="muted hidden md:table-cell">{t.user?.name ?? "—"}</td>
-                  <td className="text-right">{u.role === "OWNER" && !t.paymentId && t.type !== "INVESTOR_IN" && t.type !== "INVESTOR_OUT" && <form action={deleteCashTx.bind(null, t.id, "/cashboxes/" + b.id)}><SubmitButton className="btn-sec btn-sm" confirm="Удалить операцию?">✕</SubmitButton></form>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+        {txs.length === 0 ? (
+          <Empty>Операций нет</Empty>
+        ) : (
+          <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
+            {txs.map((t) => {
+              const plus = t.amount > 0;
+              const canDel = u.role === "OWNER" && !t.paymentId && t.type !== "INVESTOR_IN" && t.type !== "INVESTOR_OUT";
+              return (
+                <li key={t.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                  <span
+                    aria-hidden
+                    className={
+                      "flex size-9 shrink-0 items-center justify-center rounded-full text-base font-semibold " +
+                      (plus
+                        ? "bg-[#e6f3ec] text-[#148f47] dark:bg-emerald-950/70 dark:text-emerald-300"
+                        : "bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300")
+                    }
+                  >
+                    {plus ? "↓" : "↑"}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px] font-medium text-[#0d2118] dark:text-white">
+                      {CASH_TX_LABEL[t.type]}
+                      {t.category ? " · " + t.category : ""}
+                    </div>
+                    <div className="muted truncate text-xs">
+                      {formatDate(t.date)}
+                      {t.note ? " · " + t.note : ""}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className={"text-[15px] font-semibold " + (plus ? "text-[#148f47] dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                      {plus ? "+" : ""}
+                      <Money v={t.amount} />
+                    </div>
+                    {t.user?.name && <div className="muted text-xs">{t.user.name}</div>}
+                  </div>
+                  {canDel && (
+                    <form action={deleteCashTx.bind(null, t.id, "/cashboxes/" + b.id)} className="shrink-0">
+                      <SubmitButton className="btn-sec btn-sm" confirm="Удалить операцию?">✕</SubmitButton>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </Card>
     </div>

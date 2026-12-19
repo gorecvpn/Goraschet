@@ -96,31 +96,23 @@ export default async function DeveloperPage({ searchParams }: { searchParams: Pr
         {deliveries.length === 0 ? (
           <Empty>Событий пока нет. Создайте заявку или отправьте тест.</Empty>
         ) : (
-          <Table>
-            <thead>
-              <tr>
-                <th>Когда</th>
-                <th>Событие</th>
-                <th>Адрес</th>
-                <th>Статус</th>
-              </tr>
-            </thead>
-            <tbody>
-              {deliveries.map((d) => (
-                <tr key={d.id}>
-                  <td className="whitespace-nowrap text-xs">{formatDateTime(d.createdAt)}</td>
-                  <td className="font-mono text-xs">{d.event}</td>
-                  <td className="muted max-w-xs truncate text-xs">{d.webhook.url}</td>
-                  <td>
-                    <Badge tone={d.status === "DELIVERED" ? "green" : d.status === "FAILED" ? "red" : "amber"}>
-                      {d.responseCode ? String(d.responseCode) : d.status}
-                    </Badge>
-                    {d.error ? <div className="muted text-xs">{d.error}</div> : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+          <ul className="divide-y divide-[#0f2d1e]/[0.06] text-sm dark:divide-emerald-400/10">
+            {deliveries.map((d) => (
+              <li key={d.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-xs font-medium">{d.event}</div>
+                  <div className="muted truncate text-xs">{d.webhook.url}</div>
+                  {d.error && <div className="text-xs text-rose-600 dark:text-rose-400">{d.error}</div>}
+                </div>
+                <div className="shrink-0 text-right">
+                  <Badge tone={d.status === "DELIVERED" ? "green" : d.status === "FAILED" ? "red" : "amber"}>
+                    {d.responseCode ? String(d.responseCode) : d.status}
+                  </Badge>
+                  <div className="muted mt-0.5 text-xs">{formatDateTime(d.createdAt)}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
     </div>

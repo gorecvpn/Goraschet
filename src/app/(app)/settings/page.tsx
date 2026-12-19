@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { PageHeader, Card, Table, Badge, Field } from "@/components/ui";
+import { PageHeader, Card, Badge, Field } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -121,49 +121,38 @@ export default async function SettingsPage({
         <p className="muted mb-3 text-sm">
           Наценка Мурабаха фиксируется при оформлении договора. Проценты, штрафы и пени за просрочку не начисляются.
         </p>
-        <Table>
-          <thead>
-            <tr>
-              <th>Название</th>
-              <th>Срок</th>
-              <th>Наценка</th>
-              <th>Мин. взнос</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {tariffs.map((t) => (
-              <tr key={t.id} className={t.active ? "" : "opacity-50"}>
-                <td className="font-medium">
-                  {t.name} {t.isDefault && <Badge tone="green">по умолчанию</Badge>}
-                </td>
-                <td>{t.minMonths}–{t.maxMonths} мес.</td>
-                <td>
-                  {formatBp(t.markupBp)} за срок · от{" "}
-                  {t.base === "PRICE" ? "цены" : "остатка"}
-                </td>
-                <td>{t.minDownBp ? formatBp(t.minDownBp) : "—"}</td>
-                <td className="text-right">
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                    <Modal trigger="Изменить" title={t.name} triggerClass="btn-sec btn-sm">
-                      <form action={saveTariff.bind(null, t.id)}>
-                        <TariffFields t={t} />
-                      </form>
-                    </Modal>
-                    <form action={deleteTariff.bind(null, t.id)}>
-                      <SubmitButton
-                        className="btn-danger btn-sm"
-                        confirm={"Удалить тариф наценки «" + t.name + "»?"}
-                      >
-                        Удалить
-                      </SubmitButton>
-                    </form>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <ul className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
+          {tariffs.map((t) => (
+            <li key={t.id} className={"flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between " + (t.active ? "" : "opacity-50")}>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-[#0d2118] dark:text-white">{t.name}</span>
+                  {t.isDefault && <Badge tone="green">по умолчанию</Badge>}
+                  {!t.active && <Badge tone="slate">неактивен</Badge>}
+                </div>
+                <div className="muted text-xs">
+                  {t.minMonths}–{t.maxMonths} мес. · {formatBp(t.markupBp)} за срок · от {t.base === "PRICE" ? "цены" : "остатка"}
+                  {t.minDownBp ? " · мин. взнос " + formatBp(t.minDownBp) : ""}
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-1.5">
+                <Modal trigger="Изменить" title={t.name} triggerClass="btn-sec btn-sm">
+                  <form action={saveTariff.bind(null, t.id)}>
+                    <TariffFields t={t} />
+                  </form>
+                </Modal>
+                <form action={deleteTariff.bind(null, t.id)}>
+                  <SubmitButton
+                    className="btn-danger btn-sm"
+                    confirm={"Удалить тариф наценки «" + t.name + "»?"}
+                  >
+                    Удалить
+                  </SubmitButton>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
       </Card>
 
       <Card title="Шаблон печатного договора" className="scroll-mt-20" actions={<span id="template" />}>

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { cashboxScope } from "@/lib/access";
-import { PageHeader, Card, Money, Table, Empty, Stat } from "@/components/ui";
+import { PageHeader, Money, Stat } from "@/components/ui";
+import { JournalList, type JournalRow } from "@/components/lists/JournalList";
 import { formatDate, startOfMonth, parseDate, toISODate, todayDate } from "@/lib/dates";
 import { CASH_TX_LABEL } from "@/lib/cash";
 
@@ -51,28 +52,26 @@ export default async function JournalPage({
 
   const opening = beforeAgg._sum.amount ?? 0;
   let running = opening;
-  const withBalance = rawTxs.map((t) => {
-    running += t.amount;
-    return { ...t, balance: running };
-  });
-
-  const rows = withBalance
-    .filter((t) => (kind === "in" ? t.amount > 0 : kind === "out" ? t.amount < 0 : true))
+  const rows: JournalRow[] = rawTxs
+    .map((t) => {
+      running += t.amount;
+      return {
+        id: t.id,
+        dateLabel: formatDate(t.date),
+        cashboxId: t.cashbox.id,
+        cashboxName: t.cashbox.name,
+        typeLabel: CASH_TX_LABEL[t.type],
+        category: t.category ?? "",
+        note: t.note ?? "",
+        actor: t.user?.name ?? "",
+        amount: t.amount,
+        balance: running,
+      };
+    })
     .reverse();
 
   const inflow = rawTxs.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
   const outflow = rawTxs.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
-
-  const qBase = (overrides: { cashbox?: string; kind?: string }) => {
-    const p = new URLSearchParams();
-    p.set("from", toISODate(from));
-    p.set("to", toISODate(to));
-    const cb = overrides.cashbox ?? selectedCashbox;
-    const kd = overrides.kind ?? kind;
-    if (cb !== "all") p.set("cashbox", cb);
-    if (kd !== "all") p.set("kind", kd);
-    return "/journal?" + p.toString();
-  };
 
   return (
     <div>
@@ -89,83 +88,14 @@ export default async function JournalPage({
         <Stat label="Остаток" value={<Money v={running} />} />
       </div>
 
-      <Card>
-        <form className="mb-3 grid gap-2 sm:grid-cols-4">
-          <input type="hidden" name="cashbox" value={selectedCashbox} />
-          <input type="hidden" name="kind" value={kind} />
-          <input type="date" name="from" defaultValue={toISODate(from)} className="input" />
-          <input type="date" name="to" defaultValue={toISODate(to)} className="input" />
-          <button className="btn-sec sm:col-span-2">Показать период</button>
-        </form>
-
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          <Link
-            href={qBase({ cashbox: "all" })}
-            className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-medium transition " + (selectedCashbox === "all" ? "bg-brand-700 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}
-          >
-            Все кассы
-          </Link>
-          {cashboxes.map((b) => (
-            <Link
-              key={b.id}
-              href={qBase({ cashbox: b.id })}
-              className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-medium transition " + (selectedCashbox === b.id ? "bg-brand-700 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}
-            >
-              {b.name}
-            </Link>
-          ))}
-          <span className="mx-1 self-center text-slate-300 dark:text-slate-700">|</span>
-          {([["all", "Все"], ["in", "Приходы"], ["out", "Расходы"]] as const).map(([k, l]) => (
-            <Link
-              key={k}
-              href={qBase({ kind: k })}
-              className={"whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-medium transition " + (kind === k ? "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-200" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}
-            >
-              {l}
-            </Link>
-          ))}
-        </div>
-
-        {rows.length === 0 ? (
-          <Empty>Операций за выбранный период нет</Empty>
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <th>Дата</th>
-                <th>Касса</th>
-                <th>Операция</th>
-                <th className="text-right">Сумма</th>
-                <th className="text-right">Остаток</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((t) => (
-                <tr key={t.id}>
-                  <td className="whitespace-nowrap">{formatDate(t.date)}</td>
-                  <td className="whitespace-nowrap text-xs">
-                    <Link href={"/cashboxes/" + t.cashbox.id} className="link">{t.cashbox.name}</Link>
-                  </td>
-                  <td>
-                    {CASH_TX_LABEL[t.type]}
-                    {t.category ? " · " + t.category : ""}
-                    {t.note ? <div className="muted text-xs">{t.note}</div> : null}
-                  </td>
-                  <td className="text-right whitespace-nowrap">
-                    <Money
-                      v={t.amount}
-                      className={"font-semibold " + (t.amount < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")}
-                    />
-                  </td>
-                  <td className="text-right whitespace-nowrap">
-                    <Money v={t.balance} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </Card>
+      <JournalList
+        rows={rows}
+        cashboxes={cashboxes}
+        from={toISODate(from)}
+        to={toISODate(to)}
+        initialCashbox={selectedCashbox}
+        initialKind={kind}
+      />
     </div>
   );
 }

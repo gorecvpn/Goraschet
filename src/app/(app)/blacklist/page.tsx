@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { checkBlacklist, CONSENT_TEMPLATE } from "@/lib/blacklist";
-import { PageHeader, Card, Table, Empty, Money } from "@/components/ui";
+import { PageHeader, Card } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BlacklistAlert } from "@/components/BlacklistAlert";
 import { Modal } from "@/components/Modal";
+import { BlacklistList, type BlacklistRow } from "@/components/lists/BlacklistList";
 import { formatDate } from "@/lib/dates";
 import { formatPhone, renderTemplate } from "@/lib/normalize";
 import { enableBlacklist, addToBlacklist, removeFromBlacklist } from "./actions";
@@ -36,11 +37,26 @@ export default async function BlacklistPage({ searchParams }: { searchParams: Pr
   const hits = sp.check ? await checkBlacklist(u.orgId, sp.phone, sp.passport) : [];
   const own = await prisma.blacklistEntry.findMany({ where: { orgId: u.orgId }, orderBy: { createdAt: "desc" } });
   const consent = renderTemplate(CONSENT_TEMPLATE, { client: sp.fullName ?? "________________", passport: sp.passport ?? "________", company: u.org.name });
+
+  const rows: BlacklistRow[] = own.map((e) => ({
+    id: e.id,
+    createdAtLabel: formatDate(e.createdAt),
+    fullName: e.fullName ?? "",
+    phone: e.phone ?? "",
+    phoneFmt: e.phone ? formatPhone(e.phone) : "",
+    passport: e.passport ?? "",
+    reason: e.reason,
+    amountDue: e.amountDue ?? 0,
+  }));
+
   return (
     <div>
       <Flash ok={sp.ok} err={sp.err} />
-      <PageHeader title="Общий чёрный список" subtitle="Проверка до сделки и отметка неплательщиков"
-        actions={<Modal trigger="Шаблон согласия" title="Согласие клиента" triggerClass="btn-sec"><pre className="whitespace-pre-wrap text-sm">{consent}</pre></Modal>} />
+      <PageHeader
+        title="Общий чёрный список"
+        subtitle="Проверка до сделки и отметка неплательщиков"
+        actions={<Modal trigger="Шаблон согласия" title="Согласие клиента" triggerClass="btn-sec"><pre className="whitespace-pre-wrap text-sm">{consent}</pre></Modal>}
+      />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Проверить клиента">
           <form className="space-y-3">
@@ -54,7 +70,10 @@ export default async function BlacklistPage({ searchParams }: { searchParams: Pr
         <Card title="Добавить неплательщика">
           <form action={addToBlacklist} className="space-y-3">
             <input name="fullName" defaultValue={sp.fullName} placeholder="ФИО (видно только вам)" className="input" />
-            <div className="grid grid-cols-2 gap-2"><input name="phone" defaultValue={sp.phone} placeholder="Телефон" className="input" /><input name="passport" defaultValue={sp.passport} placeholder="Паспорт" className="input" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <input name="phone" defaultValue={sp.phone} placeholder="Телефон" className="input" />
+              <input name="passport" defaultValue={sp.passport} placeholder="Паспорт" className="input" />
+            </div>
             <input name="reason" required placeholder="Причина (например, не платит 3 месяца)" className="input" />
             <input name="amountDue" inputMode="decimal" placeholder="Сумма долга, ₽ (необязательно)" className="input" />
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="consent" className="mt-1" /> Согласие клиента на передачу данных получено</label>
@@ -62,19 +81,10 @@ export default async function BlacklistPage({ searchParams }: { searchParams: Pr
           </form>
         </Card>
       </div>
-      <Card title="Мои записи" className="mt-4">
-        {own.length === 0 ? <Empty>Записей нет</Empty> : (
-          <Table>
-            <thead><tr><th>Дата</th><th>ФИО</th><th>Телефон</th><th>Паспорт</th><th>Причина</th><th>Долг</th><th></th></tr></thead>
-            <tbody>{own.map((e) => (
-              <tr key={e.id}>
-                <td>{formatDate(e.createdAt)}</td><td>{e.fullName ?? "—"}</td><td>{e.phone ? formatPhone(e.phone) : "—"}</td><td>{e.passport ?? "—"}</td><td>{e.reason}</td><td>{e.amountDue ? <Money v={e.amountDue} /> : "—"}</td>
-                <td><form action={removeFromBlacklist.bind(null, e.id)}><SubmitButton className="btn-sec btn-sm" confirm="Удалить запись (например, долг погашен)?">Убрать</SubmitButton></form></td>
-              </tr>
-            ))}</tbody>
-          </Table>
-        )}
-      </Card>
+      <div className="mt-4">
+        <h2 className="mb-2 text-sm font-semibold text-[#0d2118] dark:text-white">Мои записи</h2>
+        <BlacklistList rows={rows} removeFromBlacklist={removeFromBlacklist} />
+      </div>
     </div>
   );
 }
