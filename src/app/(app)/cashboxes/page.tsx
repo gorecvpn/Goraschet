@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ListRowLink } from "@/components/lists/ListKit";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { cashboxScope } from "@/lib/access";
@@ -97,7 +98,7 @@ export default async function CashboxesPage({ searchParams }: { searchParams: Pr
             {boxes.map((b) => {
               const amount = bal.get(b.id) ?? 0;
               return (
-                <Link
+                <ListRowLink
                   key={b.id}
                   href={"/cashboxes/" + b.id}
                   className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
@@ -113,7 +114,7 @@ export default async function CashboxesPage({ searchParams }: { searchParams: Pr
                     <Money v={amount} className={"text-[15px] font-semibold " + (amount < 0 ? "text-rose-600 dark:text-rose-400" : "")} />
                   </div>
                   <span className="text-slate-300 dark:text-emerald-200/30" aria-hidden>›</span>
-                </Link>
+                </ListRowLink>
               );
             })}
           </div>

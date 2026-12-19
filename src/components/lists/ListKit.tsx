@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 /** Общие элементы удобной мобильной раскладки списков (поиск + фильтр + сортировка, лента вкладок, строки, меню ⋮). */
 
@@ -155,6 +156,101 @@ export function RowMenuButton({ label, onClick }: { label: string; onClick: () =
     </button>
   );
 }
+
+/**
+ * Строка-ссылка списка, открывающаяся с первого касания на телефоне.
+ * На Android Chrome после возврата «назад» (жест от края) браузер иногда не генерирует
+ * click по <a>, хотя касание дошло до строки. Поэтому на touch/pen переход выполняется
+ * уже на pointerup, если палец почти не сдвинулся, а последующий click (если он всё же
+ * пришёл) гасится, чтобы не было двойного перехода.
+ */
+const ROW_TOUCH = " select-none touch-manipulation [-webkit-touch-callout:none] active:bg-[#eef7f1] dark:active:bg-emerald-950/40";
+const TAP_SLOP = 12;
+
+export function ListRowLink({ href, className = "", children, onClick, ...rest }: ComponentProps<typeof Link> & { href: string }) {
+  const router = useRouter();
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  const handled = useRef(false);
+  return (
+    <Link
+      href={href}
+      draggable={false}
+      className={className + ROW_TOUCH}
+      onPointerDown={(e) => {
+        handled.current = false;
+        start.current = e.pointerType === "mouse" ? null : { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        const s = start.current;
+        if (s && s.id === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) start.current = null;
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
+      onPointerUp={(e) => {
+        const s = start.current;
+        start.current = null;
+        if (!s || s.id !== e.pointerId || e.pointerType === "mouse") return;
+        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) return;
+        handled.current = true;
+        router.push(href);
+      }}
+      onClick={(e) => {
+        if (handled.current) {
+          handled.current = false;
+          e.preventDefault();
+          return;
+        }
+        onClick?.(e);
+      }}
+      {...rest}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** То же для строки-кнопки (открывает окно/шторку): срабатывает на pointerup касания. */
+export function ListRowButton({ className = "", children, onClick, ...rest }: ComponentProps<"button">) {
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  const handled = useRef(false);
+  return (
+    <button
+      type="button"
+      className={className + ROW_TOUCH}
+      onPointerDown={(e) => {
+        handled.current = false;
+        start.current = e.pointerType === "mouse" ? null : { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        const s = start.current;
+        if (s && s.id === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) start.current = null;
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
+      onPointerUp={(e) => {
+        const s = start.current;
+        start.current = null;
+        if (!s || s.id !== e.pointerId || e.pointerType === "mouse") return;
+        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP) return;
+        handled.current = true;
+        onClick?.(e as unknown as ReactMouseEvent<HTMLButtonElement>);
+      }}
+      onClick={(e) => {
+        if (handled.current) {
+          handled.current = false;
+          return;
+        }
+        onClick?.(e);
+      }}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
 
 export type SheetItem = {
   label: string;

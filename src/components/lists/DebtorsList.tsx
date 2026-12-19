@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
-import {
+import { ListRowLink,
   ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
   SortButton, matchQuery, rub,
 } from "./ListKit";
@@ -138,7 +138,7 @@ export function DebtorsList({
             {rows.map((r) => (
               <div key={r.id} className="py-3 pl-4 pr-1">
                 <div className="flex items-center">
-                  <Link href={"/contracts/" + r.id} className="flex min-w-0 flex-1 items-center gap-3">
+                  <ListRowLink href={"/contracts/" + r.id} className="flex min-w-0 flex-1 items-center gap-3">
                     <Avatar name={r.name} tone={r.overdueAmount > 0 ? "red" : "default"} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">{r.name}</span>
@@ -152,7 +152,7 @@ export function DebtorsList({
                       <span className="block text-[15px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">{rub(amount(r))}</span>
                       <span className="muted block text-xs">{tab === "today" ? "к оплате" : "просрочено"}</span>
                     </span>
-                  </Link>
+                  </ListRowLink>
                   <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenuId(r.id)} />
                 </div>
                 <div className="mt-2 flex items-center gap-2 pl-[52px]">

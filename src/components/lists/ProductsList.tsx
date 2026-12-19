@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import {
+import { ListRowButton,
   ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
   SheetLink, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
@@ -107,8 +107,7 @@ export function ProductsList({
           <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
             {rows.map((p) => (
               <div key={p.id} className={"flex items-center " + (p.active ? "" : "opacity-60")}>
-                <button
-                  type="button"
+                <ListRowButton
                   onClick={() => setEditing(p)}
                   className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 text-left transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
                 >
@@ -143,7 +142,7 @@ export function ProductsList({
                       <div className="muted text-xs">зак. {rub(p.purchasePrice)}</div>
                     )}
                   </div>
-                </button>
+                </ListRowButton>
                 <RowMenuButton label={"Действия: " + p.name} onClick={() => setMenu(p)} />
               </div>
             ))}

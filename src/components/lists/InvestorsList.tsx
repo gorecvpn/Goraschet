@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import {
+import { ListRowLink,
   ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
   SheetLink, SortButton, copyText, matchQuery, rub, useToast, type SheetItem,
 } from "./ListKit";
@@ -157,7 +156,7 @@ export function InvestorsList({
           <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
             {rows.map((r) => (
               <div key={r.id} className="flex items-center">
-                <Link
+                <ListRowLink
                   href={"/investors/" + r.id}
                   className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
                 >
@@ -194,7 +193,7 @@ export function InvestorsList({
                       <div className="muted text-xs">свободно {rub(Math.max(0, r.free))}</div>
                     )}
                   </div>
-                </Link>
+                </ListRowLink>
                 <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenu(r)} />
               </div>
             ))}

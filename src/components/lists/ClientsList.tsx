@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import {
+import { ListRowLink,
   ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, PillSelect, RowMenuButton, SearchBox,
   SheetLink, SortButton, copyText, csvCell, dealsWord, downloadCsv, matchQuery, rub, useToast, type SheetItem,
 } from "./ListKit";
@@ -147,7 +146,7 @@ export function ClientsList({
           <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
             {rows.map((r) => (
               <div key={r.id} className="flex items-center">
-                <Link href={"/clients/" + r.id} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30">
+                <ListRowLink href={"/clients/" + r.id} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30">
                   <Avatar name={r.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">{r.name}</span>
@@ -162,7 +161,7 @@ export function ClientsList({
                     </span>
                     <span className={"block text-xs " + (r.overdue > 0 ? "text-rose-500 dark:text-rose-400" : "muted")}>{r.overdue > 0 ? "просрочка" : "долг"}</span>
                   </span>
-                </Link>
+                </ListRowLink>
                 <RowMenuButton label={"Действия: " + r.name} onClick={() => setMenuId(r.id)} />
               </div>
             ))}

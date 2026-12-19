@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import {
+import { ListRowLink,
   ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
   SheetLink, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
@@ -111,7 +110,7 @@ export function PaymentsList({
           <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
             {rows.map((r) => (
               <div key={r.id} className="flex items-center">
-                <Link href={"/payments/" + r.id + "/receipt"} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30">
+                <ListRowLink href={"/payments/" + r.id + "/receipt"} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30">
                   <Avatar name={r.clientName} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">{r.clientName}</span>
@@ -124,7 +123,7 @@ export function PaymentsList({
                     <span className="block text-[15px] font-semibold tabular-nums text-[#148f47] dark:text-emerald-400">+{rub(r.amount)}</span>
                     <span className="muted block text-xs">{r.kindLabel.toLowerCase()}</span>
                   </span>
-                </Link>
+                </ListRowLink>
                 <RowMenuButton label={"Действия: оплата " + r.clientName} onClick={() => setMenuId(r.id)} />
               </div>
             ))}

@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import {
+import { ListRowButton,
   ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenuButton, SearchBox,
   SheetLink, matchQuery, rub, type SheetItem,
 } from "./ListKit";
@@ -104,7 +104,7 @@ export function StaffList({
               ].filter(Boolean);
               return (
                 <div key={x.id} className={"flex items-center " + (x.active ? "" : "opacity-60")}>
-                  <button
+                  <ListRowButton
                     type="button"
                     onClick={() => setEditing(x)}
                     className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 text-left transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
@@ -144,7 +144,7 @@ export function StaffList({
                         {x.active ? "Активен" : "Отключён"}
                       </div>
                     </div>
-                  </button>
+                  </ListRowButton>
                   <RowMenuButton label={"Действия: " + x.name} onClick={() => setMenu(x)} />
                 </div>
               );
