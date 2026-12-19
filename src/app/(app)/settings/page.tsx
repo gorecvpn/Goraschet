@@ -6,6 +6,7 @@ import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SectionTabs } from "@/components/SectionTabs";
+import { NotificationSettingsPanel } from "@/components/NotificationSettingsPanel";
 import { formatBp } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
 import { DEFAULT_TEMPLATE, TEMPLATE_VARS } from "@/lib/contractTemplate";
@@ -324,6 +325,23 @@ export default async function SettingsPage({
         tabs={[
           { id: "org", label: "Компания", content: orgAndRequisitesContent },
           { id: "tariffs", label: "Условия рассрочки", badge: tariffs.length, content: installmentTermsContent },
+          {
+            id: "notifications",
+            label: "Уведомления",
+            content: (
+              <NotificationSettingsPanel
+                userId={u.id}
+                orgId={u.orgId}
+                canManageOrgReminders
+                orgSummary={{
+                  remindersEnabled: org.remindersEnabled,
+                  reminderDaysBefore: org.reminderDaysBefore,
+                  reminderOnDueDay: org.reminderOnDueDay,
+                  hasTelegramToken: Boolean(org.reminderTelegramToken),
+                }}
+              />
+            ),
+          },
           { id: "reminders", label: "Напоминания", content: remindersContent },
           { id: "security", label: "Безопасность", content: securityContent },
         ]}

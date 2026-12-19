@@ -8,7 +8,7 @@ import { SearchTriggerButton } from "./CommandPalette";
  * Закрывается при переходе на другую страницу, при нажатии на любую ссылку внутри
  * (в том числе на текущую страницу), по нажатию на затемнённый фон и по Escape.
  */
-export function MobileMenu({ children }: { children: ReactNode }) {
+export function MobileMenu({ children, headerExtra }: { children: ReactNode; headerExtra?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const panelId = useId();
@@ -59,7 +59,8 @@ export function MobileMenu({ children }: { children: ReactNode }) {
           <span className="flex items-center gap-2 font-bold tracking-tight text-[#0d2118] dark:text-white">
             <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" /> ГораСчёт
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {headerExtra}
             <SearchTriggerButton compact />
             <button
               type="button"

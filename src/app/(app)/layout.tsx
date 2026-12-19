@@ -5,6 +5,7 @@ import { NavLink } from "@/components/NavLink";
 import { MobileMenu } from "@/components/MobileMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { CommandPalette, SearchTriggerButton } from "@/components/CommandPalette";
+import { NotificationBell } from "@/components/NotificationBell";
 import { RecentItemsList } from "@/components/RecentItems";
 import { ROLE_LABEL } from "@/lib/access";
 import { logoutAction } from "../(auth)/actions";
@@ -45,10 +46,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <div className="flex-1 md:flex">
         <aside className="no-print hidden w-72 shrink-0 p-3 md:sticky md:top-0 md:flex md:h-screen">
           <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">
-            <Link href="/dashboard" className="group flex items-center gap-2.5 px-5 py-4 font-bold tracking-tight text-[#0d2118] dark:text-white">
-              <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl transition-transform duration-300 group-hover:scale-105" />
-              <span className="text-[18px] leading-none">ГораСчёт</span>
-            </Link>
+            <div className="flex items-center justify-between gap-2 px-4 py-3.5">
+              <Link href="/dashboard" className="group flex items-center gap-2.5 font-bold tracking-tight text-[#0d2118] dark:text-white">
+                <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl transition-transform duration-300 group-hover:scale-105" />
+                <span className="text-[18px] leading-none">ГораСчёт</span>
+              </Link>
+              <NotificationBell userId={u.id} orgId={u.orgId} canManageSettings={u.role === "OWNER"} />
+            </div>
             <SearchTriggerButton />
             <div className="flex-1 overflow-y-auto px-2.5 pb-4">
               <RecentItemsList />
@@ -63,7 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             className="no-print sticky top-0 z-40 px-3 pt-2.5 md:hidden"
             style={{ paddingTop: "max(0.625rem, env(safe-area-inset-top))" }}
           >
-            <MobileMenu>
+            <MobileMenu headerExtra={<NotificationBell userId={u.id} orgId={u.orgId} canManageSettings={u.role === "OWNER"} compact />}>
               <RecentItemsList />
               <NavLinks items={items} />
               {userBox}
