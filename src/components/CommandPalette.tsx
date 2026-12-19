@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { Role } from "@prisma/client";
 import type { NavItem } from "./Nav";
+import { NavIcon } from "@/components/NavIcon";
 
 interface SearchHit {
   id: string;
@@ -194,7 +195,7 @@ export function CommandPalette({ role, navItems }: { role: Role; navItems: NavIt
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-xs text-[#148f47] dark:bg-emerald-400/15 dark:text-emerald-300">
-                          {it.icon ?? (it.kind === "client" ? "☺" : it.kind === "contract" ? "▤" : "◇")}
+                          <NavIcon icon={it.icon ?? (it.kind === "client" ? "☺" : it.kind === "contract" ? "▤" : "◇")} className="h-[18px] w-[18px]" />
                         </span>
                         <div className="min-w-0">
                           <div className="truncate font-semibold">{it.title}</div>

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { NavIcon } from "@/components/NavIcon";
 
 const STORAGE_KEY = "goraschet_recent_v1";
 const UPDATE_EVENT = "goraschet-recent-updated";
@@ -104,7 +105,7 @@ export function RecentItemsList() {
             className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs text-[#223c30] transition hover:bg-[#ecfdf3] dark:text-emerald-100/85 dark:hover:bg-emerald-950/50"
           >
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-[11px] text-[#148f47] dark:bg-emerald-400/15 dark:text-emerald-300">
-              {KIND_ICON[it.kind]}
+              <NavIcon icon={KIND_ICON[it.kind]} className="h-[16px] w-[16px]" />
             </span>
             <span className="min-w-0 truncate font-medium">{it.title}</span>
           </Link>

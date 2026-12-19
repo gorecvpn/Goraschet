@@ -1,5 +1,6 @@
 import type { Role } from "@prisma/client";
 import { NavLink } from "./NavLink";
+import { NavIcon } from "@/components/NavIcon";
 
 export type NavItem = { href: string; label: string; icon: string; roles?: Role[]; external?: boolean; group: string };
 
@@ -52,14 +53,14 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Re
               n.external ? (
                 <a key={n.href} href={n.href} target="_blank" rel="noopener noreferrer" className="nav-link">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
-                    {n.icon}
+                    <NavIcon icon={n.icon} className="h-[18px] w-[18px]" />
                   </span>
                   <span className="truncate">{n.label} ↗</span>
                 </a>
               ) : (
                 <NavLink key={n.href} href={n.href}>
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
-                    {n.icon}
+                    <NavIcon icon={n.icon} className="h-[18px] w-[18px]" />
                   </span>
                   <span className="truncate">{n.label}</span>
                   {badges[n.href] ? (

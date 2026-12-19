@@ -10,6 +10,7 @@ import { RecentItemsList } from "@/components/RecentItems";
 import { ActingOrgBanner, CompanySwitcher } from "@/components/CompanySwitcher";
 import { ROLE_LABEL } from "@/lib/access";
 import { logoutAction } from "../(auth)/actions";
+import { UsersIcon } from "@/components/NavIcon";
 
 export const dynamic = "force-dynamic";
 
@@ -111,8 +112,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             className="no-print fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-[26px] border border-white/60 bg-white/65 px-1 shadow-[0_10px_30px_rgba(13,33,24,0.12)] backdrop-blur-xl backdrop-saturate-150 md:hidden dark:border-emerald-300/15 dark:bg-[#0d1f17]/65"
             style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           >
-            <NavLink href="/dashboard" className={tab}><span className="text-[18px] leading-none">◎</span>Главная</NavLink>
-            <NavLink href="/clients" className={tab}><span className="text-[18px] leading-none">☺</span>Клиенты</NavLink>
+            <NavLink href="/dashboard" className={tab}><span className="text-[18px] leading-none">◎︎</span>Главная</NavLink>
+            <NavLink href="/clients" className={tab}><span className="flex h-[18px] items-center leading-none"><UsersIcon className="h-[20px] w-[20px]" /></span>Клиенты</NavLink>
             {u.role === "COLLECTOR" ? (
               <NavLink href="/debtors?tab=call" className={tab}><span className="text-[18px] leading-none">✆</span>Обзвон</NavLink>
             ) : (
@@ -126,8 +127,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">Оплата</span>
               </Link>
             )}
-            <NavLink href="/contracts" className={tab}><span className="text-[18px] leading-none">▤</span>Договоры</NavLink>
-            <NavLink href="/debtors" className={tab}><span className="text-[18px] leading-none">⚑</span>Должники</NavLink>
+            <NavLink href="/contracts" className={tab}><span className="text-[18px] leading-none">▤︎</span>Договоры</NavLink>
+            <NavLink href="/debtors" className={tab}><span className="text-[18px] leading-none">⚑︎</span>Должники</NavLink>
           </nav>
         </div>
       </div>
