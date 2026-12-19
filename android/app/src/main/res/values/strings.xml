@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ГораСчёт</string>
+    <string name="offline_title">Нет подключения к интернету</string>
+    <string name="offline_subtitle">Проверьте соединение с сетью и попробуйте снова</string>
+    <string name="retry_button">Повторить</string>
+</resources>
