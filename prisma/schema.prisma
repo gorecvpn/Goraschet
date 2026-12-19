@@ -183,6 +183,8 @@ model Organization {
   signerTitle              String?
   /// Город заключения договора (по умолчанию «Грозный»)
   contractCity             String?
+  /// Главная компания владельца (управляет всеми компаниями через переключатель)
+  isMasterOrg              Boolean            @default(false)
 
   products          Product[]
   suppliers         Supplier[]
@@ -280,7 +282,9 @@ model Session {
   id        String   @id @default(cuid())
   tokenHash String   @unique
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Активная выбранная компания для владельца главной компании (null = родная)
+  actingOrgId String?
   createdAt DateTime @default(now())
   expiresAt DateTime
 }

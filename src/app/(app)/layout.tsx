@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { CommandPalette, SearchTriggerButton } from "@/components/CommandPalette";
 import { NotificationBell } from "@/components/NotificationBell";
 import { RecentItemsList } from "@/components/RecentItems";
+import { ActingOrgBanner, CompanySwitcher } from "@/components/CompanySwitcher";
 import { ROLE_LABEL } from "@/lib/access";
 import { logoutAction } from "../(auth)/actions";
 
@@ -53,6 +54,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
               <NotificationBell userId={u.id} orgId={u.orgId} canManageSettings={u.role === "OWNER"} />
             </div>
+            {u.isMasterOwner && (
+              <div className="px-3 pb-2">
+                <CompanySwitcher
+                  isMasterOwner={u.isMasterOwner}
+                  activeOrgId={u.orgId}
+                  activeOrgName={u.org.name}
+                  isActingInOtherOrg={u.isActingInOtherOrg}
+                />
+              </div>
+            )}
             <SearchTriggerButton />
             <div className="flex-1 overflow-y-auto px-2.5 pb-4">
               <RecentItemsList />
@@ -68,13 +79,33 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             style={{ paddingTop: "max(0.625rem, env(safe-area-inset-top))" }}
           >
             <MobileMenu headerExtra={<NotificationBell userId={u.id} orgId={u.orgId} canManageSettings={u.role === "OWNER"} compact />}>
+              {u.isMasterOwner && (
+                <CompanySwitcher
+                  isMasterOwner={u.isMasterOwner}
+                  activeOrgId={u.orgId}
+                  activeOrgName={u.org.name}
+                  isActingInOtherOrg={u.isActingInOtherOrg}
+                  compact
+                />
+              )}
               <RecentItemsList />
               <NavLinks items={items} />
               {userBox}
             </MobileMenu>
           </header>
 
-          <main className="page-enter mx-auto max-w-6xl p-4 pb-28 sm:p-6 md:pb-10">{children}</main>
+          <main className="page-enter mx-auto max-w-6xl p-4 pb-28 sm:p-6 md:pb-10">
+            {u.isActingInOtherOrg && (
+              <ActingOrgBanner
+                isMasterOwner={u.isMasterOwner}
+                isActingInOtherOrg={u.isActingInOtherOrg}
+                activeOrgId={u.orgId}
+                activeOrgName={u.org.name}
+                homeOrgName={u.homeOrgName}
+              />
+            )}
+            {children}
+          </main>
 
           <nav
             className="no-print fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-[26px] border border-white/60 bg-white/65 px-1 shadow-[0_10px_30px_rgba(13,33,24,0.12)] backdrop-blur-xl backdrop-saturate-150 md:hidden dark:border-emerald-300/15 dark:bg-[#0d1f17]/65"

@@ -55,8 +55,10 @@ export async function registerAction(fd: FormData) {
     const passwordHash = await hashPassword(password);
     const code = await makeOrgCode(company);
     const user = await prisma.$transaction(async (tx) => {
+      const existingMaster = await tx.organization.findFirst({ where: { isMasterOrg: true }, select: { id: true } });
       const org = await tx.organization.create({
         data: {
+          isMasterOrg: !existingMaster,
           name: company,
           phone,
           email,

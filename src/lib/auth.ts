@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import type { Role } from "@prisma/client";
 import { prisma } from "./db";
+import { isMasterOwnerAccount, resolveEffectiveOrgContext } from "./masterOrg";
 
 const COOKIE = "rs_session";
 const SESSION_DAYS = 30;
@@ -51,7 +52,39 @@ export const getCurrentUser = cache(async () => {
     include: { user: { include: { org: true } } },
   });
   if (!s || s.expiresAt < new Date() || !s.user.active) return null;
-  return s.user;
+
+  const homeOrg = s.user.org;
+  const isMasterOwner = isMasterOwnerAccount({ role: s.user.role, org: homeOrg });
+
+  const actingOrg =
+    isMasterOwner && s.actingOrgId && s.actingOrgId !== homeOrg.id
+      ? await prisma.organization.findUnique({ where: { id: s.actingOrgId } })
+      : null;
+
+  const { effectiveOrg, isActingInOtherOrg, shouldClearActingOrg } = resolveEffectiveOrgContext({
+    isMasterOwner,
+    homeOrg,
+    actingOrgId: s.actingOrgId,
+    actingOrg,
+  });
+
+  if (shouldClearActingOrg) {
+    await prisma.session.update({ where: { id: s.id }, data: { actingOrgId: null } }).catch(() => {});
+  }
+
+  return {
+    ...s.user,
+    org: effectiveOrg,
+    orgId: effectiveOrg.id,
+    role: isActingInOtherOrg ? ("OWNER" as Role) : s.user.role,
+    seeAllClients: isActingInOtherOrg ? true : s.user.seeAllClients,
+    canDelete: isActingInOtherOrg ? true : s.user.canDelete,
+    isMasterOwner,
+    homeOrgId: homeOrg.id,
+    homeOrgName: homeOrg.name,
+    isActingInOtherOrg,
+    sessionId: s.id,
+  };
 });
 
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
