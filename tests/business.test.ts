@@ -166,7 +166,7 @@ describe("отчёты", () => {
 
 describe("чек-лист запуска", () => {
   it("шаги отмечаются по данным", () => {
-    const s = onboardingSteps({ cashboxes: 1, tariffs: 0, requisites: 0, clients: 2, contracts: 0, staff: 0 });
+    const s = onboardingSteps({ cashboxes: 1, tariffs: 0, clients: 2, contracts: 0 });
     expect(s.filter((x) => x.done).map((x) => x.key)).toEqual(["cashbox", "client"]);
   });
 });

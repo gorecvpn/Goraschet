@@ -64,11 +64,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const withdraw = availableToWithdrawBreakdown({ cashboxesTotal: cash, supplierDebt, investorPayoutsDue: owedInvestors });
   const steps = u.role === "OWNER" && !u.org.onboardingHidden
     ? onboardingSteps(await (async () => {
-        const [cashboxesN, tariffs, clients, contractsN, staff] = await Promise.all([
+        const [cashboxesN, tariffs, clients, contractsN] = await Promise.all([
           prisma.cashbox.count({ where: { orgId: u.orgId } }), prisma.tariff.count({ where: { orgId: u.orgId } }), prisma.client.count({ where: { orgId: u.orgId } }),
-          prisma.contract.count({ where: { orgId: u.orgId } }), prisma.user.count({ where: { orgId: u.orgId, role: { not: "OWNER" } } }),
+          prisma.contract.count({ where: { orgId: u.orgId } }),
         ]);
-        return { cashboxes: cashboxesN, tariffs, requisites: u.org.requisites.length, clients, contracts: contractsN, staff };
+        return { cashboxes: cashboxesN, tariffs, clients, contracts: contractsN };
       })())
     : [];
   const stepsDone = steps.filter((s) => s.done).length;
