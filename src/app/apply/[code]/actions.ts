@@ -1,5 +1,5 @@
 "use server";
-import { headers } from "next/headers";
+import { clientIp } from "@/lib/ip";
 import { redirect } from "next/navigation";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { prisma } from "@/lib/db";
@@ -14,7 +14,7 @@ export async function submitStorefrontApplication(code: string, fd: FormData) {
     const org = await prisma.organization.findUnique({ where: { code } });
     if (!org || !org.storefrontEnabled) throw new Error("Витрина сейчас закрыта");
 
-    const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    const ip = await clientIp();
     const now = Date.now();
     const list = (hits.get(ip) ?? []).filter((t) => t > now - 3600000);
     if (list.length >= 10) throw new Error("Слишком много заявок. Попробуйте позже.");

@@ -21,6 +21,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ photoId: strin
     status: 200,
     headers: {
       "Content-Type": photo.mimeType,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "inline",
       "Cache-Control": "private, max-age=3600",
     },
   });

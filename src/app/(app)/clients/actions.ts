@@ -29,6 +29,7 @@ export async function createClient(fd: FormData) {
   return act("/clients/new", async (u) => {
     const data = clientData(fd);
     const managerId = opt(fd, "managerId") ?? (u.role === "MANAGER" ? u.id : null);
+    if (managerId && !(await prisma.user.findFirst({ where: { id: managerId, orgId: u.orgId } }))) throw new Error("Менеджер недоступен");
     const c = await prisma.client.create({ data: { ...data, orgId: u.orgId, managerId } });
     await audit(u, "client.create", "client", c.id, { fullName: c.fullName });
     return next === "contract" ? "/contracts/new?clientId=" + c.id : "/clients/" + c.id;
@@ -40,6 +41,7 @@ export async function updateClient(id: string, fd: FormData) {
     const c = await prisma.client.findFirstOrThrow({ where: { id, ...clientScope(u) } });
     const data = clientData(fd);
     const managerId = u.role === "OWNER" ? opt(fd, "managerId") : c.managerId;
+    if (managerId && managerId !== c.managerId && !(await prisma.user.findFirst({ where: { id: managerId, orgId: u.orgId } }))) throw new Error("Менеджер недоступен");
     await prisma.client.update({ where: { id: c.id }, data: { ...data, managerId } });
     await audit(u, "client.update", "client", c.id, { fullName: data.fullName });
   }, { roles: ["OWNER", "MANAGER"] });

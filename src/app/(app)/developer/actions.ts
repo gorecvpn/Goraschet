@@ -7,6 +7,7 @@ import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { str } from "@/lib/form";
 import { deliver, newWebhookSecret } from "@/lib/webhooks";
+import { assertSafeWebhookUrl } from "@/lib/ssrf";
 
 export async function createApiKeyAction(name: string): Promise<{ token?: string; error?: string }> {
   try {
@@ -50,15 +51,7 @@ export async function addWebhook(fd: FormData) {
     "/developer",
     async (u) => {
       const url = str(fd, "url");
-      let parsed: URL;
-      try {
-        parsed = new URL(url);
-      } catch {
-        throw new Error("Укажите корректный URL (https://...)");
-      }
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("Укажите корректный URL (https://...)");
-      }
+      await assertSafeWebhookUrl(url);
       const hook = await prisma.webhook.create({
         data: { orgId: u.orgId, url, secret: newWebhookSecret(), active: true },
       });

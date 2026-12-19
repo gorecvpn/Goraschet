@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
+import { canSeeFinance } from "@/lib/access";
 import { ProductsList, type ProductRow } from "@/components/lists/ProductsList";
 import { createProduct, updateProduct } from "./actions";
 
@@ -25,7 +26,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     sku: p.sku ?? "",
     description: p.description ?? "",
     price: p.price,
-    purchasePrice: p.purchasePrice,
+    purchasePrice: canSeeFinance(u) ? p.purchasePrice : 0,
     stock: p.stock,
     inStorefront: p.inStorefront,
     active: p.active,

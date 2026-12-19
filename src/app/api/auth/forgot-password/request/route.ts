@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { loginFailed, loginThrottle } from "@/lib/auth";
+import { ipFromHeaders } from "@/lib/ip";
 import { normalizePhone } from "@/lib/normalize";
 import {
   RESET_CODE_TTL_MS,
@@ -28,6 +29,10 @@ async function findActiveUserByIdentifier(identifier: string) {
   });
 }
 
+const RESEND_COOLDOWN_MS = 60_000;
+const NEUTRAL_MESSAGE =
+  "Если аккаунт найден, введите код из Telegram (если он привязан) или один из сохранённых кодов восстановления. Если ничего не настроено — попросите владельца задать новый пароль в разделе «Сотрудники».";
+
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { identifier?: unknown; sendTelegram?: unknown } | null;
   const identifier = typeof body?.identifier === "string" ? body.identifier.trim() : "";
@@ -35,70 +40,56 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Укажите e-mail или телефон" }, { status: 400 });
   }
 
-  const throttleKey = "reset-req:" + identifier.toLowerCase();
-  if (loginThrottle(throttleKey)) {
-    return NextResponse.json(
-      { error: "Слишком много попыток. Подождите 15 минут." },
-      { status: 429 },
-    );
+  const ip = ipFromHeaders(req.headers);
+  const idKey = "reset-req:" + identifier.toLowerCase();
+  const ipKey = "reset-req-ip:" + ip;
+  if (loginThrottle(idKey) || loginThrottle(ipKey)) {
+    return NextResponse.json({ error: "Слишком много попыток. Подождите 15 минут." }, { status: 429 });
   }
+  // Каждый запрос (для существующих и несуществующих аккаунтов) учитывается в лимите
+  loginFailed(idKey);
+  loginFailed(ipKey);
 
+  const wantTelegram = body?.sendTelegram === true;
   const user = await findActiveUserByIdentifier(identifier);
-  if (!user) {
-    loginFailed(throttleKey);
-    return NextResponse.json({
-      ok: true,
-      canUseTelegram: false,
-      telegramSent: false,
-      hasRecoveryCodes: false,
-      message:
-        "Если аккаунт найден и к нему привязаны коды восстановления или Telegram, вы можете ввести код ниже.",
-    });
+
+  if (user && wantTelegram) {
+    const botToken = user.org.reminderTelegramToken?.trim() ?? "";
+    const chatId = user.telegramChatId?.trim() ?? "";
+    if (botToken && chatId) {
+      const now = Date.now();
+      const prevExpires = user.resetCodeExpiresAt?.getTime() ?? 0;
+      const prevActive = prevExpires > now;
+      const lastSentAt = prevExpires - RESET_CODE_TTL_MS;
+      const cooldownPassed = !prevActive || now - lastSentAt >= RESEND_COOLDOWN_MS;
+      if (cooldownPassed) {
+        const code = generateSixDigitCode();
+        await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            resetCodeHash: hashRecoveryToken(code),
+            resetCodeExpiresAt: new Date(now + RESET_CODE_TTL_MS),
+            // счётчик попыток сохраняется, пока предыдущий код не истёк
+            ...(prevActive ? {} : { resetCodeAttempts: 0 }),
+          },
+        });
+        await sendTelegramReminderMessage(
+          botToken,
+          chatId,
+          `ГораСчёт (${user.org.name}): код для сброса пароля — ${code}. Действует 15 минут. Никому не сообщайте этот код.`,
+        ).catch(() => null);
+      }
+    }
   }
 
-  const botToken = user.org.reminderTelegramToken?.trim() ?? "";
-  const chatId = user.telegramChatId?.trim() ?? "";
-  const canUseTelegram = Boolean(botToken && chatId);
-  const hasRecoveryCodes = user.recoveryCodeHashes.length > 0;
-
-  let telegramSent = false;
-  let telegramError: string | undefined;
-
-  if (body?.sendTelegram === true && canUseTelegram) {
-    const code = generateSixDigitCode();
-    const hash = hashRecoveryToken(code);
-    const expiresAt = new Date(Date.now() + RESET_CODE_TTL_MS);
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        resetCodeHash: hash,
-        resetCodeExpiresAt: expiresAt,
-        resetCodeAttempts: 0,
-      },
-    });
-
-    const sent = await sendTelegramReminderMessage(
-      botToken,
-      chatId,
-      `ГораСчёт (${user.org.name}): код для сброса пароля — ${code}. Действует 15 минут. Никому не сообщайте этот код.`,
-    );
-    telegramSent = sent.ok;
-    if (!sent.ok) telegramError = sent.error;
-  }
-
+  // Одинаковый ответ для любых аккаунтов — нельзя узнать, зарегистрирован ли e-mail/телефон
   return NextResponse.json({
     ok: true,
-    canUseTelegram,
-    telegramSent,
-    telegramError,
-    hasRecoveryCodes,
-    message: telegramSent
-      ? "6-значный код отправлен в ваш Telegram. Он действует 15 минут."
-      : canUseTelegram
-        ? "Можно отправить 6-значный код в Telegram или использовать одноразовый код восстановления."
-        : hasRecoveryCodes
-          ? "Введите один из сохранённых кодов восстановления и задайте новый пароль."
-          : "У этого аккаунта не настроены коды восстановления и Telegram. Если вы сотрудник — попросите владельца задать новый пароль в разделе «Сотрудники».",
+    canUseTelegram: true,
+    telegramSent: wantTelegram,
+    hasRecoveryCodes: true,
+    message: wantTelegram
+      ? "Если к аккаунту привязан Telegram, 6-значный код отправлен (повторно — не чаще раза в минуту). Код действует 15 минут."
+      : NEUTRAL_MESSAGE,
   });
 }

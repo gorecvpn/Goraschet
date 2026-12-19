@@ -14,7 +14,9 @@ async function box(u: Parameters<typeof cashboxScope>[0], id: string) {
 
 export async function createCashbox(fd: FormData) {
   return act("/cashboxes", async (u) => {
-    const b = await prisma.cashbox.create({ data: { orgId: u.orgId, name: str(fd, "name"), responsibleUserId: opt(fd, "responsibleUserId") } });
+    const responsibleUserId = opt(fd, "responsibleUserId");
+    if (responsibleUserId && !(await prisma.user.findFirst({ where: { id: responsibleUserId, orgId: u.orgId } }))) throw new Error("Сотрудник недоступен");
+    const b = await prisma.cashbox.create({ data: { orgId: u.orgId, name: str(fd, "name"), responsibleUserId } });
     await audit(u, "cashbox.create", "cashbox", b.id, { name: b.name });
   }, { roles: ["OWNER"], ok: "Касса создана" });
 }
@@ -22,7 +24,9 @@ export async function createCashbox(fd: FormData) {
 export async function updateCashbox(id: string, fd: FormData) {
   return act("/cashboxes/" + id, async (u) => {
     const b = await prisma.cashbox.findFirstOrThrow({ where: { id, orgId: u.orgId } });
-    await prisma.cashbox.update({ where: { id: b.id }, data: { name: str(fd, "name"), responsibleUserId: opt(fd, "responsibleUserId"), archived: fd.get("archived") === "on" } });
+    const responsibleUserId = opt(fd, "responsibleUserId");
+    if (responsibleUserId && !(await prisma.user.findFirst({ where: { id: responsibleUserId, orgId: u.orgId } }))) throw new Error("Сотрудник недоступен");
+    await prisma.cashbox.update({ where: { id: b.id }, data: { name: str(fd, "name"), responsibleUserId, archived: fd.get("archived") === "on" } });
     await audit(u, "cashbox.update", "cashbox", b.id, { name: str(fd, "name") });
   }, { roles: ["OWNER"] });
 }

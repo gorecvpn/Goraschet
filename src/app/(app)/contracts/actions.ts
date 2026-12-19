@@ -77,6 +77,9 @@ export async function createContract(fd: FormData) {
     const fundingChoice = canSeeFinance(u) ? opt(fd, "investorId") : null;
     // "pool" — распределить между инвесторами, "own" — свои деньги, иначе id конкретного инвестора
     const investorId = fundingChoice && fundingChoice !== "pool" && fundingChoice !== "own" ? fundingChoice : null;
+    if (investorId && !(await prisma.investor.findFirst({ where: { id: investorId, orgId: u.orgId } }))) throw new Error("Инвестор недоступен");
+    const formManagerId = opt(fd, "managerId");
+    if (formManagerId && !(await prisma.user.findFirst({ where: { id: formManagerId, orgId: u.orgId } }))) throw new Error("Менеджер недоступен");
     const usePool = !investorId && fundingChoice !== "own" && (fundingChoice === "pool" || u.org.investorMode === "POOL");
     const supplierId = canSeeFinance(u) ? opt(fd, "supplierId") : null;
     if (supplierId) await prisma.supplier.findFirstOrThrow({ where: { id: supplierId, orgId: u.orgId } });
@@ -93,7 +96,7 @@ export async function createContract(fd: FormData) {
       const number = org.nextContractNumber - 1;
       const c = await tx.contract.create({
         data: {
-          orgId: u.orgId, number, clientId: client.id, managerId: opt(fd, "managerId") ?? (u.role === "OWNER" ? client.managerId ?? u.id : u.id),
+          orgId: u.orgId, number, clientId: client.id, managerId: formManagerId ?? (u.role === "OWNER" ? client.managerId ?? u.id : u.id),
           investorId, supplierId, stageId, intervalDays, tariffId: tariff?.id ?? null, markupPeriod: period, markupBase: base,
           productName: str(fd, "productName"), productDetails: opt(fd, "productDetails"), items,
           purchasePrice, price, downPayment, markupBp, markup: calc.markup, total: calc.total, termMonths,
@@ -130,6 +133,8 @@ export async function updateContractInfo(id: string, fd: FormData) {
     if (u.role === "OWNER") {
       const managerId = opt(fd, "managerId");
       const investorId = opt(fd, "investorId");
+      if (managerId && !(await prisma.user.findFirst({ where: { id: managerId, orgId: u.orgId } }))) throw new Error("Менеджер недоступен");
+      if (investorId && !(await prisma.investor.findFirst({ where: { id: investorId, orgId: u.orgId } }))) throw new Error("Инвестор недоступен");
       data.manager = managerId ? { connect: { id: managerId } } : { disconnect: true };
       data.investor = investorId ? { connect: { id: investorId } } : { disconnect: true };
       if (opt(fd, "purchasePrice") != null) data.purchasePrice = money(fd, "purchasePrice");

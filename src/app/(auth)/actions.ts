@@ -1,6 +1,5 @@
 "use server";
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import { randomBytes } from "crypto";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { prisma } from "@/lib/db";
@@ -8,6 +7,7 @@ import { createSession, destroySession, hashPassword, verifyPassword, loginThrot
 import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/normalize";
 import { errorMessage } from "@/lib/action";
+import { clientIp } from "@/lib/ip";
 
 function back(path: string, err: string): never {
   redirect(path + "?err=" + encodeURIComponent(err));
@@ -16,7 +16,7 @@ function back(path: string, err: string): never {
 export async function loginAction(fd: FormData) {
   const email = (fd.get("email") ?? "").toString().trim().toLowerCase();
   const password = (fd.get("password") ?? "").toString();
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const ip = await clientIp();
   const key = email + "|" + ip;
   if (loginThrottle(key)) back("/login", "Слишком много попыток. Попробуйте через 15 минут.");
   const user = await prisma.user.findUnique({ where: { email } });
@@ -41,6 +41,9 @@ export async function registerAction(fd: FormData) {
     if (process.env.REGISTRATION_OPEN === "false") {
       throw new Error("Регистрация новых компаний временно приостановлена");
     }
+    const regKey = "register:" + (await clientIp());
+    if (loginThrottle(regKey)) throw new Error("Слишком много попыток регистрации. Попробуйте через 15 минут.");
+    loginFailed(regKey);
     const company = (fd.get("company") ?? "").toString().trim();
     const name = (fd.get("name") ?? "").toString().trim();
     const email = (fd.get("email") ?? "").toString().trim().toLowerCase();
@@ -58,7 +61,7 @@ export async function registerAction(fd: FormData) {
       const existingMaster = await tx.organization.findFirst({ where: { isMasterOrg: true }, select: { id: true } });
       const org = await tx.organization.create({
         data: {
-          isMasterOrg: !existingMaster,
+          isMasterOrg: !existingMaster && !!process.env.MASTER_ORG_EMAIL && email === process.env.MASTER_ORG_EMAIL.trim().toLowerCase(),
           name: company,
           phone,
           email,

@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from "crypto";
+import { assertSafeWebhookUrl } from "./ssrf";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 
@@ -55,10 +56,11 @@ export async function deliver(deliveryId: string) {
   let code: number | null = null;
   let error: string | null = null;
   try {
-    const res = await fetch(d.webhook.url, { method: "POST", headers, body, signal: AbortSignal.timeout(10000) });
+    await assertSafeWebhookUrl(d.webhook.url);
+    const res = await fetch(d.webhook.url, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(10000) });
     code = res.status;
     ok = res.ok;
-    if (!ok) error = "HTTP " + res.status;
+    if (!ok) error = res.status >= 300 && res.status < 400 ? "Редиректы запрещены (HTTP " + res.status + ")" : "HTTP " + res.status;
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
