@@ -15,21 +15,33 @@ export function AccountRecoveryCard({
   const [generatedCodes, setGeneratedCodes] = useState<string[] | null>(null);
   const [copied, setCopied] = useState(false);
   const [genLoading, setGenLoading] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [genError, setGenError] = useState<string | null>(null);
 
   const [chatId, setChatId] = useState(initialTelegramChatId ?? "");
   const [tgSaving, setTgSaving] = useState(false);
   const [tgNotice, setTgNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   const generateCodes = async () => {
+    setGenError(null);
+    if (!currentPassword) {
+      setGenError("Введите текущий пароль");
+      return;
+    }
     setGenLoading(true);
     setCopied(false);
     try {
-      const res = await fetch("/api/account/recovery-codes", { method: "POST" });
+      const res = await fetch("/api/account/recovery-codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword }),
+      });
       const data = (await res.json()) as { codes?: string[]; count?: number; error?: string };
       if (!res.ok || !data.codes) {
-        setTgNotice({ tone: "err", text: data.error ?? "Не удалось создать коды" });
+        setGenError(data.error ?? "Не удалось создать коды");
         return;
       }
+      setCurrentPassword("");
       setGeneratedCodes(data.codes);
       setRecoveryCount(data.count ?? data.codes.length);
     } finally {
@@ -123,6 +135,21 @@ export function AccountRecoveryCard({
                   ? "Создать новые 6 кодов"
                   : "Сгенерировать 6 кодов"}
             </button>
+          </div>
+          <div className="mt-3">
+            <Field label="Текущий пароль" className="max-w-sm">
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                placeholder="Для выпуска новых кодов"
+                className="input"
+              />
+            </Field>
+            {genError && (
+              <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-300">{genError}</p>
+            )}
           </div>
 
           {generatedCodes && (

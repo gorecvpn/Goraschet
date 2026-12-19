@@ -2,7 +2,7 @@
 import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { hashPassword, verifyPassword } from "@/lib/auth";
+import { hashPassword, verifyPassword, currentSessionTokenHash } from "@/lib/auth";
 import { str, opt, int, percent, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
 import { clampReminderDaysBefore } from "@/lib/remindersPure";
@@ -135,6 +135,11 @@ export async function changeOwnPassword(fd: FormData) {
     if (next !== confirm) throw new Error("Пароли не совпадают");
     const passwordHash = await hashPassword(next);
     await prisma.user.update({ where: { id: u.id }, data: { passwordHash } });
-    await audit(u, "user.update", "user", u.id, { passwordChanged: true });
+    // Выкидываем все остальные сессии пользователя, текущая остаётся активной
+    const currentHash = await currentSessionTokenHash();
+    await prisma.session.deleteMany({
+      where: currentHash ? { userId: u.id, tokenHash: { not: currentHash } } : { userId: u.id },
+    });
+    await audit(u, "user.update", "user", u.id, { passwordChanged: true, otherSessionsRevoked: true });
   }, { roles: ["OWNER"], ok: "Пароль обновлён" });
 }

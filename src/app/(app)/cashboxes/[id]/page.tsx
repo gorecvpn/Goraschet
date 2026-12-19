@@ -21,8 +21,8 @@ export default async function CashboxPage({ params, searchParams }: { params: Pr
   const from = safe(sp.from, startOfMonth(today));
   const to = safe(sp.to, today);
   const [txs, before, users] = await Promise.all([
-    prisma.cashTransaction.findMany({ where: { cashboxId: b.id, date: { gte: from, lte: to } }, include: { user: true }, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
-    prisma.cashTransaction.aggregate({ where: { cashboxId: b.id, date: { lt: from } }, _sum: { amount: true } }),
+    prisma.cashTransaction.findMany({ where: { orgId: b.orgId, cashboxId: b.id, date: { gte: from, lte: to } }, include: { user: true }, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
+    prisma.cashTransaction.aggregate({ where: { orgId: b.orgId, cashboxId: b.id, date: { lt: from } }, _sum: { amount: true } }),
     u.role === "OWNER" ? prisma.user.findMany({ where: { orgId: u.orgId, active: true } }) : [],
   ]);
   const opening = before._sum.amount ?? 0;

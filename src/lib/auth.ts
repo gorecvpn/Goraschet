@@ -36,6 +36,13 @@ export async function createSession(userId: string) {
   });
 }
 
+/** sha256 токена текущей сессии (из cookie) или null. */
+export async function currentSessionTokenHash(): Promise<string | null> {
+  const jar = await cookies();
+  const token = jar.get(COOKIE)?.value;
+  return token ? sha(token) : null;
+}
+
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;

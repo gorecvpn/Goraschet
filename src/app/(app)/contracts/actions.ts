@@ -68,9 +68,9 @@ export async function createContract(fd: FormData) {
     }
     const purchasePrice = canSeeFinance(u) ? money(fd, "purchasePrice") : 0;
     const cashboxId = opt(fd, "cashboxId");
+    if (downPayment > 0 && !cashboxId) throw new Error("Выберите кассу для первого взноса");
+    if (cashboxId && !(await prisma.cashbox.findFirst({ where: { id: cashboxId, ...cashboxScope(u) } }))) throw new Error("Касса недоступна");
     if (downPayment > 0) {
-      if (!cashboxId) throw new Error("Выберите кассу для первого взноса");
-      if (!(await prisma.cashbox.findFirst({ where: { id: cashboxId, ...cashboxScope(u) } }))) throw new Error("Касса недоступна");
     }
     const migrated = money(fd, "migratedPaid");
     if (migrated < 0 || migrated > calc.financed) throw new Error("Сумма «оплачено ранее» больше суммы рассрочки");
@@ -84,6 +84,7 @@ export async function createContract(fd: FormData) {
     if (stageId) await prisma.contractStage.findFirstOrThrow({ where: { id: stageId, orgId: u.orgId } });
     const purchaseFromCash = canSeeFinance(u) && bool(fd, "purchaseFromCash") && purchasePrice > 0;
     const purchaseCashboxId = opt(fd, "purchaseCashboxId") ?? cashboxId;
+    if (purchaseCashboxId && purchaseCashboxId !== cashboxId && !(await prisma.cashbox.findFirst({ where: { id: purchaseCashboxId, orgId: u.orgId } }))) throw new Error("Касса для закупки недоступна");
     const applicationId = opt(fd, "applicationId");
     const items = (() => { try { return JSON.parse(opt(fd, "items") ?? "[]"); } catch { return []; } })();
 

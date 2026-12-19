@@ -26,11 +26,11 @@ export default async function CashboxesPage({ searchParams }: { searchParams: Pr
     owner ? prisma.user.findMany({ where: { orgId: u.orgId, active: true } }) : [],
   ]);
   const ids = boxes.map((b) => b.id);
-  const sums = await prisma.cashTransaction.groupBy({ by: ["cashboxId"], where: { cashboxId: { in: ids } }, _sum: { amount: true } });
+  const sums = await prisma.cashTransaction.groupBy({ by: ["cashboxId"], where: { orgId: u.orgId, cashboxId: { in: ids } }, _sum: { amount: true } });
   const bal = new Map(sums.map((s) => [s.cashboxId, s._sum.amount ?? 0]));
   const total = [...bal.values()].reduce((a, b) => a + b, 0);
   const recent = await prisma.cashTransaction.findMany({
-    where: { cashboxId: { in: ids }, date: { gte: startOfMonth(todayDate()) } },
+    where: { orgId: u.orgId, cashboxId: { in: ids }, date: { gte: startOfMonth(todayDate()) } },
     include: { cashbox: true, user: true },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     take: 30,
