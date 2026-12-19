@@ -282,3 +282,7 @@ body {
   body { background: white !important; color: black !important; }
   .card { box-shadow: none !important; border: none !important; }
 }
+
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.sheet-up { animation: sheet-up .26s cubic-bezier(.2,.8,.2,1); }
+@media (prefers-reduced-motion: reduce) { .sheet-up { animation: none; } }

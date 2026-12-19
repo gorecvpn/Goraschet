@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useEffect, useState, type ReactNode } from "react";
 
 /** Общие элементы удобной мобильной раскладки списков (поиск + фильтр + сортировка, лента вкладок, строки, меню ⋮). */
@@ -167,6 +168,8 @@ export type SheetItem = {
 
 /** Нижняя шторка действий (на десктопе — по центру). */
 export function ActionSheet({ open, title, subtitle, onClose, children }: { open: boolean; title: string; subtitle?: string; onClose: () => void; children: ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -178,29 +181,37 @@ export function ActionSheet({ open, title, subtitle, onClose, children }: { open
       document.body.style.overflow = prev;
     };
   }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 backdrop-blur-[2px] sm:items-center" onClick={onClose} role="presentation">
+  if (!open || !mounted || typeof document === "undefined") return null;
+  // Портал в body: <main> имеет анимацию page-enter (transform), из-за чего fixed-элементы
+  // внутри него позиционировались относительно main, а не экрана.
+  return createPortal(
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fade sm:items-center sm:p-4" onClick={onClose} role="presentation">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-t-[24px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl dark:bg-[#121f1a] sm:rounded-[24px]"
+        className="sheet-up flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-emerald-900/10 bg-white shadow-2xl dark:border-emerald-400/15 dark:bg-[#0f241b] sm:max-w-md sm:rounded-3xl sm:border"
       >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-slate-200 dark:bg-emerald-900 sm:hidden" />
-        <div className="flex items-start justify-between gap-3 px-4 pb-2 pt-3">
+        <div className="mx-auto mb-1 mt-2.5 h-1 w-10 shrink-0 rounded-full bg-slate-300 dark:bg-emerald-800" />
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 pb-3 pt-2 dark:border-emerald-900/40">
           <div className="min-w-0">
             <div className="truncate font-semibold text-[#0d2118] dark:text-white">{title}</div>
             {subtitle && <div className="muted truncate text-xs">{subtitle}</div>}
           </div>
-          <button type="button" aria-label="Закрыть" onClick={onClose} className="rounded-lg px-2 py-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-emerald-950">
+          <button type="button" aria-label="Закрыть" onClick={onClose} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-emerald-950 dark:text-emerald-200">
             ✕
           </button>
         </div>
-        <div className="pb-2">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+        <div className="shrink-0 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <button type="button" onClick={onClose} className="w-full rounded-2xl bg-slate-100 py-3 text-[15px] font-medium text-[#0d2118] hover:bg-slate-200 dark:bg-emerald-950 dark:text-white">
+            Отмена
+          </button>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -210,7 +221,7 @@ export function SheetLink({ item, onDone }: { item: SheetItem; onDone: () => voi
     (item.danger ? "text-rose-600 dark:text-rose-400" : "text-[#0d2118] dark:text-white");
   const inner = (
     <>
-      <span className="flex size-6 shrink-0 items-center justify-center text-lg" aria-hidden>
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-base dark:bg-emerald-900/40" aria-hidden>
         {item.icon}
       </span>
       <span className="min-w-0 flex-1">
