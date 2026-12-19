@@ -8,20 +8,32 @@ export const NAV: NavItem[] = [
   { href: "/clients", label: "Клиенты", icon: "☺", group: "Работа" },
   { href: "/contracts", label: "Договоры", icon: "▤", group: "Работа" },
   { href: "/payments", label: "Оплаты", icon: "₽", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
-  { href: "/debtors", label: "Должники", icon: "⚑", group: "Работа" },
   { href: "/calculator", label: "Калькулятор", icon: "∑", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Работа" },
+
+  { href: "/today", label: "Входящие", icon: "◫", group: "Сегодня" },
+  { href: "/debtors", label: "Должники", icon: "⚑", group: "Сегодня" },
+
+  { href: "/reports", label: "Отчёты", icon: "▦", roles: ["OWNER"], group: "Учёт" },
+  { href: "/profit", label: "Прибыль", icon: "↗", roles: ["OWNER"], group: "Учёт" },
+  { href: "/investors", label: "Инвесторы", icon: "◇", roles: ["OWNER"], group: "Учёт" },
+
+  { href: "/products", label: "Товары", icon: "◰", roles: ["OWNER", "MANAGER"], group: "Каталог" },
+  { href: "/suppliers", label: "Поставщики", icon: "⛟", roles: ["OWNER"], group: "Каталог" },
+  { href: "/showcase", label: "Витрина", icon: "◈", roles: ["OWNER", "MANAGER"], group: "Каталог" },
+
   { href: "/cashboxes", label: "Кассы", icon: "▣", roles: ["OWNER", "MANAGER", "CASHIER"], group: "Деньги" },
-  { href: "/profit", label: "Прибыль", icon: "↗", roles: ["OWNER"], group: "Деньги" },
-  { href: "/reports", label: "Отчёты", icon: "▦", roles: ["OWNER"], group: "Деньги" },
-  { href: "/investors", label: "Инвесторы", icon: "◇", roles: ["OWNER"], group: "Деньги" },
-  { href: "/suppliers", label: "Поставщики", icon: "⛟", roles: ["OWNER"], group: "Деньги" },
-  { href: "/salary", label: "Зарплата", icon: "◷", roles: ["OWNER"], group: "Деньги" },
-  { href: "/reminders", label: "Напоминания", icon: "✆", roles: ["OWNER", "MANAGER"], group: "Сервис" },
-  { href: "/blacklist", label: "Чёрный список", icon: "⊘", roles: ["OWNER", "MANAGER"], group: "Сервис" },
-  { href: "/staff", label: "Сотрудники", icon: "♟", roles: ["OWNER"], group: "Управление" },
-  { href: "/audit", label: "Журнал действий", icon: "≡", roles: ["OWNER"], group: "Управление" },
-  { href: "/export", label: "Выгрузка и импорт", icon: "⇅", roles: ["OWNER"], group: "Управление" },
-  { href: "/settings", label: "Настройки", icon: "⚙", roles: ["OWNER"], group: "Управление" },
+  { href: "/journal", label: "Движение денег", icon: "⇅", roles: ["OWNER", "MANAGER"], group: "Деньги" },
+
+  { href: "/staff", label: "Сотрудники", icon: "♟", roles: ["OWNER"], group: "Персонал" },
+  { href: "/salary", label: "Зарплата", icon: "◷", roles: ["OWNER"], group: "Персонал" },
+
+  { href: "/applications", label: "Заявки", icon: "✉", roles: ["OWNER", "MANAGER"], group: "Настройки" },
+  { href: "/reminders", label: "Напоминания", icon: "✆", roles: ["OWNER", "MANAGER"], group: "Настройки" },
+  { href: "/blacklist", label: "Чёрный список", icon: "⊘", roles: ["OWNER", "MANAGER"], group: "Настройки" },
+  { href: "/settings", label: "Настройки", icon: "⚙", roles: ["OWNER"], group: "Настройки" },
+  { href: "/developer", label: "API", icon: "⌘", roles: ["OWNER"], group: "Настройки" },
+  { href: "/audit", label: "Журнал действий", icon: "≡", roles: ["OWNER"], group: "Настройки" },
+  { href: "/export", label: "Выгрузка и импорт", icon: "⇵", roles: ["OWNER"], group: "Настройки" },
 ];
 
 export function navFor(role: Role) {
