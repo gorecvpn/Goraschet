@@ -8,6 +8,7 @@ import {
   filterNotificationsByPrefs,
   loadNotificationPrefs,
   loadReadIds,
+  saveNotificationPrefs,
   saveReadIds,
   type NotificationItem,
   type NotificationPrefs,
@@ -82,6 +83,15 @@ export function NotificationBell({
         if (!res.ok) return;
         const json = (await res.json()) as NotificationsResponse;
         setData(json);
+        if (json.serverPrefs) {
+          setPrefs(json.serverPrefs);
+          saveNotificationPrefs(orgId, userId, json.serverPrefs, false);
+        }
+        if (Array.isArray(json.serverReadIds)) {
+          const nextRead = new Set(json.serverReadIds);
+          setReadIds(nextRead);
+          saveReadIds(orgId, userId, nextRead, false);
+        }
         lastFetchRef.current = Date.now();
       } catch {
         // ignore network errors silently
@@ -89,7 +99,7 @@ export function NotificationBell({
         if (!silent) setLoading(false);
       }
     },
-    [],
+    [orgId, userId],
   );
 
   // Первичная загрузка и синхронизация с настройками / прочитанными.
@@ -217,18 +227,30 @@ export function NotificationBell({
     };
   }, [open, updatePosition, fetchNotifications, prefs.upcomingDays]);
 
+  const syncReadToServer = (ids: string[]) => {
+    if (ids.length === 0) return;
+    void fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).catch(() => {});
+  };
+
   const markRead = (id: string) => {
     const next = new Set(readIds);
     next.add(id);
     setReadIds(next);
     saveReadIds(orgId, userId, next);
+    syncReadToServer([id]);
   };
 
   const markAllRead = () => {
+    const ids = visibleItems.map((it) => it.id);
     const next = new Set(readIds);
-    for (const it of visibleItems) next.add(it.id);
+    for (const id of ids) next.add(id);
     setReadIds(next);
     saveReadIds(orgId, userId, next);
+    syncReadToServer(ids);
   };
 
   const openItem = (item: NotificationItem) => {

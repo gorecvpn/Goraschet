@@ -14,6 +14,7 @@ import { Card, Money, Badge, Empty } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { RecordRecent } from "@/components/RecentItems";
 import { Modal } from "@/components/Modal";
+import { PhotoGallery } from "@/components/PhotoGallery";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ReminderActions } from "@/components/ReminderActions";
 import { PayAmount } from "@/components/PayAmount";
@@ -87,6 +88,10 @@ export default async function ContractPage({
       payments: { orderBy: [{ date: "desc" }, { createdAt: "desc" }], include: { cashbox: true, user: true } },
       contacts: { orderBy: { createdAt: "desc" }, include: { user: true } },
       reminders: { orderBy: { createdAt: "desc" }, take: 10 },
+      photos: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, category: true, label: true, mimeType: true, sizeBytes: true, createdAt: true },
+      },
     },
   });
   if (!c) notFound();
@@ -687,8 +692,19 @@ export default async function ContractPage({
     </div>
   );
 
+  const contractPhotos = c.photos.map((p) => ({
+    id: p.id,
+    category: p.category,
+    label: p.label,
+    mimeType: p.mimeType,
+    sizeBytes: p.sizeBytes,
+    createdAt: p.createdAt.toISOString(),
+    url: "/api/photos/contract/" + p.id,
+  }));
+
   const detailsTab = (
     <div className="space-y-3.5">
+      <PhotoGallery kind="contract" entityId={c.id} initialPhotos={contractPhotos} canEdit={canManageContracts(u)} />
       <Card
         title="Условия и финансы"
         actions={

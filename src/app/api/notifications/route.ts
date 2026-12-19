@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { contractScope } from "@/lib/access";
 import { addDays, diffDays, formatDate, todayDate, toISODate } from "@/lib/dates";
 import { formatRub } from "@/lib/money";
-import type { NotificationItem, NotificationsResponse } from "@/lib/notifications";
+import { normalizeNotificationPrefs, type NotificationItem, type NotificationsResponse } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,8 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const rawDays = parseInt(searchParams.get("days") ?? "", 10);
   const orgDays = Math.min(7, Math.max(1, u.org.reminderDaysBefore || 3));
-  const upcomingDays = Number.isFinite(rawDays) ? Math.min(7, Math.max(1, rawDays)) : orgDays;
+  const serverPrefs = normalizeNotificationPrefs(u.notificationPrefs, orgDays);
+  const upcomingDays = Number.isFinite(rawDays) ? Math.min(7, Math.max(1, rawDays)) : serverPrefs.upcomingDays;
 
   const today = todayDate();
   const upcomingLimit = addDays(today, upcomingDays);
@@ -197,6 +198,8 @@ export async function GET(req: Request) {
     },
     orgReminderDaysBefore: orgDays,
     canManageSettings: u.role === "OWNER",
+    serverPrefs,
+    serverReadIds: u.notificationReadIds ?? [],
   };
 
   return NextResponse.json(payload);

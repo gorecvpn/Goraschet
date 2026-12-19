@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ControlledModal } from "@/components/Modal";
 import { ListRowLink,
-  ActionSheet, Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox,
+  Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox,
   SortButton, matchQuery, rub,
 } from "./ListKit";
 
@@ -187,9 +188,9 @@ export function DebtorsList({
       </ListCard>
 
 
-      <ActionSheet open={!!contact} title={contact ? "Контакт: " + contact.name : ""} subtitle={contact?.number} onClose={() => setContactId(null)}>
+      <ControlledModal open={!!contact} title={contact ? "Контакт: " + contact.name : ""} subtitle={contact?.number} onClose={() => setContactId(null)}>
         {contact && (
-          <form action={addContact.bind(null, contact.id)} className="space-y-3 px-4 pb-4 pt-1">
+          <form action={addContact.bind(null, contact.id)} className="space-y-3">
             <input type="hidden" name="back" value={backBase + "?tab=" + tab} />
             <label className="block">
               <span className="label">Тип контакта</span>
@@ -218,7 +219,7 @@ export function DebtorsList({
             <SubmitButton>Сохранить</SubmitButton>
           </form>
         )}
-      </ActionSheet>
+      </ControlledModal>
     </div>
   );
 }

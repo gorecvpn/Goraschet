@@ -1,9 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowButton,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
+  Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, matchQuery, rub, type SheetItem,
 } from "./ListKit";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ControlledModal } from "@/components/Modal";
 
 export type ProductRow = {
   id: string;
@@ -149,7 +150,7 @@ export function ProductsList({
       </ListCard>
 
 
-      <ActionSheet
+      <ControlledModal
         open={Boolean(editing)}
         title={editing ? "Редактировать: " + editing.name : ""}
         onClose={() => setEditing(null)}
@@ -158,7 +159,7 @@ export function ProductsList({
           <form
             action={updateProduct.bind(null, editing.id)}
             onSubmit={() => setEditing(null)}
-            className="space-y-3 border-t border-[#0f2d1e]/[0.06] px-4 pt-3 pb-2 dark:border-emerald-400/10"
+            className="space-y-3"
           >
             <div>
               <label className="label">Название *</label>
@@ -199,7 +200,7 @@ export function ProductsList({
             <SubmitButton className="btn w-full">Сохранить</SubmitButton>
           </form>
         )}
-      </ActionSheet>
+      </ControlledModal>
     </div>
   );
 }

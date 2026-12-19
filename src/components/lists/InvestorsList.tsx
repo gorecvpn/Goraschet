@@ -1,9 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowLink,
-  ActionSheet, Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, copyText, matchQuery, rub, useToast, type SheetItem,
+  Avatar, ListCard, ListEmpty, ListFooter, Pill, PillRow, RowMenu, SearchBox, SortButton, copyText, matchQuery, rub, useToast, type SheetItem,
 } from "./ListKit";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ControlledModal } from "@/components/Modal";
 
 export type InvestorRow = {
   id: string;
@@ -202,7 +203,7 @@ export function InvestorsList({
       </ListCard>
 
 
-      <ActionSheet
+      <ControlledModal
         open={Boolean(payoutFor)}
         title={payoutFor ? "Выплата: " + payoutFor.name : ""}
         subtitle={payoutFor ? "К выплате " + rub(payoutFor.payable) : undefined}
@@ -212,7 +213,7 @@ export function InvestorsList({
           <form
             action={payoutInvestor.bind(null, payoutFor.id)}
             onSubmit={() => setPayoutFor(null)}
-            className="space-y-3 border-t border-[#0f2d1e]/[0.06] px-4 pt-3 pb-2 dark:border-emerald-400/10"
+            className="space-y-3"
           >
             <input name="amount" inputMode="decimal" required defaultValue={String(payoutFor.payable / 100)} placeholder="Сумма, ₽" className="input" />
             <select name="cashboxId" className="input">
@@ -224,7 +225,7 @@ export function InvestorsList({
             <SubmitButton className="btn w-full">Записать выплату</SubmitButton>
           </form>
         )}
-      </ActionSheet>
+      </ControlledModal>
 
       {toastNode}
     </div>

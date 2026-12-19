@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/auth";
-import { PageHeader, Card } from "@/components/ui";
+import { PageHeader, Card, Badge } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { importContracts } from "./actions";
@@ -15,7 +15,20 @@ export default async function ExportPage({ searchParams }: { searchParams: Promi
     <div className="space-y-4">
       <Flash ok={sp.ok} err={sp.err} />
       <PageHeader title="Выгрузка и импорт" subtitle="Ваши данные — ваши: выгрузка доступна всегда, даже после окончания подписки" />
-      <Card title="Выгрузить">
+      <Card
+        title="Резервное копирование (бэкап)"
+        actions={<Badge tone="green">Автобэкап БД: ежедневно (14 дн.)</Badge>}
+      >
+        <p className="muted mb-3 text-sm">
+          Полная резервная копия организации в одном JSON-файле: клиенты, договоры, графики, платежи, кассы, инвесторы, товары, заявки и настройки (без хешей паролей и секретных токенов).
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href="/api/export/backup" className="btn">
+            Скачать полный бэкап (JSON)
+          </a>
+        </div>
+      </Card>
+      <Card title="Выгрузить в таблицы">
         <div className="grid gap-2 sm:grid-cols-2">
           {TYPES.map(([k, l]) => (
             <div key={k} className="flex items-center justify-between rounded-xl border border-slate-100 p-3 text-sm dark:border-slate-800">

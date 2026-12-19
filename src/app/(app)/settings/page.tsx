@@ -7,6 +7,9 @@ import { Modal } from "@/components/Modal";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SectionTabs } from "@/components/SectionTabs";
 import { NotificationSettingsPanel } from "@/components/NotificationSettingsPanel";
+import { AccountRecoveryCard } from "@/components/AccountRecoveryCard";
+import { RemindersRunCard } from "@/components/RemindersRunCard";
+import { formatDateTime } from "@/lib/dates";
 import { formatBp } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
 import { DEFAULT_TEMPLATE, TEMPLATE_VARS } from "@/lib/contractTemplate";
@@ -59,10 +62,17 @@ export default async function SettingsPage({
 }) {
   const sp = await searchParams;
   const u = await requireUser(["OWNER"]);
-  const [org, tariffs, activeSessions] = await Promise.all([
+  const [org, tariffs, activeSessions, clientsWithTelegram, recentReminderLogs] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: u.orgId } }),
     prisma.tariff.findMany({ where: { orgId: u.orgId }, orderBy: [{ active: "desc" }, { minMonths: "asc" }] }),
     prisma.session.count({ where: { userId: u.id, expiresAt: { gt: new Date() } } }),
+    prisma.client.count({ where: { orgId: u.orgId, telegramChatId: { not: null } } }),
+    prisma.paymentReminderLog.findMany({
+      where: { orgId: u.orgId },
+      orderBy: { sentAt: "desc" },
+      take: 5,
+      select: { id: true, channel: true, kind: true, status: true, errorText: true, sentAt: true },
+    }),
   ]);
 
   const orgAndRequisitesContent = (
@@ -172,6 +182,21 @@ export default async function SettingsPage({
   );
 
   const remindersContent = (
+    <div className="space-y-4">
+      <RemindersRunCard
+        remindersEnabled={org.remindersEnabled}
+        hasTelegramToken={Boolean(org.reminderTelegramToken)}
+        clientsWithTelegram={clientsWithTelegram}
+        lastSentLabel={recentReminderLogs[0] ? formatDateTime(recentReminderLogs[0].sentAt) : null}
+        recentLogs={recentReminderLogs.map((l) => ({
+          id: l.id,
+          channel: l.channel,
+          kind: l.kind,
+          status: l.status,
+          errorText: l.errorText,
+          sentAtLabel: formatDateTime(l.sentAt),
+        }))}
+      />
     <Card title="Автонапоминания клиентам о платежах" className="scroll-mt-20" actions={<span id="reminders" />}>
       <p className="muted mb-3 text-sm">
         Вежливые халяльные напоминания перед датой и в день планового платежа — без штрафов, пеней и давления.
@@ -268,6 +293,7 @@ export default async function SettingsPage({
         </div>
       </form>
     </Card>
+    </div>
   );
 
   const securityContent = (
@@ -290,6 +316,29 @@ export default async function SettingsPage({
             <SubmitButton>Обновить пароль</SubmitButton>
           </div>
         </form>
+      </Card>
+
+      <AccountRecoveryCard
+        initialRecoveryCount={u.recoveryCodeHashes.length}
+        initialTelegramChatId={u.telegramChatId}
+        hasOrgTelegramBot={Boolean(org.reminderTelegramToken)}
+      />
+
+      <Card
+        title="Резервное копирование (бэкап)"
+        actions={<Badge tone="green">Автобэкап активен</Badge>}
+      >
+        <p className="muted mb-3 text-sm">
+          На сервере ежедневно создаётся автоматическая резервная копия PostgreSQL с хранением последних 14 дней. Вы также можете в любой момент скачать полный снимок данных вашей компании в JSON (без паролей и токенов).
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <a href="/api/export/backup" className="btn btn-sm">
+            Скачать полный бэкап (JSON)
+          </a>
+          <Link href="/export" className="btn-sec btn-sm">
+            Выгрузка в Excel и CSV →
+          </Link>
+        </div>
       </Card>
 
       <Card title="Доступы и контроль">

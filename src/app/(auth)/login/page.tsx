@@ -14,11 +14,21 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <Flash err={sp.err} ok={sp.ok} />
       <form action={loginAction} className="space-y-4">
         <label className="block"><span className="label">E-mail</span><input name="email" type="email" required autoComplete="username" className="input" /></label>
-        <label className="block"><span className="label">Пароль</span><input name="password" type="password" required autoComplete="current-password" className="input" /></label>
+        <label className="block">
+          <span className="mb-1 flex items-center justify-between gap-2">
+            <span className="label mb-0">Пароль</span>
+            <Link href="/forgot-password" className="text-xs font-medium text-[#148f47] hover:underline dark:text-emerald-300">
+              Забыли пароль?
+            </Link>
+          </span>
+          <input name="password" type="password" required autoComplete="current-password" className="input" />
+        </label>
         <SubmitButton className="btn w-full py-3 text-sm">Войти в кабинет</SubmitButton>
       </form>
       <p className="muted mt-5 text-center text-sm">Нет аккаунта компании? <Link href="/register" className="link">Создать компанию</Link></p>
-      <p className="mt-2 text-center text-xs text-[#6b8577] dark:text-emerald-200/45">Забыли пароль — владелец компании задаст новый в разделе «Сотрудники».</p>
+      <p className="mt-2 text-center text-xs text-[#6b8577] dark:text-emerald-200/45">
+        Сотрудникам также может сбросить пароль владелец компании в разделе «Сотрудники».
+      </p>
     </div>
   );
 }

@@ -227,6 +227,9 @@ model Organization {
   paymentReminderLogs PaymentReminderLog[]
 
   @@index([inn])
+  staffInvites        StaffInvite[]
+  clientPhotos        ClientPhoto[]
+  contractPhotos      ContractPhoto[]
 }
 
 model User {
@@ -245,8 +248,20 @@ model User {
   canDelete     Boolean      @default(false)
   /// Оклад в месяц, копейки (для начисления зарплаты)
   monthlySalary Int          @default(0)
-  active        Boolean      @default(true)
-  createdAt     DateTime     @default(now())
+  active              Boolean      @default(true)
+  /// Синхронизируемые настройки центра уведомлений (колокольчика)
+  notificationPrefs   Json?
+  /// Список прочитанных уведомлений (синхронизируется между устройствами)
+  notificationReadIds String[]     @default([])
+  /// Telegram Chat ID сотрудника/владельца для получения кода сброса пароля
+  telegramChatId      String?
+  /// Одноразовые коды восстановления пароля (sha256-хеши)
+  recoveryCodeHashes  String[]     @default([])
+  /// Хеш активного одноразового кода сброса пароля (отправленного в Telegram)
+  resetCodeHash       String?
+  resetCodeExpiresAt  DateTime?
+  resetCodeAttempts   Int          @default(0)
+  createdAt           DateTime     @default(now())
 
   sessions  Session[]
   clients   Client[]          @relation("ClientManager")
@@ -257,7 +272,8 @@ model User {
   contacts  ContactLog[]
   auditLogs AuditLog[]
   salaries  SalaryAccrual[]
-  p2pOffers P2pOffer[]
+  p2pOffers           P2pOffer[]
+  createdStaffInvites StaffInvite[] @relation("StaffInviteCreator")
 }
 
 model Session {
@@ -292,6 +308,7 @@ model Client {
 
   contracts Contract[]
   messages  ClientMessage[]
+  photos    ClientPhoto[]
 
   @@index([orgId, phone])
 }
@@ -610,6 +627,7 @@ model Contract {
   fundings    ContractFunding[]
   p2pDeal     P2pDeal?
   platformFees PlatformFeeAccrual[]
+  photos       ContractPhoto[]
 
   @@unique([orgId, number])
   @@index([orgId, status])
@@ -1193,4 +1211,64 @@ model PaymentReminderLog {
 
   @@index([orgId, sentAt])
   @@index([contractId])
+}
+
+/// Фотографии паспорта и документов клиента (сжатые изображения, хранятся в БД для сохранности при редеплоях)
+model ClientPhoto {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// PASSPORT_MAIN | PASSPORT_REG | SELFIE | OTHER
+  category     String       @default("PASSPORT_MAIN")
+  label        String?
+  mimeType     String
+  sizeBytes    Int
+  data         Bytes
+  uploadedById String?
+  createdAt    DateTime     @default(now())
+
+  @@index([orgId, clientId])
+}
+
+/// Фотографии товара, подписанного договора и чеков по договору рассрочки
+model ContractPhoto {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contractId   String
+  contract     Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  /// PRODUCT | CONTRACT | RECEIPT | OTHER
+  category     String       @default("PRODUCT")
+  label        String?
+  mimeType     String
+  sizeBytes    Int
+  data         Bytes
+  uploadedById String?
+  createdAt    DateTime     @default(now())
+
+  @@index([orgId, contractId])
+}
+
+/// Одноразовая ссылка-приглашение сотрудника в организацию
+model StaffInvite {
+  id            String       @id @default(cuid())
+  orgId         String
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  token         String       @unique
+  role          Role         @default(MANAGER)
+  seeAllClients Boolean      @default(false)
+  canDelete     Boolean      @default(false)
+  monthlySalary Int          @default(0)
+  note          String?
+  createdById   String
+  createdBy     User         @relation("StaffInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  usedAt        DateTime?
+  usedById      String?
+  revokedAt     DateTime?
+  createdAt     DateTime     @default(now())
+
+  @@index([orgId, createdAt])
 }

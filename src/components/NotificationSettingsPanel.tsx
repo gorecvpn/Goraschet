@@ -43,6 +43,19 @@ export function NotificationSettingsPanel({
     } else {
       setPermission("unsupported");
     }
+    let cancelled = false;
+    fetch("/api/notifications/preferences", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { prefs?: NotificationPrefs } | null) => {
+        if (!cancelled && json?.prefs) {
+          setPrefs(json.prefs);
+          saveNotificationPrefs(orgId, userId, json.prefs, false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [orgId, userId, defaultDays]);
 
   const flashSaved = (msg: string) => {
@@ -54,7 +67,12 @@ export function NotificationSettingsPanel({
     const next = { ...prefs, ...patch };
     setPrefs(next);
     saveNotificationPrefs(orgId, userId, next);
-    flashSaved("Сохранено");
+    flashSaved("Сохранено и синхронизировано");
+    void fetch("/api/notifications/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    }).catch(() => {});
   };
 
   const enableBrowserAlerts = async () => {
@@ -86,6 +104,11 @@ export function NotificationSettingsPanel({
   const resetRead = () => {
     clearReadIds(orgId, userId);
     flashSaved("Все активные уведомления снова показаны");
+    void fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear: true }),
+    }).catch(() => {});
   };
 
   const toggleRow = (
@@ -125,7 +148,7 @@ export function NotificationSettingsPanel({
         }
       >
         <p className="muted mb-3 text-sm">
-          Выберите, какие события показывать в колокольчике в шапке кабинета. Изменения применяются сразу.
+          Выберите, какие события показывать в колокольчике в шапке кабинета. Настройки и отметки «прочитано» синхронизируются между телефоном и компьютером.
         </p>
 
         <div className="grid gap-2.5 sm:grid-cols-2">

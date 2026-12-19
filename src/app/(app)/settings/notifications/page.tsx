@@ -3,23 +3,22 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { NotificationSettingsPanel } from "@/components/NotificationSettingsPanel";
+import { AccountRecoveryCard } from "@/components/AccountRecoveryCard";
 
 export const metadata = { title: "Уведомления" };
 
 export default async function NotificationSettingsPage() {
   const u = await requireUser();
   const isOwner = u.role === "OWNER";
-  const org = isOwner
-    ? await prisma.organization.findUnique({
-        where: { id: u.orgId },
-        select: {
-          remindersEnabled: true,
-          reminderDaysBefore: true,
-          reminderOnDueDay: true,
-          reminderTelegramToken: true,
-        },
-      })
-    : null;
+  const org = await prisma.organization.findUnique({
+    where: { id: u.orgId },
+    select: {
+      remindersEnabled: true,
+      reminderDaysBefore: true,
+      reminderOnDueDay: true,
+      reminderTelegramToken: true,
+    },
+  });
 
   return (
     <div className="space-y-4">
@@ -45,7 +44,7 @@ export default async function NotificationSettingsPage() {
         orgId={u.orgId}
         canManageOrgReminders={isOwner}
         orgSummary={
-          org
+          isOwner && org
             ? {
                 remindersEnabled: org.remindersEnabled,
                 reminderDaysBefore: org.reminderDaysBefore,
@@ -56,6 +55,14 @@ export default async function NotificationSettingsPage() {
         }
         showRemindersTabLink
       />
+
+      {!isOwner && (
+        <AccountRecoveryCard
+          initialRecoveryCount={u.recoveryCodeHashes.length}
+          initialTelegramChatId={u.telegramChatId}
+          hasOrgTelegramBot={Boolean(org?.reminderTelegramToken)}
+        />
+      )}
     </div>
   );
 }

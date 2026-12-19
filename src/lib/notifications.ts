@@ -1,6 +1,6 @@
 // Типы и настройки центра уведомлений (колокольчик в шапке).
-// Храним пользовательские настройки и список прочитанных событий в localStorage,
-// чтобы не требовать миграций БД и мгновенно синхронизировать шапку с /settings/notifications.
+// Настройки и прочитанные события синхронизируются с PostgreSQL (User.notificationPrefs / notificationReadIds)
+// и кэшируются в localStorage для мгновенного отображения без мерцания.
 
 export type NotificationKind = "overdue" | "due_today" | "upcoming" | "application" | "payment";
 
@@ -27,13 +27,6 @@ export interface NotificationCounts {
   total: number;
 }
 
-export interface NotificationsResponse {
-  items: NotificationItem[];
-  counts: NotificationCounts;
-  orgReminderDaysBefore: number;
-  canManageSettings: boolean;
-}
-
 export interface NotificationPrefs {
   overdue: boolean;
   dueToday: boolean;
@@ -44,8 +37,18 @@ export interface NotificationPrefs {
   browserAlerts: boolean;
 }
 
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  counts: NotificationCounts;
+  orgReminderDaysBefore: number;
+  canManageSettings: boolean;
+  serverPrefs?: NotificationPrefs;
+  serverReadIds?: string[];
+}
+
 export const NOTIF_PREFS_EVENT = "goraschet-notif-prefs-changed";
 export const NOTIF_READ_EVENT = "goraschet-notif-read-changed";
+export const MAX_READ_IDS = 300;
 
 export function defaultNotificationPrefs(defaultUpcomingDays = 3): NotificationPrefs {
   const days = Math.min(7, Math.max(1, Math.round(defaultUpcomingDays || 3)));
@@ -58,6 +61,40 @@ export function defaultNotificationPrefs(defaultUpcomingDays = 3): NotificationP
     payments: true,
     browserAlerts: false,
   };
+}
+
+export function normalizeNotificationPrefs(
+  raw: unknown,
+  defaultUpcomingDays = 3,
+): NotificationPrefs {
+  const base = defaultNotificationPrefs(defaultUpcomingDays);
+  if (!raw || typeof raw !== "object") return base;
+  const p = raw as Partial<NotificationPrefs>;
+  const days =
+    typeof p.upcomingDays === "number" && Number.isFinite(p.upcomingDays)
+      ? Math.min(7, Math.max(1, Math.round(p.upcomingDays)))
+      : base.upcomingDays;
+  return {
+    overdue: typeof p.overdue === "boolean" ? p.overdue : base.overdue,
+    dueToday: typeof p.dueToday === "boolean" ? p.dueToday : base.dueToday,
+    upcoming: typeof p.upcoming === "boolean" ? p.upcoming : base.upcoming,
+    upcomingDays: days,
+    applications: typeof p.applications === "boolean" ? p.applications : base.applications,
+    payments: typeof p.payments === "boolean" ? p.payments : base.payments,
+    browserAlerts: typeof p.browserAlerts === "boolean" ? p.browserAlerts : base.browserAlerts,
+  };
+}
+
+export function mergeReadIds(existing: Iterable<string>, incoming: Iterable<string>): string[] {
+  const set = new Set<string>();
+  for (const id of existing) {
+    if (typeof id === "string" && id.trim()) set.add(id.trim());
+  }
+  for (const id of incoming) {
+    if (typeof id === "string" && id.trim()) set.add(id.trim());
+  }
+  const arr = Array.from(set);
+  return arr.length > MAX_READ_IDS ? arr.slice(arr.length - MAX_READ_IDS) : arr;
 }
 
 export function prefsStorageKey(orgId: string, userId: string): string {
@@ -74,29 +111,17 @@ export function loadNotificationPrefs(orgId: string, userId: string, defaultUpco
   try {
     const raw = window.localStorage.getItem(prefsStorageKey(orgId, userId));
     if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<NotificationPrefs>;
-    const days = typeof parsed.upcomingDays === "number" && Number.isFinite(parsed.upcomingDays)
-      ? Math.min(7, Math.max(1, Math.round(parsed.upcomingDays)))
-      : base.upcomingDays;
-    return {
-      overdue: typeof parsed.overdue === "boolean" ? parsed.overdue : base.overdue,
-      dueToday: typeof parsed.dueToday === "boolean" ? parsed.dueToday : base.dueToday,
-      upcoming: typeof parsed.upcoming === "boolean" ? parsed.upcoming : base.upcoming,
-      upcomingDays: days,
-      applications: typeof parsed.applications === "boolean" ? parsed.applications : base.applications,
-      payments: typeof parsed.payments === "boolean" ? parsed.payments : base.payments,
-      browserAlerts: typeof parsed.browserAlerts === "boolean" ? parsed.browserAlerts : base.browserAlerts,
-    };
+    return normalizeNotificationPrefs(JSON.parse(raw), defaultUpcomingDays);
   } catch {
     return base;
   }
 }
 
-export function saveNotificationPrefs(orgId: string, userId: string, prefs: NotificationPrefs): void {
+export function saveNotificationPrefs(orgId: string, userId: string, prefs: NotificationPrefs, emit = true): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(prefsStorageKey(orgId, userId), JSON.stringify(prefs));
-    window.dispatchEvent(new Event(NOTIF_PREFS_EVENT));
+    if (emit) window.dispatchEvent(new Event(NOTIF_PREFS_EVENT));
   } catch {
     // ignore storage quota errors
   }
@@ -115,23 +140,23 @@ export function loadReadIds(orgId: string, userId: string): Set<string> {
   }
 }
 
-export function saveReadIds(orgId: string, userId: string, ids: Set<string>): void {
+export function saveReadIds(orgId: string, userId: string, ids: Set<string>, emit = true): void {
   if (typeof window === "undefined") return;
   try {
     const arr = Array.from(ids);
-    const trimmed = arr.length > 300 ? arr.slice(arr.length - 300) : arr;
+    const trimmed = arr.length > MAX_READ_IDS ? arr.slice(arr.length - MAX_READ_IDS) : arr;
     window.localStorage.setItem(readStorageKey(orgId, userId), JSON.stringify(trimmed));
-    window.dispatchEvent(new Event(NOTIF_READ_EVENT));
+    if (emit) window.dispatchEvent(new Event(NOTIF_READ_EVENT));
   } catch {
     // ignore storage errors
   }
 }
 
-export function clearReadIds(orgId: string, userId: string): void {
+export function clearReadIds(orgId: string, userId: string, emit = true): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(readStorageKey(orgId, userId));
-    window.dispatchEvent(new Event(NOTIF_READ_EVENT));
+    if (emit) window.dispatchEvent(new Event(NOTIF_READ_EVENT));
   } catch {
     // ignore storage errors
   }

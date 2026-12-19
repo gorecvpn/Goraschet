@@ -10,6 +10,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { Flash } from "@/components/Flash";
 import { RecordRecent } from "@/components/RecentItems";
 import { Modal } from "@/components/Modal";
+import { PhotoGallery } from "@/components/PhotoGallery";
 import { ClientForm } from "@/components/ClientForm";
 import { BlacklistAlert } from "@/components/BlacklistAlert";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -53,6 +54,10 @@ export default async function ClientPage({
     where: { id, ...clientScope(u) },
     include: {
       manager: true,
+      photos: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, category: true, label: true, mimeType: true, sizeBytes: true, createdAt: true },
+      },
       contracts: {
         include: {
           schedule: { orderBy: { index: "asc" } },
@@ -583,8 +588,19 @@ export default async function ClientPage({
     </div>
   );
 
+  const clientPhotos = c.photos.map((p) => ({
+    id: p.id,
+    category: p.category,
+    label: p.label,
+    mimeType: p.mimeType,
+    sizeBytes: p.sizeBytes,
+    createdAt: p.createdAt.toISOString(),
+    url: "/api/photos/client/" + p.id,
+  }));
+
   const dataTab = (
     <div className="space-y-3.5">
+      <PhotoGallery kind="client" entityId={c.id} initialPhotos={clientPhotos} canEdit={canManage} />
       <Card
         title="Данные клиента"
         actions={
