@@ -100,6 +100,28 @@ describe("форматы бэкапа", () => {
     wb.eachSheet((ws) => ws.eachRow((r) => { all += JSON.stringify(r.values); }));
     for (const s of [SECRET, "HASHHASH", "TOTPSECRET"]) expect(all).not.toContain(s);
   });
+  it("Excel: договоры, платежи, поступления и операции касс с номером договора, клиентом и кассой", async () => {
+    const s2 = {
+      ...snap,
+      organization: { ...snap.organization, contractPrefix: "Г-" },
+      users: [{ id: "u1", name: "Менеджер Али" }],
+      clients: [{ id: "c1", fullName: "Иванов Иван", phone: "+79990001122" }],
+      contracts: [{ id: "k1", number: 7, clientId: "c1", managerId: "u1", investorId: "i1", productName: "Телефон", price: 1000000, purchasePrice: 0, markup: 200000, total: 1200000, downPayment: 200000, termMonths: 2, status: "ACTIVE", notes: "срочно", startDate: "2026-10-01T00:00:00Z", firstDueDate: "2026-11-01T00:00:00Z",
+        guarantors: [{ fullName: "Петров П.", phone: "+79995556677" }],
+        schedule: [{ index: 0, dueDate: "2026-11-01T00:00:00Z", amount: 500000, paidAmount: 500000, paidAt: "2026-11-01T00:00:00Z" }, { index: 1, dueDate: "2026-12-01T00:00:00Z", amount: 500000, paidAmount: 0, paidAt: null }] }],
+      payments: [{ id: "p0", contractId: "k1", amount: 200000, kind: "DOWN_PAYMENT", date: "2026-10-01T00:00:00Z", cashboxId: "cb1" }, { id: "p1", contractId: "k1", amount: 500000, kind: "REGULAR", date: "2026-11-01T00:00:00Z", cashboxId: "cb1", note: "наличные" }],
+      cashTransactions: [{ id: "t1", cashboxId: "cb1", type: "PAYMENT", amount: 500000, date: "2026-11-01T00:00:00Z", paymentId: "p1" }],
+    };
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildOrgBackupExcelBuffer(s2)) as unknown as ArrayBuffer);
+    const rowOf = (n: string, i: number) => (wb.getWorksheet(n)!.getRow(i).values as unknown[]).slice(1);
+    expect(rowOf("Договоры", 1)).toEqual(["Номер договора", "Клиент (ФИО)", "Телефон клиента", "Дата договора", "Первый платёж", "Товар", "Цена товара", "Цена закупки", "Наценка", "Итого по договору", "Первый взнос", "Срок, мес.", "Ежемесячный платёж", "Оплачено", "Остаток долга", "Просрочено", "Статус", "Поручитель", "Менеджер", "Инвестор", "Заметки"]);
+    expect(rowOf("Договоры", 2)).toEqual(["Г-7", "Иванов Иван", "'+79990001122", "01.10.2026", "01.11.2026", "Телефон", 10000, 0, 2000, 12000, 2000, 2, 5000, 7000, 5000, 5000, "Активен", "Петров П. (+79995556677)", "Менеджер Али", "Инвестор", "срочно"]);
+    expect(rowOf("Платежи", 2)).toEqual(["Г-7", "Иванов Иван", "'+79990001122", "Телефон", 1, "01.11.2026", 5000, 5000, 0, "Оплачен", "01.11.2026", "Основная"]);
+    expect(rowOf("Платежи", 3).slice(0, 10)).toEqual(["Г-7", "Иванов Иван", "'+79990001122", "Телефон", 2, "01.12.2026", 5000, 0, 5000, "Не оплачен"]);
+    expect(rowOf("Поступления", 3)).toEqual(["01.11.2026", "Г-7", "Иванов Иван", "'+79990001122", "Телефон", "Платёж", 5000, "Основная", "наличные"]);
+    expect(rowOf("Операции касс", 2).slice(0, 6)).toEqual(["01.11.2026", "Основная", "Платёж клиента", "Г-7", "Иванов Иван", 5000]);
+  });
   it("1С: XML, экранирование, без секретов", () => {
     const xml = buildOrgBackup1cBuffer(snap).toString("utf8");
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
