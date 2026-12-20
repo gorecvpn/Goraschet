@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#21A038"/>
-      <stop offset="55%" stop-color="#19B965"/>
-      <stop offset="100%" stop-color="#12B5A6"/>
+      <stop offset="0%" stop-color="#22C55E"/>
+      <stop offset="52%" stop-color="#16B364"/>
+      <stop offset="100%" stop-color="#0EA66E"/>
     </linearGradient>
-    <radialGradient id="glow" cx="30%" cy="25%" r="70%">
-      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#12B5A6" stop-opacity="0"/>
+    <radialGradient id="glow" cx="24%" cy="20%" r="68%">
+      <stop offset="0%" stop-color="#86EFAC" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#0EA66E" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="512" height="512" rx="136" fill="url(#g)"/>
   <rect width="512" height="512" rx="136" fill="url(#glow)"/>
-  <path d="M156 364V156h204" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="332" cy="332" r="46" fill="#D1FAE5"/>
+  <path d="M150 368V150h210" fill="none" stroke="#FFFFFF" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M366 293 A 46 46 0 1 0 366 355" fill="none" stroke="#D1FAE5" stroke-width="34" stroke-linecap="round"/>
 </svg>

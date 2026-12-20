@@ -14,6 +14,7 @@ import { ExcelImportCard } from "@/components/ExcelImportCard";
 import { WhatsappSettingsCard } from "@/components/WhatsappSettingsCard";
 import { PushNotificationsCard } from "@/components/pwa/PushNotificationsCard";
 import { BiometricLockCard } from "@/components/pwa/BiometricLockCard";
+import { SoundFeedbackCard } from "@/components/pwa/SoundFeedbackCard";
 import { isEvolutionConfigured } from "@/lib/evolutionApi";
 import { parseBackupFormats } from "@/lib/backupFormats";
 import { formatDateTime } from "@/lib/dates";
@@ -276,6 +277,8 @@ export default async function SettingsPage({
       <PushNotificationsCard />
 
       <BiometricLockCard userEmail={u.email} />
+
+      <SoundFeedbackCard />
 
       <AccountRecoveryCard
         initialRecoveryCount={u.recoveryCodeHashes.length}

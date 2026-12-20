@@ -16,6 +16,7 @@ export async function audit(
 export const ACTION_LABEL: Record<string, string> = {
   "promo.redeem": "Компания активировала промокод",
   "org.register": "Регистрация организации",
+  "app.feedback": "Оценка приложения",
   "user.login": "Вход",
   "user.create": "Добавлен сотрудник",
   "user.update": "Изменён сотрудник",

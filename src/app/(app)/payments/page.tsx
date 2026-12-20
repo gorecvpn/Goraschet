@@ -8,6 +8,7 @@ import { PaymentsList } from "@/components/lists/PaymentsList";
 import { PaymentsCalendar, type CalendarScheduleItem } from "@/components/PaymentsCalendar";
 import { todayDate, startOfMonth, endOfMonth, parseDate, toISODate, formatDate } from "@/lib/dates";
 import { PAYMENT_KIND_LABEL } from "@/lib/contracts";
+import { formatLastEdited, getLastEditedMap } from "@/lib/lastEdited";
 import type { PaymentKind } from "@prisma/client";
 
 export const metadata = { title: "Оплаты" };
@@ -71,6 +72,12 @@ export default async function PaymentsPage({
         })
       : Promise.resolve([]),
   ]);
+
+  const paymentAuditMap = await getLastEditedMap(
+    u.orgId,
+    "payment",
+    allList.map((p) => p.id),
+  );
 
   const calItems: CalendarScheduleItem[] = scheduleForMonth.map((it) => ({
     id: it.id,
@@ -143,6 +150,13 @@ export default async function PaymentsPage({
             kindLabel: PAYMENT_KIND_LABEL[p.kind],
             cashbox: p.cashbox?.name ?? "",
             user: p.user?.name ?? "",
+            lastEdited:
+              formatLastEdited(
+                paymentAuditMap.get(p.id) ?? {
+                  actor: p.user?.name?.trim() || "Система",
+                  at: p.createdAt,
+                },
+              ) ?? "",
           }))}
           initialKind={kindFilter}
           viewSwitch={

@@ -18,6 +18,7 @@ export type PaymentRow = {
   kindLabel: string;
   cashbox: string;
   user: string;
+  lastEdited?: string;
 };
 
 type Kind = "ALL" | "REGULAR" | "DOWN_PAYMENT" | "EARLY_PAYOFF";
@@ -113,6 +114,11 @@ export function PaymentsList({
                       <span className="font-medium text-[#148f47] dark:text-emerald-400">{r.contractNumber}</span> · {r.date}
                       {r.cashbox ? " · " + r.cashbox : ""}
                     </span>
+                    {r.lastEdited && (
+                      <span className="mt-0.5 block truncate text-[11px] text-[#567164] dark:text-emerald-200/55">
+                        {r.lastEdited}
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 text-right">
                     <span className="block text-[15px] font-semibold tabular-nums text-[#148f47] dark:text-emerald-400">+{rub(r.amount)}</span>

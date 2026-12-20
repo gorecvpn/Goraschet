@@ -11,6 +11,7 @@ import { ActingOrgBanner, CompanySwitcher } from "@/components/CompanySwitcher";
 import { ROLE_LABEL } from "@/lib/access";
 import { LogoutButton } from "@/components/LogoutButton";
 import { OfflineSyncProvider } from "@/components/OfflineSyncProvider";
+import { PwaNativeFeel } from "@/components/pwa/PwaNativeFeel";
 import { UsersIcon } from "@/components/NavIcon";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen flex flex-col">
       <CommandPalette role={u.role} navItems={items} />
       <OfflineSyncProvider orgId={u.orgId} />
+      <PwaNativeFeel />
       <div className="flex-1 md:flex">
         <aside className="no-print hidden w-72 shrink-0 p-3 md:sticky md:top-0 md:flex md:h-screen">
           <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">

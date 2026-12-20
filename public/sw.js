@@ -1,10 +1,10 @@
-// ГораСчёт PWA Service Worker v2:
+// ГораСчёт PWA Service Worker v3:
 // 1) При установке прекэширует /offline И все его /_next/static/* JS/CSS чанки (работает в авиарежиме с 1-го запуска).
 // 2) Поддерживает Background Sync ("goraschet-offline-sync") для досылки очереди оплат.
 // 3) Поддерживает Web Push (Android Chrome + iOS 16.4+ PWA) и клики по уведомлениям.
 // 4) Плавное самообновление: при наличии активного SW ждёт команды SKIP_WAITING от UI.
 // 5) Никогда не кэширует /api/* и не-GET запросы.
-const CACHE = "goraschet-pwa-v2";
+const CACHE = "goraschet-pwa-v3";
 const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg"];
 
 async function precacheOfflineShell(cache) {
@@ -77,6 +77,7 @@ self.addEventListener("push", (event) => {
     body: "Новое напоминание по оплатам",
     url: "/dashboard",
     tag: "goraschet-general",
+    badge: 1,
   };
   if (event.data) {
     try {
@@ -87,6 +88,7 @@ self.addEventListener("push", (event) => {
           body: typeof parsed.body === "string" ? parsed.body : data.body,
           url: typeof parsed.url === "string" && parsed.url ? parsed.url : data.url,
           tag: typeof parsed.tag === "string" && parsed.tag ? parsed.tag : data.tag,
+          badge: typeof parsed.badge === "number" && parsed.badge >= 0 ? Math.floor(parsed.badge) : 1,
         };
       }
     } catch {
@@ -99,14 +101,19 @@ self.addEventListener("push", (event) => {
     }
   }
   event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      data: { url: data.url },
-      tag: data.tag,
-      renotify: true,
-    }),
+    Promise.allSettled([
+      self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { url: data.url },
+        tag: data.tag,
+        renotify: true,
+      }),
+      self.navigator && typeof self.navigator.setAppBadge === "function"
+        ? self.navigator.setAppBadge(data.badge > 0 ? data.badge : 1)
+        : Promise.resolve(),
+    ]),
   );
 });
 

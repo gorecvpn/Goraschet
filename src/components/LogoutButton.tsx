@@ -3,11 +3,13 @@
 import { logoutAction } from "@/app/(auth)/actions";
 import { clearOfflineData } from "@/lib/offlineDb";
 import { clearPwaLockConfig } from "@/lib/pwaLock";
+import { clearAppBadgeSafe } from "@/lib/pwaFeedback";
 
 export function LogoutButton() {
   async function handleAction() {
     await clearOfflineData().catch(() => {});
     clearPwaLockConfig();
+    await clearAppBadgeSafe();
     try {
       if ("serviceWorker" in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();

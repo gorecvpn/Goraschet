@@ -4,7 +4,8 @@ export const PWA_LOCK_HIDDEN_AT_KEY = "goraschet_pwa_hidden_at_v1";
 export const PWA_LOCK_NOW_EVENT = "goraschet:pwa-lock-now";
 export const PWA_LOCK_CHANGED_EVENT = "goraschet:pwa-lock-changed";
 export const PWA_LOCK_MAX_ATTEMPTS = 5;
-export const PWA_LOCK_DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+export const PWA_LOCK_DEFAULT_TIMEOUT_MS = 0;
+export const PWA_LOCK_TIMEOUT_5M_MS = 5 * 60 * 1000;
 
 export interface PwaLockConfig {
   enabled: boolean;
@@ -133,7 +134,7 @@ export function loadPwaLockConfig(): PwaLockConfig | null {
       biometricEnabled: Boolean(parsed.biometricEnabled),
       credentialId: typeof parsed.credentialId === "string" ? parsed.credentialId : null,
       timeoutMs:
-        typeof parsed.timeoutMs === "number" && parsed.timeoutMs >= 30_000
+        typeof parsed.timeoutMs === "number" && (parsed.timeoutMs === 0 || parsed.timeoutMs >= 30_000)
           ? parsed.timeoutMs
           : PWA_LOCK_DEFAULT_TIMEOUT_MS,
       failedAttempts: typeof parsed.failedAttempts === "number" ? Math.max(0, parsed.failedAttempts) : 0,
@@ -199,6 +200,7 @@ export function shouldAutoLockAfterBackground(
   timeoutMs = PWA_LOCK_DEFAULT_TIMEOUT_MS,
 ): boolean {
   if (!hiddenAtMs || !Number.isFinite(hiddenAtMs)) return false;
+  if (timeoutMs <= 0) return true;
   return nowMs - hiddenAtMs >= timeoutMs;
 }
 

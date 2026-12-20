@@ -37,6 +37,7 @@ import { realizedProfit, formatBp } from "@/lib/money";
 import { CONTRACT_STATUS_LABEL, PAYMENT_KIND_LABEL } from "@/lib/contracts";
 import { formatPhone, waLink } from "@/lib/normalize";
 import { positionOf, PPM } from "@/lib/investors";
+import { formatLastEdited, getLastEdited } from "@/lib/lastEdited";
 import {
   deletePaymentAction,
   payoffAction,
@@ -128,6 +129,7 @@ export default async function ContractPage({
   const active = c.status === "ACTIVE";
   const canPay = active && canTakePayments(u) && cashboxes.length > 0;
   const canPayoff = active && s.remaining > 0 && cashboxes.length > 0;
+  const lastEditedLabel = formatLastEdited(await getLastEdited(u.orgId, "contract", c.id));
   const canCancel = active && canDelete(u);
   const receipt = sp.receipt ? c.payments.find((p) => p.id === sp.receipt) : null;
   const bindPay = (pid: string) => deletePaymentAction.bind(null, pid, c.id);
@@ -210,6 +212,9 @@ export default async function ContractPage({
               </Badge>
             )}
           </div>
+          {lastEditedLabel && (
+            <p className="mt-2 text-[11px] text-[#567164] dark:text-emerald-200/55">{lastEditedLabel}</p>
+          )}
         </div>
         <div className="grid grid-cols-2 divide-x divide-[#0f2d1e]/[0.07] border-t border-[#0f2d1e]/[0.07] dark:divide-emerald-400/15 dark:border-emerald-400/15">
           <div className="p-4">

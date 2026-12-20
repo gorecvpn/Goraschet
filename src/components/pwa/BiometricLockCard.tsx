@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Card, Field } from "@/components/ui";
 import { isInstalledPwa } from "@/lib/offlineSyncPure";
+import { playSuccessSound } from "@/lib/pwaFeedback";
 import {
   clearPwaLockConfig,
   createPinConfig,
@@ -11,6 +12,8 @@ import {
   isValidPin,
   loadPwaLockConfig,
   markSessionUnlocked,
+  PWA_LOCK_DEFAULT_TIMEOUT_MS,
+  PWA_LOCK_TIMEOUT_5M_MS,
   savePwaLockConfig,
   triggerLockNow,
   verifyPinAgainstConfig,
@@ -60,6 +63,7 @@ export function BiometricLockCard({ userEmail }: { userEmail: string }) {
       setConfig(cfg);
       setNewPin("");
       setConfirmPin("");
+      playSuccessSound();
       setMessage({ tone: "ok", text: "Защита по ПИН-коду включена. Теперь можно подключить Face ID / отпечаток." });
     } catch (err) {
       setMessage({ tone: "err", text: err instanceof Error ? err.message : "Ошибка сохранения ПИН-кода" });
@@ -83,6 +87,7 @@ export function BiometricLockCard({ userEmail }: { userEmail: string }) {
         const updated: PwaLockConfig = { ...config, biometricEnabled: true, credentialId: credId };
         savePwaLockConfig(updated);
         setConfig(updated);
+        playSuccessSound();
         setMessage({ tone: "ok", text: "Face ID / отпечаток подключён! Работает даже без интернета." });
       }
     } catch (err) {
@@ -131,7 +136,7 @@ export function BiometricLockCard({ userEmail }: { userEmail: string }) {
       }
     >
       <p className="muted mb-3 text-sm">
-        Быстрая разблокировка установленного приложения ГораСчёт по Face ID, отпечатку пальца или 4-значному ПИН-коду. Автоблокировка срабатывает при запуске и через 5 минут в фоне, работает онлайн и в авиарежиме.
+        Быстрая разблокировка установленного приложения ГораСчёт по Face ID, отпечатку пальца или 4-значному ПИН-коду. Автоблокировка срабатывает при каждом открытии приложения (или через 5 минут в фоне), работает онлайн и в авиарежиме.
       </p>
 
       {!isPwa ? (
@@ -183,6 +188,46 @@ export function BiometricLockCard({ userEmail }: { userEmail: string }) {
             <button type="button" onClick={() => triggerLockNow()} className="btn-sec btn-sm">
               Заблокировать сейчас
             </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="label">Когда запрашивать Face ID / ПИН-код</div>
+            <div className="inline-flex rounded-full bg-[#e6f3ec] p-1 text-xs dark:bg-emerald-950/70">
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: PwaLockConfig = { ...config, timeoutMs: PWA_LOCK_DEFAULT_TIMEOUT_MS };
+                  savePwaLockConfig(updated);
+                  setConfig(updated);
+                  setMessage({ tone: "ok", text: "Блокировка будет срабатывать при каждом открытии." });
+                }}
+                className={
+                  "rounded-full px-3 py-1.5 font-medium transition " +
+                  (config.timeoutMs === 0
+                    ? "bg-white text-[#0d2118] shadow-sm dark:bg-emerald-900/80 dark:text-white"
+                    : "text-[#567164] dark:text-emerald-200/70")
+                }
+              >
+                При каждом открытии
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: PwaLockConfig = { ...config, timeoutMs: PWA_LOCK_TIMEOUT_5M_MS };
+                  savePwaLockConfig(updated);
+                  setConfig(updated);
+                  setMessage({ tone: "ok", text: "Блокировка будет срабатывать через 5 минут в фоне." });
+                }}
+                className={
+                  "rounded-full px-3 py-1.5 font-medium transition " +
+                  (config.timeoutMs > 0
+                    ? "bg-white text-[#0d2118] shadow-sm dark:bg-emerald-900/80 dark:text-white"
+                    : "text-[#567164] dark:text-emerald-200/70")
+                }
+              >
+                Через 5 минут
+              </button>
+            </div>
           </div>
 
           <form onSubmit={(e) => void handleDisable(e)} className="flex max-w-sm flex-wrap items-end gap-2 pt-2 border-t border-[#0f2d1e]/[0.07] dark:border-emerald-400/10">

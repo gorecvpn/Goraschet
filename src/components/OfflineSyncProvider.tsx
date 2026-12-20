@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
+import { PWA_REFRESH_SNAPSHOT_EVENT } from "@/lib/pwaFeedback";
 import {
   listOfflineQueue,
   loadOfflineSnapshot,
@@ -26,7 +27,7 @@ import {
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v2";
+const PWA_CACHE_NAME = "goraschet-pwa-v3";
 
 async function warmOfflineShellCache(): Promise<void> {
   if (typeof caches === "undefined") return;
@@ -260,6 +261,10 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
       }
     };
 
+    const onPullRefresh = () => {
+      void refreshSnapshot(true);
+    };
+    window.addEventListener(PWA_REFRESH_SNAPSHOT_EVENT, onPullRefresh);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueChanged);
@@ -269,6 +274,7 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
     return () => {
       clearRetryTimer();
       if (warmupTimerRef.current) clearTimeout(warmupTimerRef.current);
+      window.removeEventListener(PWA_REFRESH_SNAPSHOT_EVENT, onPullRefresh);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueChanged);

@@ -3,6 +3,7 @@
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { addPaymentResultAction } from "@/app/(app)/contracts/actions";
+import { playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
 
 /**
  * Форма приёма оплаты с клиентской навигацией после ответа сервера.
@@ -37,6 +38,8 @@ export function PaymentSubmitForm({
           setError(res.error);
           return;
         }
+        playSuccessSound();
+        triggerHaptic(15);
         router.replace(res.redirect, { scroll: true });
         router.refresh();
         if (typeof window !== "undefined") {

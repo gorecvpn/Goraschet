@@ -25,6 +25,7 @@ import { updateClient, deleteClient } from "../actions";
 import { addContact } from "../../contracts/actions";
 import { clientReliability, GRADE_LABEL } from "@/lib/reports";
 import { debtorStatus } from "@/lib/debtors";
+import { formatLastEdited, getLastEdited } from "@/lib/lastEdited";
 
 function pluralContractsDat(n: number) {
   const mod10 = n % 10;
@@ -82,6 +83,7 @@ export default async function ClientPage({
           select: { id: true, name: true },
         })
       : undefined;
+  const lastEditedLabel = formatLastEdited(await getLastEdited(u.orgId, "client", c.id));
   const today = todayDate();
   const guarantorOf = await prisma.contract.findMany({
     where: { orgId: u.orgId, status: "ACTIVE", guarantors: { array_contains: [{ phone: c.phone }] } },
@@ -208,6 +210,9 @@ export default async function ClientPage({
               ? "по " + activeSt.length + " " + pluralContractsDat(activeSt.length)
               : "нет активных договоров"}
           </p>
+          {lastEditedLabel && (
+            <p className="mt-2 text-[11px] text-[#567164] dark:text-emerald-200/55">{lastEditedLabel}</p>
+          )}
         </div>
         <div className="grid grid-cols-2 divide-x divide-[#0f2d1e]/[0.07] border-t border-[#0f2d1e]/[0.07] dark:divide-emerald-400/15 dark:border-emerald-400/15">
           <div className="p-4">

@@ -286,3 +286,7 @@ body {
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 .sheet-up { animation: sheet-up .26s cubic-bezier(.2,.8,.2,1); }
 @media (prefers-reduced-motion: reduce) { .sheet-up { animation: none; } }
+
+@keyframes pwa-top-bar { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+.pwa-top-bar { animation: pwa-top-bar 240ms cubic-bezier(.2,.8,.2,1) forwards; }
+@media (prefers-reduced-motion: reduce) { .pwa-top-bar { animation: none; } }

@@ -1,5 +1,6 @@
 "use client";
 
+import { playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
@@ -331,6 +332,8 @@ export default function OfflinePage() {
         cashboxName: box?.name,
       });
       await enqueueOfflinePayment(op);
+      playSuccessSound();
+      triggerHaptic(15);
       void registerBackgroundSync();
       setPayAmountRub("");
       setPayComment("");

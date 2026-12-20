@@ -14,6 +14,7 @@ import {
   createPinConfig,
   isValidPin,
   PWA_LOCK_DEFAULT_TIMEOUT_MS,
+  PWA_LOCK_TIMEOUT_5M_MS,
   PWA_LOCK_MAX_ATTEMPTS,
   shouldAutoLockAfterBackground,
   shouldLockoutOnFailedAttempt,
@@ -144,8 +145,9 @@ describe("Feature 2: Biometric + 4-digit PIN lock", () => {
 
     const now = 1_700_000_000_000;
     expect(shouldAutoLockAfterBackground(null, now)).toBe(false);
-    expect(shouldAutoLockAfterBackground(now - 60_000, now, PWA_LOCK_DEFAULT_TIMEOUT_MS)).toBe(false);
-    expect(shouldAutoLockAfterBackground(now - PWA_LOCK_DEFAULT_TIMEOUT_MS, now, PWA_LOCK_DEFAULT_TIMEOUT_MS)).toBe(true);
+    expect(shouldAutoLockAfterBackground(now - 1000, now, PWA_LOCK_DEFAULT_TIMEOUT_MS)).toBe(true);
+    expect(shouldAutoLockAfterBackground(now - 60_000, now, PWA_LOCK_TIMEOUT_5M_MS)).toBe(false);
+    expect(shouldAutoLockAfterBackground(now - PWA_LOCK_TIMEOUT_5M_MS, now, PWA_LOCK_TIMEOUT_5M_MS)).toBe(true);
   });
 
   it("compares strings in constant time", () => {
@@ -160,7 +162,7 @@ describe("Feature 3: Service Worker, Cache-Control & Logout invariants", () => {
 
   it("sw.js handles push, notificationclick, SKIP_WAITING, and conditional skipWaiting", () => {
     const sw = readFileSync(join(root, "public/sw.js"), "utf8");
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v2"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v3"');
     expect(sw).toContain('self.addEventListener("push"');
     expect(sw).toContain('self.addEventListener("notificationclick"');
     expect(sw).toContain('event.data.type === "SKIP_WAITING"');

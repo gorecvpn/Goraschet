@@ -35,6 +35,7 @@ export const NAV: NavItem[] = [
   { href: "/developer", label: "API", icon: "⌘", roles: ["OWNER"], group: "Настройки" },
   { href: "/audit", label: "Журнал действий", icon: "≡", roles: ["OWNER"], group: "Настройки" },
   { href: "/export", label: "Выгрузка и импорт", icon: "⇵", roles: ["OWNER"], group: "Настройки" },
+  { href: "/about", label: "О приложении", icon: "ℹ", group: "Настройки" },
 ];
 
 export function navFor(role: Role) {
