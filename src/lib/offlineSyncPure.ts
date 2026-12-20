@@ -292,3 +292,34 @@ export function isInstalledPwa(): boolean {
   if (typeof window === "undefined") return false;
   return detectInstalledPwa(window as unknown as PwaDisplayEnv);
 }
+
+export interface BackoffOptions {
+  baseMs?: number;
+  maxMs?: number;
+  jitterRatio?: number;
+  random?: () => number;
+}
+
+/**
+ * Экспоненциальная задержка с джиттером для повторных попыток синхронизации на нестабильной мобильной сети.
+ */
+export function computeRetryBackoffMs(attempt: number, options: BackoffOptions = {}): number {
+  const baseMs = Math.max(250, options.baseMs ?? 2000);
+  const maxMs = Math.max(baseMs, options.maxMs ?? 60_000);
+  const jitterRatio = Math.min(0.5, Math.max(0, options.jitterRatio ?? 0.25));
+  const rnd = options.random ?? Math.random;
+
+  const safeAttempt = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
+  const raw = Math.min(maxMs, baseMs * Math.pow(2, safeAttempt));
+  const factor = 1 + (rnd() * 2 - 1) * jitterRatio;
+  return Math.round(Math.min(maxMs, Math.max(baseMs * 0.5, raw * factor)));
+}
+
+/**
+ * Извлекает уникальные пути /_next/static/... (JS/CSS чанки) из HTML-страницы /offline
+ * для гарантированного прекэширования в Service Worker до ухода в авиарежим.
+ */
+export function extractNextStaticAssets(html: string): string[] {
+  const matches = html.match(/\/_next\/static\/[^"'\s<>)]+/g) ?? [];
+  return Array.from(new Set(matches));
+}

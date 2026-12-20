@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   applyPendingPaymentsToCashboxes,
   applyPendingPaymentsToContracts,
+  computeRetryBackoffMs,
   createOfflinePaymentOp,
+  extractNextStaticAssets,
   dedupeQueueByOpId,
   detectInstalledPwa,
   reconcileSyncResults,
@@ -198,5 +200,38 @@ describe("Offline Murabaha calculator math", () => {
     expect(res.financed).toBe(4600000);
     expect(res.monthly).toBe(766700);
     expect(res.lastPayment).toBe(766500);
+  });
+});
+
+describe("Exponential backoff with jitter", () => {
+  it("grows exponentially and caps at maxMs", () => {
+    const fixedMid = () => 0.5;
+    expect(computeRetryBackoffMs(0, { baseMs: 2000, maxMs: 60_000, random: fixedMid })).toBe(2000);
+    expect(computeRetryBackoffMs(1, { baseMs: 2000, maxMs: 60_000, random: fixedMid })).toBe(4000);
+    expect(computeRetryBackoffMs(2, { baseMs: 2000, maxMs: 60_000, random: fixedMid })).toBe(8000);
+    expect(computeRetryBackoffMs(10, { baseMs: 2000, maxMs: 60_000, random: fixedMid })).toBe(60_000);
+  });
+
+  it("applies bounded jitter around base backoff", () => {
+    const min = computeRetryBackoffMs(1, { baseMs: 2000, maxMs: 60_000, jitterRatio: 0.25, random: () => 0 });
+    const max = computeRetryBackoffMs(1, { baseMs: 2000, maxMs: 60_000, jitterRatio: 0.25, random: () => 1 });
+    expect(min).toBe(3000);
+    expect(max).toBe(5000);
+  });
+});
+
+describe("Service worker /offline HTML static asset extraction", () => {
+  it("extracts unique /_next/static JS and CSS assets from rendered HTML", () => {
+    const html = `
+      <link rel="stylesheet" href="/_next/static/css/abc123.css"/>
+      <script src="/_next/static/chunks/webpack-111.js"></script>
+      <script src="/_next/static/chunks/app/offline/page-222.js"></script>
+      <script src="/_next/static/chunks/webpack-111.js"></script>
+    `;
+    expect(extractNextStaticAssets(html)).toEqual([
+      "/_next/static/css/abc123.css",
+      "/_next/static/chunks/webpack-111.js",
+      "/_next/static/chunks/app/offline/page-222.js",
+    ]);
   });
 });

@@ -10,6 +10,9 @@ const SNAPSHOT_KEY = "current";
 export const OFFLINE_QUEUE_EVENT = "goraschet:offline-queue-changed";
 export const OFFLINE_LAST_SYNC_STORAGE_KEY = "goraschet_offline_last_sync_ts";
 export const OFFLINE_LAST_ORG_STORAGE_KEY = "goraschet_offline_last_org_id";
+export const OFFLINE_SNAPSHOT_ETAG_KEY = "goraschet_offline_snapshot_etag";
+const SYNC_LOCK_NAME = "goraschet-offline-sync";
+const SYNC_LOCK_LS_KEY = "goraschet_offline_sync_lock";
 
 function hasIndexedDB(): boolean {
   return typeof window !== "undefined" && typeof indexedDB !== "undefined";
@@ -157,6 +160,8 @@ export async function clearOfflineData(): Promise<void> {
   try {
     localStorage.removeItem(OFFLINE_LAST_SYNC_STORAGE_KEY);
     localStorage.removeItem(OFFLINE_LAST_ORG_STORAGE_KEY);
+    localStorage.removeItem(OFFLINE_SNAPSHOT_ETAG_KEY);
+    localStorage.removeItem(SYNC_LOCK_LS_KEY);
   } catch {
     // ignore
   }
@@ -171,4 +176,72 @@ export async function clearOfflineData(): Promise<void> {
   });
   db.close();
   notifyOfflineQueueChanged();
+}
+
+/**
+ * Межвкладочная блокировка синхронизации (Web Locks API + fallback через localStorage для iOS Safari).
+ * Если другая вкладка уже синхронизирует очередь — возвращает null без параллельного POST.
+ */
+export async function withCrossTabSyncLock<T>(fn: () => Promise<T>): Promise<T | null> {
+  if (typeof navigator !== "undefined") {
+    const navLocks = (navigator as unknown as {
+      locks?: {
+        request: <R>(
+          name: string,
+          options: { ifAvailable?: boolean },
+          cb: (lock: unknown) => Promise<R>,
+        ) => Promise<R>;
+      };
+    }).locks;
+
+    if (navLocks && typeof navLocks.request === "function") {
+      return navLocks.request(SYNC_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+        if (!lock) return null;
+        return fn();
+      });
+    }
+  }
+
+  // Fallback через localStorage с TTL 30 секунд
+  const owner = "lock-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+  const now = Date.now();
+  try {
+    const raw = localStorage.getItem(SYNC_LOCK_LS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { exp?: number };
+      if (parsed.exp && parsed.exp > now) return null;
+    }
+    localStorage.setItem(SYNC_LOCK_LS_KEY, JSON.stringify({ owner, exp: now + 30_000 }));
+  } catch {
+    // если localStorage недоступен — выполняем без блокировки
+  }
+
+  try {
+    return await fn();
+  } finally {
+    try {
+      const raw = localStorage.getItem(SYNC_LOCK_LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { owner?: string };
+        if (parsed.owner === owner) localStorage.removeItem(SYNC_LOCK_LS_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/** Безопасная регистрация Background Sync (с тихим fallback для iOS Safari). */
+export async function registerBackgroundSync(): Promise<void> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    const reg = (await navigator.serviceWorker.ready) as ServiceWorkerRegistration & {
+      sync?: { register: (tag: string) => Promise<void> };
+    };
+    if (reg.sync && typeof reg.sync.register === "function") {
+      await reg.sync.register(SYNC_LOCK_NAME);
+    }
+  } catch {
+    // Background Sync не поддерживается или отклонён — остаётся online-событие и backoff
+  }
 }

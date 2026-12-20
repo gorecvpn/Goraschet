@@ -1,13 +1,31 @@
-// ГораСчёт PWA Service Worker: кэширует оболочку /offline и статику, не кэширует /api/*.
+// ГораСчёт PWA Service Worker:
+// 1) При установке прекэширует /offline И все его /_next/static/* JS/CSS чанки (работает в авиарежиме с 1-го запуска).
+// 2) Поддерживает Background Sync ("goraschet-offline-sync") для досылки очереди оплат.
+// 3) Никогда не кэширует /api/* и не-GET запросы.
 const CACHE = "goraschet-pwa-v1";
-const PRECACHE = ["/offline", "/manifest.webmanifest", "/icon.svg"];
+const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg"];
+
+async function precacheOfflineShell(cache) {
+  await Promise.allSettled(BASE_PRECACHE.map((url) => cache.add(url)));
+  try {
+    const res = await fetch("/offline", { cache: "reload", credentials: "same-origin" });
+    if (!res || !res.ok) return;
+    await cache.put("/offline", res.clone());
+    const html = await res.text();
+    const assets = Array.from(new Set(html.match(/\/_next\/static\/[^"'\s<>)]+/g) || []));
+    await Promise.allSettled(
+      assets.map(async (assetUrl) => {
+        const hit = await cache.match(assetUrl);
+        if (!hit) await cache.add(assetUrl);
+      }),
+    );
+  } catch {
+    // если сеть пропала во время установки — попробуем при следующей навигации
+  }
+}
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      Promise.allSettled(PRECACHE.map((url) => cache.add(url))),
-    ),
-  );
+  event.waitUntil(caches.open(CACHE).then((cache) => precacheOfflineShell(cache)));
   self.skipWaiting();
 });
 
@@ -24,6 +42,18 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+self.addEventListener("sync", (event) => {
+  if (event.tag === "goraschet-offline-sync") {
+    event.waitUntil(
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          client.postMessage({ type: "GORASCHET_SYNC_NOW" });
+        }
+      }),
+    );
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -32,7 +62,6 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Неизменяемая статика Next.js, иконки и манифест — cache-first.
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
@@ -55,7 +84,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Навигация — network-first, при обрыве связи открываем закэшированный /offline.
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)

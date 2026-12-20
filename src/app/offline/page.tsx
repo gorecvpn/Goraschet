@@ -9,7 +9,9 @@ import {
   loadOfflineSnapshot,
   markOfflineOpError,
   OFFLINE_QUEUE_EVENT,
+  registerBackgroundSync,
   removeOfflineOps,
+  withCrossTabSyncLock,
   resetOfflineOpToPending,
   saveOfflineSnapshot,
 } from "@/lib/offlineDb";
@@ -242,6 +244,7 @@ export default function OfflinePage() {
     setSyncing(true);
     setNotice(null);
     try {
+      const locked = await withCrossTabSyncLock(async () => {
       const res = await fetch("/api/offline/sync", {
         method: "POST",
         credentials: "same-origin",
@@ -277,6 +280,13 @@ export default function OfflinePage() {
         }
       }
       await reloadLocal();
+      return summary;
+      });
+      if (!locked) {
+        setNotice({ kind: "ok", text: "Синхронизация уже выполняется в другом окне." });
+        return;
+      }
+      const summary = locked;
       if (summary.errorCount > 0) {
         setNotice({
           kind: "err",
@@ -320,6 +330,7 @@ export default function OfflinePage() {
         cashboxName: box?.name,
       });
       await enqueueOfflinePayment(op);
+      void registerBackgroundSync();
       setPayAmountRub("");
       setPayComment("");
       await reloadLocal();

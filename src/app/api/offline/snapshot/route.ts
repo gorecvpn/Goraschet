@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -10,9 +11,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Компактный офлайн-снимок операционных данных для IndexedDB на устройстве.
+ * Поддерживает ETag / 304 Not Modified для экономии мобильного трафика.
  * СТРОГО БЕЗ паспортных данных, адресов, фото, дат рождения и учётных данных.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const u = await getCurrentUser();
   if (!u) {
     return NextResponse.json({ error: "Необходима авторизация" }, { status: 401, headers: { "Cache-Control": "no-store" } });
@@ -79,11 +81,10 @@ export async function GET() {
     : [];
   const balanceByBox = new Map(sums.map((s) => [s.cashboxId, s._sum.amount ?? 0]));
 
-  const payload: OfflineSnapshot = {
+  const coreData = {
     orgId: u.orgId,
     orgName: u.org.name,
     canTakePayments: canTakePayments(u),
-    syncedAt: new Date().toISOString(),
     clients: clients.map((c) => ({
       id: c.id,
       fullName: c.fullName,
@@ -132,5 +133,27 @@ export async function GET() {
     })),
   };
 
-  return NextResponse.json(payload, { headers: { "Cache-Control": "no-store" } });
+  const etag = '"' + createHash("sha256").update(JSON.stringify(coreData)).digest("base64url").slice(0, 32) + '"';
+  const ifNoneMatch = req.headers.get("if-none-match");
+  if (ifNoneMatch && ifNoneMatch.replace(/^W\//, "") === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        "Cache-Control": "no-cache",
+      },
+    });
+  }
+
+  const payload: OfflineSnapshot = {
+    ...coreData,
+    syncedAt: new Date().toISOString(),
+  };
+
+  return NextResponse.json(payload, {
+    headers: {
+      ETag: etag,
+      "Cache-Control": "no-cache",
+    },
+  });
 }
