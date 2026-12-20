@@ -1,7 +1,7 @@
 "use server";
 import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
-import { audit } from "@/lib/audit";
+import { audit, diffFields } from "@/lib/audit";
 import { hashPassword, verifyPassword, currentSessionTokenHash } from "@/lib/auth";
 import { str, opt, int, percent, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
@@ -44,13 +44,32 @@ export async function saveTariff(id: string | null, fd: FormData) {
     await prisma.$transaction(async (tx) => {
       if (data.isDefault) await tx.tariff.updateMany({ where: { orgId: u.orgId }, data: { isDefault: false } });
       if (id) {
-        await tx.tariff.findFirstOrThrow({ where: { id, orgId: u.orgId } });
+        const before = await tx.tariff.findFirstOrThrow({ where: { id, orgId: u.orgId } });
         await tx.tariff.update({ where: { id }, data });
+        const changes = diffFields(before, data, [
+          "name",
+          "minMonths",
+          "maxMonths",
+          "markupBp",
+          "base",
+          "minDownBp",
+          "isDefault",
+          "allowOverride",
+          "active",
+        ]);
+        await audit(
+          u,
+          "tariff.update",
+          "tariff",
+          id,
+          { name: data.name, ...(Object.keys(changes).length ? { changes } : {}) } as unknown as Parameters<typeof audit>[4],
+          tx,
+        );
       } else {
-        await tx.tariff.create({ data: { ...data, orgId: u.orgId } });
+        const created = await tx.tariff.create({ data: { ...data, orgId: u.orgId } });
+        await audit(u, "tariff.create", "tariff", created.id, data, tx);
       }
     });
-    await audit(u, "tariff.update", "tariff", id, data);
   }, { roles: ["OWNER"], ok: "Тариф сохранён" });
 }
 
@@ -60,7 +79,14 @@ export async function deleteTariff(id: string) {
     const count = await prisma.tariff.count({ where: { orgId: u.orgId } });
     if (count <= 1) throw new Error("Нельзя удалить единственный тариф наценки");
     await prisma.tariff.delete({ where: { id: t.id } });
-    await audit(u, "tariff.delete", "tariff", t.id, { name: t.name });
+    await audit(u, "tariff.delete", "tariff", t.id, {
+      name: t.name,
+      minMonths: t.minMonths,
+      maxMonths: t.maxMonths,
+      markupBp: t.markupBp,
+      base: t.base,
+      minDownBp: t.minDownBp,
+    });
   }, { roles: ["OWNER"], ok: "Тариф удалён" });
 }
 

@@ -5,6 +5,10 @@ import { sanitizeBackup } from "./backup";
 export const BACKUP_FORMATS = ["JSON", "EXCEL", "1C"] as const;
 export type BackupFormat = (typeof BACKUP_FORMATS)[number];
 export const BACKUP_FORMAT_LABELS: Record<BackupFormat, string> = { JSON: "JSON", EXCEL: "Excel", "1C": "1С" };
+/** Максимум строк на один лист Excel (защита от OOM при росте базы). */
+export const MAX_EXCEL_ROWS_PER_SHEET = 50_000;
+/** Максимум записей в одном разделе 1С XML (защита от чрезмерного размера). */
+export const MAX_1C_ROWS = 100_000;
 
 /** "JSON,excel, 1с" -> ["JSON","EXCEL","1C"]; пусто/мусор -> ["JSON"]. */
 export function parseBackupFormats(input: unknown): BackupFormat[] {
@@ -102,11 +106,16 @@ function balances(cashboxes: Row[], txs: Row[]) {
 }
 
 /** Многостраничная книга Excel с данными компании (без секретов). */
-export async function buildOrgBackupExcelBuffer(snapshot: unknown): Promise<Buffer> {
+export async function buildOrgBackupExcelBuffer(
+  snapshot: unknown,
+  opts?: { maxRowsPerSheet?: number },
+): Promise<Buffer> {
+  const maxRows = Math.max(1, opts?.maxRowsPerSheet ?? MAX_EXCEL_ROWS_PER_SHEET);
   const d = prep(snapshot);
   const wb = new ExcelJS.Workbook();
   wb.creator = "ГораСчёт";
   wb.created = d.exportedAt;
+  const truncated: string[] = [];
   const sheet = (name: string, cols: { header: string; width: number; money?: boolean }[], rows: unknown[][]) => {
     const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
     ws.columns = cols.map((c) => ({ header: c.header, width: c.width }));
@@ -114,11 +123,16 @@ export async function buildOrgBackupExcelBuffer(snapshot: unknown): Promise<Buff
     h.font = { bold: true };
     h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F5EC" } };
     h.alignment = { vertical: "middle", wrapText: true };
-    for (const r of rows) ws.addRow(r.map(safeCell));
+    const limited = rows.length > maxRows ? rows.slice(0, maxRows) : rows;
+    if (rows.length > maxRows) {
+      truncated.push(`${name} (показано ${maxRows} из ${rows.length})`);
+    }
+    for (const r of limited) ws.addRow(r.map(safeCell));
     cols.forEach((c, i) => { if (c.money) ws.getColumn(i + 1).numFmt = "#,##0.00"; });
+    return ws;
   };
   const bal = balances(d.cashboxes, d.txs);
-  sheet("Сводка", [{ header: "Показатель", width: 32 }, { header: "Значение", width: 40 }], [
+  const summaryWs = sheet("Сводка", [{ header: "Показатель", width: 32 }, { header: "Значение", width: 48 }], [
     ["Компания", str(d.org.name)], ["Код компании", str(d.org.code)], ["Дата выгрузки (МСК)", mskDate(d.exportedAt, true)],
     ["Клиентов", d.clients.length], ["Договоров", d.contracts.length], ["Платежей", d.payments.length], ["Касс", d.cashboxes.length],
     ["Инвесторов", d.investors.length], ["Товаров", d.products.length], ["Расходов", d.expenses.length],
@@ -165,6 +179,9 @@ export async function buildOrgBackupExcelBuffer(snapshot: unknown): Promise<Buff
     d.products.map((p) => [str(p.name), str(p.sku), rub(p.purchasePrice), rub(p.price), p.stock ?? "", p.active === false ? "Нет" : "Да"]));
   sheet("Расходы", [{ header: "Дата", width: 12 }, { header: "Категория", width: 22 }, { header: "Сумма", width: 14, money: true }, { header: "Касса", width: 22 }, { header: "Комментарий", width: 40 }],
     d.expenses.map((t) => [mskDate(toDate(t.date)), str(t.category), rub(t.amount), d.cashName.get(str(t.cashboxId)) ?? "", str(t.note)]));
+  if (truncated.length > 0) {
+    summaryWs.addRow(safeCell("Ограничение строк Excel") ? ["Ограничение строк Excel", "Обрезаны листы: " + truncated.join("; ") + ". Полная выгрузка доступна в формате JSON."] : []);
+  }
   const ab = await wb.xlsx.writeBuffer();
   return Buffer.from(ab as ArrayBuffer);
 }
@@ -175,8 +192,10 @@ export function xmlEscape(v: unknown): string {
 const money = (v: unknown) => (typeof v === "number" ? (Math.round(v) / 100).toFixed(2) : "0.00");
 
 /** XML для обмена с 1С:Предприятие (CommerceML 2.05, КоммерческаяИнформация). Без секретов. */
-export function buildOrgBackup1cBuffer(snapshot: unknown): Buffer {
+export function buildOrgBackup1cBuffer(snapshot: unknown, opts?: { maxRows?: number }): Buffer {
+  const maxRows = Math.max(1, opts?.maxRows ?? MAX_1C_ROWS);
   const d = prep(snapshot);
+  const cap = <T>(arr: T[]): T[] => (arr.length > maxRows ? arr.slice(0, maxRows) : arr);
   const e = xmlEscape;
   const L: string[] = [];
   const t = (tag: string, v: unknown) => "<" + tag + ">" + e(v) + "</" + tag + ">";
@@ -185,18 +204,18 @@ export function buildOrgBackup1cBuffer(snapshot: unknown): Buffer {
   L.push('<КоммерческаяИнформация ВерсияСхемы="2.05" ДатаФормирования="' + e(d.exportedAt.toISOString().slice(0, 19)) + '" Источник="ГораСчёт">');
   L.push("<Владелец>" + t("Ид", d.org.id) + t("Наименование", d.org.name) + t("Код", d.org.code) + t("Телефон", d.org.phone) + "</Владелец>");
   L.push("<Контрагенты>");
-  for (const c of d.clients) L.push("<Контрагент>" + t("Ид", c.id) + t("Наименование", c.fullName) + t("ПолноеНаименование", c.fullName) + t("Роль", "Покупатель") + "<Контакты>" + phone(c.phone) + phone(c.phone2) + "</Контакты>" + (c.address ? "<АдресРегистрации>" + t("Представление", c.address) + "</АдресРегистрации>" : "") + t("Комментарий", c.notes) + "</Контрагент>");
-  for (const i of d.investors) L.push("<Контрагент>" + t("Ид", i.id) + t("Наименование", i.name) + t("Роль", "Инвестор") + "<Контакты>" + phone(i.phone) + "</Контакты>" + t("ДоляПрибыли", ((Number(i.profitShareBp) || 0) / 100).toFixed(2)) + t("Комментарий", i.notes) + "</Контрагент>");
+  for (const c of cap(d.clients)) L.push("<Контрагент>" + t("Ид", c.id) + t("Наименование", c.fullName) + t("ПолноеНаименование", c.fullName) + t("Роль", "Покупатель") + "<Контакты>" + phone(c.phone) + phone(c.phone2) + "</Контакты>" + (c.address ? "<АдресРегистрации>" + t("Представление", c.address) + "</АдресРегистрации>" : "") + t("Комментарий", c.notes) + "</Контрагент>");
+  for (const i of cap(d.investors)) L.push("<Контрагент>" + t("Ид", i.id) + t("Наименование", i.name) + t("Роль", "Инвестор") + "<Контакты>" + phone(i.phone) + "</Контакты>" + t("ДоляПрибыли", ((Number(i.profitShareBp) || 0) / 100).toFixed(2)) + t("Комментарий", i.notes) + "</Контрагент>");
   L.push("</Контрагенты>");
   L.push("<Договоры>");
-  for (const c of d.contracts) L.push("<Договор>" + t("Ид", c.id) + t("Номер", c.number) + t("Дата", isoDay(toDate(c.startDate))) + t("ИдКонтрагента", c.clientId) + t("Контрагент", d.clientName.get(str(c.clientId))) + t("ВидДоговора", "Рассрочка") + t("Товар", c.productName) + t("Валюта", "RUB") + t("ЦенаЗакупки", money(c.purchasePrice)) + t("Наценка", money(c.markup)) + t("Сумма", money(c.total)) + t("ПервыйВзнос", money(c.downPayment)) + t("СрокМесяцев", c.termMonths) + t("Статус", STATUS[str(c.status)] ?? c.status) + "</Договор>");
+  for (const c of cap(d.contracts)) L.push("<Договор>" + t("Ид", c.id) + t("Номер", c.number) + t("Дата", isoDay(toDate(c.startDate))) + t("ИдКонтрагента", c.clientId) + t("Контрагент", d.clientName.get(str(c.clientId))) + t("ВидДоговора", "Рассрочка") + t("Товар", c.productName) + t("Валюта", "RUB") + t("ЦенаЗакупки", money(c.purchasePrice)) + t("Наценка", money(c.markup)) + t("Сумма", money(c.total)) + t("ПервыйВзнос", money(c.downPayment)) + t("СрокМесяцев", c.termMonths) + t("Статус", STATUS[str(c.status)] ?? c.status) + "</Договор>");
   L.push("</Договоры>");
   L.push("<Документы>");
-  for (const p of d.payments) L.push("<Документ>" + t("Ид", p.id) + t("ХозОперация", "Поступление оплаты") + t("Дата", isoDay(toDate(p.date))) + t("Номер", "П-" + str(p.id).slice(-8)) + t("Валюта", "RUB") + t("Сумма", money(p.amount)) + t("НомерДоговора", d.contractNo.get(str(p.contractId))) + t("Касса", d.cashName.get(str(p.cashboxId))) + t("Комментарий", p.note) + "</Документ>");
-  for (const x of d.txs) L.push("<Документ>" + t("Ид", x.id) + t("ХозОперация", INCOME_TX.has(str(x.type)) ? "Приходный кассовый ордер" : "Расходный кассовый ордер") + t("ВидОперации", TX[str(x.type)] ?? x.type) + t("Дата", isoDay(toDate(x.date))) + t("Номер", "К-" + str(x.id).slice(-8)) + t("Валюта", "RUB") + t("Сумма", money(x.amount)) + t("Касса", d.cashName.get(str(x.cashboxId))) + t("Категория", x.category) + t("Комментарий", x.note) + "</Документ>");
+  for (const p of cap(d.payments)) L.push("<Документ>" + t("Ид", p.id) + t("ХозОперация", "Поступление оплаты") + t("Дата", isoDay(toDate(p.date))) + t("Номер", "П-" + str(p.id).slice(-8)) + t("Валюта", "RUB") + t("Сумма", money(p.amount)) + t("НомерДоговора", d.contractNo.get(str(p.contractId))) + t("Касса", d.cashName.get(str(p.cashboxId))) + t("Комментарий", p.note) + "</Документ>");
+  for (const x of cap(d.txs)) L.push("<Документ>" + t("Ид", x.id) + t("ХозОперация", INCOME_TX.has(str(x.type)) ? "Приходный кассовый ордер" : "Расходный кассовый ордер") + t("ВидОперации", TX[str(x.type)] ?? x.type) + t("Дата", isoDay(toDate(x.date))) + t("Номер", "К-" + str(x.id).slice(-8)) + t("Валюта", "RUB") + t("Сумма", money(x.amount)) + t("Касса", d.cashName.get(str(x.cashboxId))) + t("Категория", x.category) + t("Комментарий", x.note) + "</Документ>");
   L.push("</Документы>");
   L.push("<Каталог>" + t("Ид", "goraschet-catalog") + t("Наименование", "Товары") + "<Номенклатура>");
-  for (const p of d.products) L.push("<Товар>" + t("Ид", p.id) + t("Артикул", p.sku) + t("Наименование", p.name) + t("БазоваяЕдиница", "шт") + t("ЦенаЗакупки", money(p.purchasePrice)) + t("Цена", money(p.price)) + t("Количество", p.stock ?? "") + "</Товар>");
+  for (const p of cap(d.products)) L.push("<Товар>" + t("Ид", p.id) + t("Артикул", p.sku) + t("Наименование", p.name) + t("БазоваяЕдиница", "шт") + t("ЦенаЗакупки", money(p.purchasePrice)) + t("Цена", money(p.price)) + t("Количество", p.stock ?? "") + "</Товар>");
   L.push("</Номенклатура></Каталог>");
   L.push("</КоммерческаяИнформация>");
   return Buffer.from(L.join("\n"), "utf8");

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { contractScope } from "@/lib/access";
+import { clientScope, contractScope } from "@/lib/access";
 import { PageHeader, Card, Empty, Badge, Stat } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -34,7 +34,8 @@ export default async function RemindersPage({
   const sp = await searchParams;
   const u = await requireUser(["OWNER", "MANAGER"]);
 
-  const [contracts, logs] = await Promise.all([
+  const isRestrictedManager = u.role === "MANAGER" && !u.seeAllClients;
+  const [contracts, scopedContractIds] = await Promise.all([
     prisma.contract.findMany({
       where: { orgId: u.orgId, status: "ACTIVE", ...contractScope(u) },
       include: {
@@ -47,12 +48,22 @@ export default async function RemindersPage({
         },
       },
     }),
-    prisma.paymentReminderLog.findMany({
-      where: { orgId: u.orgId },
-      orderBy: { sentAt: "desc" },
-      take: 50,
-    }),
+    isRestrictedManager
+      ? prisma.contract.findMany({ where: contractScope(u), select: { id: true } }).then((list) => list.map((x) => x.id))
+      : Promise.resolve(null),
   ]);
+
+  const logs =
+    scopedContractIds && scopedContractIds.length === 0
+      ? []
+      : await prisma.paymentReminderLog.findMany({
+          where: {
+            orgId: u.orgId,
+            ...(scopedContractIds ? { contractId: { in: scopedContractIds } } : {}),
+          },
+          orderBy: { sentAt: "desc" },
+          take: 50,
+        });
 
   const dueItems = buildDueReminderItems({
     org: u.org,
@@ -70,13 +81,13 @@ export default async function RemindersPage({
   const [logClients, logContracts] = await Promise.all([
     clientIds.length
       ? prisma.client.findMany({
-          where: { id: { in: clientIds }, orgId: u.orgId },
+          where: { id: { in: clientIds }, ...clientScope(u) },
           select: { id: true, fullName: true },
         })
       : Promise.resolve([]),
     contractIds.length
       ? prisma.contract.findMany({
-          where: { id: { in: contractIds }, orgId: u.orgId },
+          where: { id: { in: contractIds }, ...contractScope(u) },
           select: { id: true, number: true, productName: true },
         })
       : Promise.resolve([]),

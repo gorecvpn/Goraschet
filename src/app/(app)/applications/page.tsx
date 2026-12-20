@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { applicationScope } from "@/lib/access";
 import { PageHeader } from "@/components/ui";
 import { Flash } from "@/components/Flash";
 import { ApplicationsList, type ApplicationRow } from "@/components/lists/ApplicationsList";
@@ -30,7 +31,7 @@ export default async function ApplicationsPage({
   const u = await requireUser(["OWNER", "MANAGER"]);
 
   const apps = await prisma.application.findMany({
-    where: { orgId: u.orgId },
+    where: applicationScope(u),
     orderBy: { createdAt: "desc" },
     take: 500,
   });

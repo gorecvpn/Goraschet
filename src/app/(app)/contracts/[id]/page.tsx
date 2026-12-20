@@ -17,6 +17,8 @@ import { Modal } from "@/components/Modal";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ReminderActions } from "@/components/ReminderActions";
+import { ContractMessageTemplates } from "@/components/ContractMessageTemplates";
+import { buildClientMessageTemplates } from "@/lib/clientMessageTemplates";
 import { PayAmount } from "@/components/PayAmount";
 import { PaymentSubmitForm } from "@/components/PaymentSubmitForm";
 import { Avatar, ListCard, ListEmpty, ListRowLink } from "@/components/lists/ListKit";
@@ -565,8 +567,29 @@ export default async function ContractPage({
     </div>
   );
 
+  const messageTemplates = buildClientMessageTemplates({
+    clientFullName: c.client.fullName,
+    clientPhone: c.client.phone,
+    contractNumber: u.org.contractPrefix + c.number,
+    productName: c.productName,
+    total: c.total,
+    downPayment: c.downPayment,
+    termMonths: c.termMonths,
+    firstDueDateLabel: formatDate(c.firstDueDate),
+    nextPaymentAmount: nextAmount,
+    nextPaymentDateLabel: s.nextDue ? formatDate(s.nextDue.dueDate) : "",
+    overdueAmount: s.overdueAmount,
+    remaining: s.remaining,
+    companyName: u.org.name,
+  });
+
   const workTab = (
     <div className="space-y-3.5">
+      <ContractMessageTemplates
+        templates={messageTemplates}
+        clientPhone={c.client.phone}
+        defaultId={s.overdueAmount > 0 ? "gentle_overdue" : "payment_reminder"}
+      />
       {active && nextReminder && (u.role === "OWNER" || u.role === "MANAGER") && (
         <Card title="Напомнить клиенту о платеже">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">

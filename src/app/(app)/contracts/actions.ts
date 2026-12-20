@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { act, errorMessage, withParam } from "@/lib/action";
-import { audit } from "@/lib/audit";
+import { audit, diffFields } from "@/lib/audit";
 import { str, opt, money, optMoney, percent, int, date, bool, optDate } from "@/lib/form";
 import { calcContract, generateSchedule, overdueInfo, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { autoFundContract } from "@/lib/funding";
@@ -152,8 +152,19 @@ async function createContractCore(u: Awaited<ReturnType<typeof requireUser>>, fd
 
 export async function updateContractInfo(id: string, fd: FormData) {
   return act("/contracts/" + id, async (u) => {
-    const c = await prisma.contract.findFirstOrThrow({ where: { id, ...contractScope(u) } });
-    const data: Prisma.ContractUpdateInput = { productDetails: opt(fd, "productDetails"), notes: opt(fd, "notes"), guarantors: guarantorsFrom(fd) };
+    const c = await prisma.contract.findFirstOrThrow({
+      where: { id, ...contractScope(u) },
+      include: { client: { select: { fullName: true } } },
+    });
+    const nextProductDetails = opt(fd, "productDetails");
+    const nextNotes = opt(fd, "notes");
+    const nextGuarantors = guarantorsFrom(fd);
+    const data: Prisma.ContractUpdateInput = { productDetails: nextProductDetails, notes: nextNotes, guarantors: nextGuarantors };
+    const afterSnap: Record<string, unknown> = {
+      productDetails: nextProductDetails,
+      notes: nextNotes,
+      guarantors: nextGuarantors,
+    };
     if (u.role === "OWNER") {
       const managerId = opt(fd, "managerId");
       const investorId = opt(fd, "investorId");
@@ -161,16 +172,40 @@ export async function updateContractInfo(id: string, fd: FormData) {
       if (investorId && !(await prisma.investor.findFirst({ where: { id: investorId, orgId: u.orgId } }))) throw new Error("Инвестор недоступен");
       data.manager = managerId ? { connect: { id: managerId } } : { disconnect: true };
       data.investor = investorId ? { connect: { id: investorId } } : { disconnect: true };
-      if (opt(fd, "purchasePrice") != null) data.purchasePrice = money(fd, "purchasePrice");
+      afterSnap.managerId = managerId;
+      afterSnap.investorId = investorId;
+      if (opt(fd, "purchasePrice") != null) {
+        const nextPurchase = money(fd, "purchasePrice");
+        data.purchasePrice = nextPurchase;
+        afterSnap.purchasePrice = nextPurchase;
+      }
       if (fd.has("supplierId")) {
         const supplierId = opt(fd, "supplierId");
         if (supplierId) await prisma.supplier.findFirstOrThrow({ where: { id: supplierId, orgId: u.orgId } });
         data.supplier = supplierId ? { connect: { id: supplierId } } : { disconnect: true };
+        afterSnap.supplierId = supplierId;
       }
       if (investorId) await prisma.contractFunding.deleteMany({ where: { contractId: c.id } });
     }
+    const changes = diffFields(
+      {
+        productDetails: c.productDetails,
+        notes: c.notes,
+        guarantors: c.guarantors,
+        managerId: c.managerId,
+        investorId: c.investorId,
+        purchasePrice: c.purchasePrice,
+        supplierId: c.supplierId,
+      },
+      afterSnap,
+      ["productDetails", "notes", "guarantors", "managerId", "investorId", "purchasePrice", "supplierId"],
+    );
     await prisma.contract.update({ where: { id: c.id }, data });
-    await audit(u, "contract.update", "contract", c.id, { number: c.number });
+    await audit(u, "contract.update", "contract", c.id, {
+      number: c.number,
+      client: c.client.fullName,
+      ...(Object.keys(changes).length ? { changes } : {}),
+    } as Prisma.InputJsonValue);
   }, { roles: ["OWNER", "MANAGER"] });
 }
 

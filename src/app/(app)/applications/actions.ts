@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
+import { applicationScope } from "@/lib/access";
 import { str, opt, money, optMoney, int, percent } from "@/lib/form";
 import { createApplication, setApplicationStatus, clampTermMonths } from "@/lib/applications";
 import type { ApplicationStatus } from "@prisma/client";
@@ -38,6 +39,7 @@ export async function changeApplicationStatus(id: string, status: ApplicationSta
   return act(
     "/applications/" + id,
     async (u) => {
+      await prisma.application.findFirstOrThrow({ where: { id, ...applicationScope(u) } });
       await setApplicationStatus(u.orgId, id, status, opt(fd, "reason"));
     },
     { roles: ["OWNER", "MANAGER"], ok: "Статус обновлён" },
@@ -49,7 +51,7 @@ export async function convertApplicationToContract(id: string) {
   await act(
     "/applications/" + id,
     async (u) => {
-      const app = await prisma.application.findFirstOrThrow({ where: { id, orgId: u.orgId } });
+      const app = await prisma.application.findFirstOrThrow({ where: { id, ...applicationScope(u) } });
       if (app.status === "NEW" || app.status === "IN_REVIEW" || app.status === "NEEDS_INFO") {
         await setApplicationStatus(u.orgId, app.id, "APPROVED");
       }

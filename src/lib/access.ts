@@ -26,6 +26,12 @@ export function clientScope(u: U): Prisma.ClientWhereInput {
 export function contractScope(u: U): Prisma.ContractWhereInput {
   return u.role === "MANAGER" && !u.seeAllClients ? { orgId: u.orgId, managerId: u.id } : { orgId: u.orgId };
 }
+/** Ограниченный менеджер не видит заявки, уже оформленные в чужие договоры. */
+export function applicationScope(u: U): Prisma.ApplicationWhereInput {
+  return u.role === "MANAGER" && !u.seeAllClients
+    ? { orgId: u.orgId, OR: [{ contractId: null }, { contract: contractScope(u) }] }
+    : { orgId: u.orgId };
+}
 /** Кассир видит только кассы, где он ответственный. */
 export function cashboxScope(u: U): Prisma.CashboxWhereInput {
   if (u.role === "COLLECTOR") return { orgId: u.orgId, id: "__none__" };

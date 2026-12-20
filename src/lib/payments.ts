@@ -4,7 +4,7 @@ import { contractScope, cashboxScope, canDelete } from "./access";
 import { recalcContract } from "./contracts";
 import { audit } from "./audit";
 import { overdueInfo, earlyPayoff, moveDue, shiftUnpaid, setPayDay, type MovableItem } from "./money";
-import { todayDate } from "./dates";
+import { todayDate, toISODate } from "./dates";
 
 async function getCashbox(u: CurrentUser, cashboxId: string) {
   const b = await prisma.cashbox.findFirst({ where: { id: cashboxId, ...cashboxScope(u) } });
@@ -22,14 +22,14 @@ async function getActiveContract(u: CurrentUser, contractId: string) {
 export async function addPayment(u: CurrentUser, p: { contractId: string; amount: number; cashboxId: string; date: Date; note?: string | null }) {
   if (!Number.isInteger(p.amount) || p.amount <= 0) throw new Error("Сумма должна быть больше нуля");
   const c = await getActiveContract(u, p.contractId);
-  await getCashbox(u, p.cashboxId);
+  const box = await getCashbox(u, p.cashboxId);
   const remaining = overdueInfo(c.schedule, todayDate()).remaining;
   if (p.amount > remaining) throw new Error("Сумма больше остатка по договору (" + (remaining / 100).toFixed(2) + " ₽). Для полного закрытия используйте досрочное погашение.");
   const payment = await prisma.$transaction(async (tx) => {
     const pay = await tx.payment.create({ data: { orgId: u.orgId, contractId: c.id, cashboxId: p.cashboxId, userId: u.id, amount: p.amount, date: p.date, note: p.note ?? null, kind: "REGULAR" } });
     await tx.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: p.cashboxId, type: "PAYMENT", amount: p.amount, date: p.date, paymentId: pay.id, userId: u.id, note: "Оплата по договору №" + c.number + " — " + c.client.fullName } });
     await recalcContract(tx, c.id);
-    await audit(u, "payment.create", "payment", pay.id, { contract: c.number, amount: p.amount }, tx);
+    await audit(u, "payment.create", "payment", pay.id, { contract: c.number, client: c.client.fullName, amount: p.amount, cashbox: box.name, date: toISODate(p.date), ...(p.note ? { note: p.note } : {}) }, tx);
     return pay;
   });
   return payment;
@@ -37,14 +37,14 @@ export async function addPayment(u: CurrentUser, p: { contractId: string; amount
 
 export async function deletePayment(u: CurrentUser, paymentId: string) {
   if (!canDelete(u)) throw new Error("Нет права удалять оплаты");
-  const pay = await prisma.payment.findFirst({ where: { id: paymentId, orgId: u.orgId, contract: contractScope(u) }, include: { contract: true } });
+  const pay = await prisma.payment.findFirst({ where: { id: paymentId, orgId: u.orgId, contract: contractScope(u) }, include: { contract: { include: { client: true } }, cashbox: true } });
   if (!pay) throw new Error("Оплата не найдена");
   if (pay.contract.status === "CANCELLED") throw new Error("Договор отменён");
   await prisma.$transaction(async (tx) => {
     if (pay.kind === "EARLY_PAYOFF") await tx.contract.update({ where: { id: pay.contractId }, data: { payoffDiscount: 0, closedAt: null, status: "ACTIVE" } });
     await tx.payment.delete({ where: { id: pay.id } });
     await recalcContract(tx, pay.contractId);
-    await audit(u, "payment.delete", "payment", pay.id, { contract: pay.contract.number, amount: pay.amount, kind: pay.kind }, tx);
+    await audit(u, "payment.delete", "payment", pay.id, { contract: pay.contract.number, client: pay.contract.client.fullName, amount: pay.amount, kind: pay.kind, cashbox: pay.cashbox?.name ?? null, date: toISODate(pay.date) }, tx);
   });
   return pay.contractId;
 }
@@ -65,7 +65,7 @@ export async function payoff(u: CurrentUser, p: { contractId: string; discount: 
     }
     await tx.contract.update({ where: { id: c.id }, data: { payoffDiscount: discount, closedAt: p.date } });
     await recalcContract(tx, c.id);
-    await audit(u, "contract.payoff", "contract", c.id, { number: c.number, paid: toPay, discount }, tx);
+    await audit(u, "contract.payoff", "contract", c.id, { number: c.number, client: c.client.fullName, paid: toPay, discount }, tx);
   });
 }
 
@@ -115,6 +115,6 @@ export async function forgiveRest(u: CurrentUser, contractId: string, date: Date
   await prisma.$transaction(async (tx) => {
     await tx.contract.update({ where: { id: c.id }, data: { payoffDiscount: remaining, closedAt: date, notes: [c.notes, "Остаток прощён" + (reason ? ": " + reason : "")].filter(Boolean).join("\n") } });
     await recalcContract(tx, c.id);
-    await audit(u, "contract.payoff", "contract", c.id, { number: c.number, forgiven: remaining, reason }, tx);
+    await audit(u, "contract.payoff", "contract", c.id, { number: c.number, client: c.client.fullName, forgiven: remaining, reason }, tx);
   });
 }

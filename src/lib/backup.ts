@@ -85,6 +85,28 @@ export async function buildOrgBackup(orgId: string, actor?: BackupActor | null) 
 }
 
 const MSK_TZ = "Europe/Moscow";
+/** Порог сжатия бэкапа в .gz (10 МБ). */
+export const BACKUP_GZIP_THRESHOLD_BYTES = 10 * 1024 * 1024;
+/** Максимальный размер файла для отправки в Telegram Bot API (49 МБ < лимит 50 МБ). */
+export const BACKUP_TELEGRAM_MAX_BYTES = 49 * 1024 * 1024;
+
+/** Если размер бэкапа превышает порог, сжимает его в gzip (.gz). */
+export function maybeCompressBackup(
+  buf: Buffer,
+  filename: string,
+  mime: string,
+  thresholdBytes = BACKUP_GZIP_THRESHOLD_BYTES,
+): { buf: Buffer; filename: string; mime: string; compressed: boolean } {
+  if (buf.length > thresholdBytes) {
+    return {
+      buf: gzipSync(buf),
+      filename: filename + ".gz",
+      mime: "application/gzip",
+      compressed: true,
+    };
+  }
+  return { buf, filename, mime, compressed: false };
+}
 function mskParts(d: Date) {
   const p = new Intl.DateTimeFormat("en-GB", { timeZone: MSK_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hour12: false }).formatToParts(d);
   const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
@@ -173,8 +195,9 @@ export async function sendOrgBackupToTelegram(orgId: string, actor?: BackupActor
         filename = "goraschet-backup-" + slug + "-" + p.date + ".json";
         mime = "application/json";
       }
-      if (buf.length > 10 * 1024 * 1024) { buf = gzipSync(buf); filename += ".gz"; mime = "application/gzip"; }
-      if (buf.length > 49 * 1024 * 1024) return fail("Бэкап (" + BACKUP_FORMAT_LABELS[f] + ") слишком большой для Telegram (больше 50 МБ)");
+      const packed = maybeCompressBackup(buf, filename, mime, BACKUP_GZIP_THRESHOLD_BYTES);
+      buf = packed.buf; filename = packed.filename; mime = packed.mime;
+      if (buf.length > BACKUP_TELEGRAM_MAX_BYTES) return fail("Бэкап (" + BACKUP_FORMAT_LABELS[f] + ") слишком большой для Telegram (больше 50 МБ)");
       const caption = "💾 Бэкап ГораСчёт · " + BACKUP_FORMAT_LABELS[f] + "\n" + orgName + "\n" + p.date + " " + String(p.hour).padStart(2, "0") + ":" + p.minute + " МСК\nКлиентов: " + counts.clients + ", договоров: " + counts.contracts + ", платежей: " + counts.payments;
       const sent = await telegramPostWithRetry(token, "sendDocument", () => {
         const fd = new FormData();

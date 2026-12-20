@@ -44,7 +44,9 @@ services:
         while true; do
           curl -fsS -X POST -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron/reminders || echo "cron: ошибка запроса"
           echo
-          curl -fsS -m 600 -X POST -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron/backups || echo "cron: ошибка бэкапов"
+          curl -fsS -m 600 -X POST -H "Authorization: Bearer $CRON_SECRET" http://app:3000/api/cron/backups || echo "cron: ошибка бэкапов"
+          echo
+          curl -fsS -m 120 -X POST -H "Authorization: Bearer $CRON_SECRET" http://app:3000/api/cron/digest || echo "cron: ошибка дайджеста"
           echo
           sleep 900
         done

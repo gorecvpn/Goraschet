@@ -162,7 +162,7 @@ export async function runNow() {
 
 export async function openLink(id: string) {
   const u = await requireUser(["OWNER", "MANAGER"]);
-  const r = await prisma.reminder.findFirstOrThrow({ where: { id, orgId: u.orgId } });
+  const r = await prisma.reminder.findFirstOrThrow({ where: { id, orgId: u.orgId, contract: contractScope(u) } });
   await prisma.reminder.update({ where: { id: r.id }, data: { status: "SENT" } });
   await audit(u, "reminder.send", "contract", r.contractId, { reminder: r.id });
   redirect(r.link ?? "/reminders");
@@ -172,7 +172,7 @@ export async function skipReminder(id: string) {
   return act(
     "/reminders",
     async (u) => {
-      await prisma.reminder.updateMany({ where: { id, orgId: u.orgId }, data: { status: "SKIPPED" } });
+      await prisma.reminder.updateMany({ where: { id, orgId: u.orgId, contract: contractScope(u) }, data: { status: "SKIPPED" } });
     },
     { roles: ["OWNER", "MANAGER"], ok: "Пропущено" }
   );

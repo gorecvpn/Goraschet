@@ -1,4 +1,4 @@
-import { telegramMethodUrl } from "./telegramApi";
+import { telegramPostWithRetry } from "./telegramApi";
 import "server-only";
 import { prisma } from "./db";
 import { formatDate } from "./dates";
@@ -49,9 +49,9 @@ export interface DueReminderItem {
   canSendBot: boolean;
 }
 
-const TELEGRAM_SEND_TIMEOUT_MS = 5000;
+const TELEGRAM_SEND_TIMEOUT_MS = 15000;
 
-/** Отправляет сообщение через Telegram Bot API с таймаутом 5 секунд (токен никогда не логируется). */
+/** Отправляет сообщение через Telegram Bot API с повторами и поддержкой TELEGRAM_API_BASE (IPv6). */
 export async function sendTelegramReminderMessage(
   botToken: string,
   chatId: string,
@@ -62,40 +62,21 @@ export async function sendTelegramReminderMessage(
   if (!token) return { ok: false, error: "Не указан токен Telegram-бота компании" };
   if (!chat) return { ok: false, error: "У клиента не указан Telegram Chat ID" };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TELEGRAM_SEND_TIMEOUT_MS);
-  try {
-    const res = await fetch(telegramMethodUrl(token, "sendMessage"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+  const res = await telegramPostWithRetry(
+    token,
+    "sendMessage",
+    () => ({
       body: JSON.stringify({
         chat_id: chat,
         text,
         disable_web_page_preview: true,
       }),
-      signal: controller.signal,
-    });
-    const payload = (await res.json().catch(() => null)) as
-      | { ok?: boolean; description?: string }
-      | null;
-    if (!res.ok || !payload?.ok) {
-      return {
-        ok: false,
-        error: payload?.description || `HTTP ${res.status}`,
-      };
-    }
-    return { ok: true };
-  } catch (err) {
-    const msg =
-      err instanceof Error && err.name === "AbortError"
-        ? "Таймаут запроса к Telegram (5 сек)"
-        : err instanceof Error
-          ? err.message
-          : "Сетевая ошибка при отправке в Telegram";
-    return { ok: false, error: msg };
-  } finally {
-    clearTimeout(timer);
-  }
+      headers: { "Content-Type": "application/json" },
+    }),
+    { attempts: 5, timeoutMs: TELEGRAM_SEND_TIMEOUT_MS },
+  );
+  if (!res.ok) return { ok: false, error: res.error };
+  return { ok: true };
 }
 
 function buildMessageForScheduleItem(params: {

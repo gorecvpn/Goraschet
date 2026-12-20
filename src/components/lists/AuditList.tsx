@@ -1,7 +1,9 @@
 "use client";
-import Link from "next/link";
+
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { ListCard, ListEmpty, ListFooter, PillRow, PillSelect, SearchBox, matchQuery } from "./ListKit";
+import type { AuditEntityCategory } from "@/lib/audit";
 
 export type AuditRow = {
   id: string;
@@ -9,29 +11,44 @@ export type AuditRow = {
   actorId: string;
   actorName: string;
   actionLabel: string;
+  category: Exclude<AuditEntityCategory, "all">;
   href: string | null;
   detailsText: string;
 };
+
+const CATEGORY_OPTIONS: { value: AuditEntityCategory; label: string }[] = [
+  { value: "all", label: "Все разделы" },
+  { value: "contract", label: "Договоры" },
+  { value: "payment", label: "Платежи" },
+  { value: "tariff", label: "Тарифы" },
+  { value: "client", label: "Клиенты" },
+  { value: "settings", label: "Настройки и бэкапы" },
+  { value: "other", label: "Прочее" },
+];
 
 export function AuditList({
   rows: all,
   users,
   initialUser = "",
+  initialCategory = "all",
 }: {
   rows: AuditRow[];
   users: { id: string; name: string }[];
   initialUser?: string;
+  initialCategory?: string;
 }) {
   const [q, setQ] = useState("");
   const [userId, setUserId] = useState(initialUser);
+  const [category, setCategory] = useState<string>(initialCategory || "all");
 
   const rows = useMemo(
     () =>
       all.filter((l) => {
         if (userId && l.actorId !== userId) return false;
+        if (category !== "all" && l.category !== category) return false;
         return matchQuery(q, [l.actionLabel, l.actorName, l.detailsText, l.createdAtLabel]);
       }),
-    [all, userId, q],
+    [all, userId, category, q],
   );
 
   return (
@@ -40,15 +57,20 @@ export function AuditList({
         <SearchBox value={q} onChange={setQ} placeholder="Действие, сотрудник или подробности" />
       </div>
 
-      {users.length > 0 && (
-        <PillRow>
+      <PillRow>
+        <PillSelect
+          value={category}
+          onChange={setCategory}
+          options={CATEGORY_OPTIONS}
+        />
+        {users.length > 0 && (
           <PillSelect
             value={userId}
             onChange={setUserId}
             options={[{ value: "", label: "Все сотрудники" }, ...users.map((u) => ({ value: u.id, label: u.name }))]}
           />
-        </PillRow>
-      )}
+        )}
+      </PillRow>
 
       <ListCard>
         {rows.length === 0 ? (
@@ -68,7 +90,7 @@ export function AuditList({
                     )}
                   </div>
                   {l.detailsText && (
-                    <div className="muted truncate font-mono text-xs">{l.detailsText}</div>
+                    <div className="muted mt-0.5 break-words text-xs">{l.detailsText}</div>
                   )}
                 </div>
                 <div className="shrink-0 text-right">

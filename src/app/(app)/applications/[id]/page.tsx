@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { applicationScope } from "@/lib/access";
 import { checkBlacklist } from "@/lib/blacklist";
 import { PageHeader, Card, Badge, Money } from "@/components/ui";
 import { Flash } from "@/components/Flash";
@@ -35,7 +36,7 @@ export default async function ApplicationDetailPage({
   const sp = await searchParams;
   const u = await requireUser(["OWNER", "MANAGER"]);
   const a = await prisma.application.findFirst({
-    where: { id, orgId: u.orgId },
+    where: { id, ...applicationScope(u) },
     include: { contract: { select: { id: true, number: true } } },
   });
   if (!a) notFound();
