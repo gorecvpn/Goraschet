@@ -9,6 +9,7 @@ import { SectionTabs } from "@/components/SectionTabs";
 import { NotificationSettingsPanel } from "@/components/NotificationSettingsPanel";
 import { AccountRecoveryCard } from "@/components/AccountRecoveryCard";
 import { RemindersRunCard } from "@/components/RemindersRunCard";
+import { TelegramBackupCard } from "@/components/TelegramBackupCard";
 import { formatDateTime } from "@/lib/dates";
 import { formatBp } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
@@ -340,6 +341,18 @@ export default async function SettingsPage({
           </Link>
         </div>
       </Card>
+
+      <TelegramBackupCard
+        enabled={org.backupTelegramEnabled}
+        chatId={org.backupTelegramChatId ?? ""}
+        schedule={org.backupTelegramSchedule}
+        hour={org.backupTelegramHour}
+        hasBackupBotToken={Boolean(org.backupTelegramBotToken)}
+        hasOrgBotToken={Boolean(org.reminderTelegramToken)}
+        hasOwnerChatId={Boolean(u.telegramChatId)}
+        lastSentLabel={org.lastTelegramBackupAt ? formatDateTime(org.lastTelegramBackupAt) : null}
+        lastError={org.lastTelegramBackupError}
+      />
 
       <Card title="Доступы и контроль">
         <p className="muted mb-3 text-sm">

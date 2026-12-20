@@ -225,6 +225,19 @@ model Organization {
   /// Шаблон мягкого напоминания при задержке платежа
   reminderTemplateOverdue  String?
 
+  /// Персональный бэкап компании в Telegram
+  backupTelegramEnabled   Boolean   @default(false)
+  /// Отдельный бот для бэкапов (если пусто — reminderTelegramToken)
+  backupTelegramBotToken  String?
+  /// Chat ID для бэкапов (если пусто — Chat ID владельца)
+  backupTelegramChatId    String?
+  /// DAILY | WEEKLY | MANUAL
+  backupTelegramSchedule  String    @default("DAILY")
+  /// Час отправки по МСК (0..23)
+  backupTelegramHour      Int       @default(3)
+  lastTelegramBackupAt    DateTime?
+  lastTelegramBackupError String?
+
   promoRedemptions    PromoRedemption[]
   paymentReminderLogs PaymentReminderLog[]
 
