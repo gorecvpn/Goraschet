@@ -30,7 +30,33 @@ function guarantorsFrom(fd: FormData) {
 
 export async function createContract(fd: FormData) {
   const back = "/contracts/new?" + new URLSearchParams({ clientId: opt(fd, "clientId") ?? "", applicationId: opt(fd, "applicationId") ?? "" }).toString();
-  return act(back, async (u) => {
+  return act(back, (u) => createContractCore(u, fd), { roles: ["OWNER", "MANAGER"], ok: "Договор оформлен, график создан" });
+}
+
+/**
+ * Оформление договора без redirect() внутри Server Action: возвращает адрес,
+ * а клиент сам переходит (как PaymentSubmitForm). redirect() из action в
+ * Next 15 + React 19 оставлял кнопку в «…» — договор создавался, но
+ * навигация не завершалась.
+ */
+export async function createContractResultAction(
+  fd: FormData,
+): Promise<{ ok: true; redirect: string } | { ok: false; error: string }> {
+  try {
+    const u = await requireUser();
+    assertRole(u, ["OWNER", "MANAGER"]);
+    const dest = await createContractCore(u, fd);
+    revalidatePath("/contracts");
+    revalidatePath("/dashboard");
+    revalidatePath(dest);
+    return { ok: true, redirect: withParam(dest, "ok", "Договор оформлен, график создан") };
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) };
+  }
+}
+
+async function createContractCore(u: Awaited<ReturnType<typeof requireUser>>, fd: FormData): Promise<string> {
+  {
     const client = await prisma.client.findFirst({ where: { id: str(fd, "clientId"), ...clientScope(u) } });
     if (!client) throw new Error("Клиент не найден");
     if (u.org.blacklistEnabled && !bool(fd, "ackBlacklist")) {
@@ -70,8 +96,6 @@ export async function createContract(fd: FormData) {
     const cashboxId = opt(fd, "cashboxId");
     if (downPayment > 0 && !cashboxId) throw new Error("Выберите кассу для первого взноса");
     if (cashboxId && !(await prisma.cashbox.findFirst({ where: { id: cashboxId, ...cashboxScope(u) } }))) throw new Error("Касса недоступна");
-    if (downPayment > 0) {
-    }
     const migrated = money(fd, "migratedPaid");
     if (migrated < 0 || migrated > calc.financed) throw new Error("Сумма «оплачено ранее» больше суммы рассрочки");
     const fundingChoice = canSeeFinance(u) ? opt(fd, "investorId") : null;
@@ -123,7 +147,7 @@ export async function createContract(fd: FormData) {
       return c;
     });
     return "/contracts/" + contract.id;
-  }, { roles: ["OWNER", "MANAGER"], ok: "Договор оформлен, график создан" });
+  }
 }
 
 export async function updateContractInfo(id: string, fd: FormData) {

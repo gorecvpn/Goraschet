@@ -1,16 +1,16 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { calcContract, generateSchedule, pickTariff, parseRub, formatRub, formatBp, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { parseDate, formatDate, addMonths, toISODate } from "@/lib/dates";
 import { MonthsPicker } from "./MonthsPicker";
-import { SubmitButton } from "./SubmitButton";
 
 type Opt = { id: string; name: string };
 export type TariffOpt = { id: string; name: string; minMonths: number; maxMonths: number; minDownBp: number; isDefault: boolean; active: boolean; markupBp: number; period: MarkupPeriodT; base: MarkupBaseT; allowOverride: boolean };
 type ProductOpt = { id: string; name: string; price: number; purchasePrice: number };
 
 export interface ContractFormProps {
-  action: (fd: FormData) => Promise<void>;
+  action: (fd: FormData) => Promise<{ ok: true; redirect: string } | { ok: false; error: string }>;
   clients: (Opt & { phone: string })[];
   clientId?: string;
   tariffs: TariffOpt[];
@@ -33,6 +33,24 @@ const rub = (k: number) => (k ? (k / 100).toString() : "");
 
 export function ContractForm(p: ContractFormProps) {
   const pre = p.prefill ?? {};
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    setSubmitError(null);
+    const fd = new FormData(e.currentTarget);
+    startTransition(async () => {
+      try {
+        const res = await p.action(fd);
+        if (!res.ok) { setSubmitError(res.error); return; }
+        router.replace(res.redirect, { scroll: true });
+      } catch (err) {
+        setSubmitError(err instanceof Error && err.message ? "Не удалось оформить договор: " + err.message : "Не удалось оформить договор. Проверьте связь и попробуйте ещё раз.");
+      }
+    });
+  }
   const [price, setPrice] = useState(rub(pre.price ?? 0));
   const [purchase, setPurchase] = useState(rub(pre.purchasePrice ?? 0));
   const [productName, setProductName] = useState(pre.productName ?? "");
@@ -71,7 +89,7 @@ export function ContractForm(p: ContractFormProps) {
   }, [priceK, downK, term, effPercent, effPeriod, effBase, manualK, roundTo, mode, first]);
 
   return (
-    <form action={p.action} className="grid gap-4 lg:grid-cols-5">
+    <form onSubmit={handleSubmit} className="grid gap-4 lg:grid-cols-5">
       <input type="hidden" name="tariffId" value={tariff?.id ?? ""} />
       <input type="hidden" name="markupPercent" value={String(effPercent)} />
       <input type="hidden" name="period" value={effPeriod} />
@@ -232,7 +250,13 @@ export function ContractForm(p: ContractFormProps) {
           {p.blacklistWarning && (
             <label className="flex items-start gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200"><input type="checkbox" name="ackBlacklist" className="mt-1" /> Клиент в чёрном списке другой компании — понимаю риск</label>
           )}
-          <SubmitButton className="btn w-full py-2.5">Оформить договор</SubmitButton>
+          {submitError && (
+            <div role="alert" className="flex items-center gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/95 px-3.5 py-2.5 text-sm font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-xs text-white">!</span>
+              <span>{submitError}</span>
+            </div>
+          )}
+          <button type="submit" disabled={pending} className="btn w-full py-2.5">{pending ? "Оформляем…" : "Оформить договор"}</button>
         </div>
       </aside>
     </form>

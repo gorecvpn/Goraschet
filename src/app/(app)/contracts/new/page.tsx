@@ -9,7 +9,7 @@ import { BlacklistAlert } from "@/components/BlacklistAlert";
 import { ContractForm } from "@/components/ContractForm";
 import { toISODate, todayDate } from "@/lib/dates";
 import { parseRub } from "@/lib/money";
-import { createContract } from "../actions";
+import { createContractResultAction } from "../actions";
 
 export const metadata = { title: "Новый договор" };
 
@@ -51,7 +51,7 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
         actions={!client && <Link href="/clients/new?next=contract" className="btn-sec">+ Новый клиент</Link>}
       />
       <ContractForm
-        action={createContract}
+        action={createContractResultAction}
         clients={clients.map((c) => ({ id: c.id, name: c.fullName, phone: c.phone }))}
         clientId={client?.id}
         tariffs={tariffs}
