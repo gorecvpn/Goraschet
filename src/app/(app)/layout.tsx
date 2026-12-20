@@ -117,14 +117,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {u.role === "COLLECTOR" ? (
               <NavLink href="/debtors?tab=call" className={tab}><span className="text-[18px] leading-none">✆</span>Обзвон</NavLink>
             ) : (
-              <Link href="/payments/new" className="-mt-5 flex flex-col items-center">
+              <Link href="/payments" className="-mt-5 flex flex-col items-center">
                 <span
                   className="flex h-12 w-12 items-center justify-center rounded-2xl text-2xl font-bold text-white shadow-[0_8px_20px_rgba(25,185,101,0.45)] transition active:scale-90"
                   style={{ background: "linear-gradient(135deg, #21a038 0%, #19b965 55%, #12b5a6 100%)" }}
                 >
                   +
                 </span>
-                <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">Оплата</span>
+                <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">Оплаты</span>
               </Link>
             )}
             <NavLink href="/contracts" className={tab}><span className="text-[18px] leading-none">▤︎</span>Договоры</NavLink>
