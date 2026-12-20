@@ -200,6 +200,7 @@ describe("Финансовый аудит: распределение оплат
           amount: 2_500_000,
           date: parseDate("2026-02-10"),
           note: null,
+          clientOpId: null,
           createdAt: parseDate("2026-02-10"),
         },
       ],

@@ -688,10 +688,12 @@ model Payment {
   amount     Int
   date       DateTime     @db.Date
   note       String?
+  clientOpId String?
   createdAt  DateTime     @default(now())
 
   cashTx CashTransaction?
 
+  @@unique([orgId, clientOpId])
   @@index([orgId, date])
 }
 

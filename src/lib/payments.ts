@@ -19,17 +19,61 @@ async function getActiveContract(u: CurrentUser, contractId: string) {
   return c;
 }
 
-export async function addPayment(u: CurrentUser, p: { contractId: string; amount: number; cashboxId: string; date: Date; note?: string | null }) {
+export async function addPayment(
+  u: CurrentUser,
+  p: {
+    contractId: string;
+    amount: number;
+    cashboxId: string;
+    date: Date;
+    note?: string | null;
+    clientOpId?: string | null;
+    offlineSync?: { clientCreatedAt?: string };
+  },
+) {
   if (!Number.isInteger(p.amount) || p.amount <= 0) throw new Error("Сумма должна быть больше нуля");
   const c = await getActiveContract(u, p.contractId);
   const box = await getCashbox(u, p.cashboxId);
   const remaining = overdueInfo(c.schedule, todayDate()).remaining;
   if (p.amount > remaining) throw new Error("Сумма больше остатка по договору (" + (remaining / 100).toFixed(2) + " ₽). Для полного закрытия используйте досрочное погашение.");
   const payment = await prisma.$transaction(async (tx) => {
-    const pay = await tx.payment.create({ data: { orgId: u.orgId, contractId: c.id, cashboxId: p.cashboxId, userId: u.id, amount: p.amount, date: p.date, note: p.note ?? null, kind: "REGULAR" } });
+    const pay = await tx.payment.create({
+      data: {
+        orgId: u.orgId,
+        contractId: c.id,
+        cashboxId: p.cashboxId,
+        userId: u.id,
+        amount: p.amount,
+        date: p.date,
+        note: p.note ?? null,
+        clientOpId: p.clientOpId ?? null,
+        kind: "REGULAR",
+      },
+    });
     await tx.cashTransaction.create({ data: { orgId: u.orgId, cashboxId: p.cashboxId, type: "PAYMENT", amount: p.amount, date: p.date, paymentId: pay.id, userId: u.id, note: "Оплата по договору №" + c.number + " — " + c.client.fullName } });
     await recalcContract(tx, c.id);
-    await audit(u, "payment.create", "payment", pay.id, { contract: c.number, client: c.client.fullName, amount: p.amount, cashbox: box.name, date: toISODate(p.date), ...(p.note ? { note: p.note } : {}) }, tx);
+    await audit(
+      u,
+      "payment.create",
+      "payment",
+      pay.id,
+      {
+        contract: c.number,
+        client: c.client.fullName,
+        amount: p.amount,
+        cashbox: box.name,
+        date: toISODate(p.date),
+        ...(p.note ? { note: p.note } : {}),
+        ...(p.offlineSync
+          ? {
+              offlineSync: true,
+              clientOpId: p.clientOpId ?? null,
+              clientCreatedAt: p.offlineSync.clientCreatedAt ?? null,
+            }
+          : {}),
+      },
+      tx,
+    );
     return pay;
   });
   return payment;

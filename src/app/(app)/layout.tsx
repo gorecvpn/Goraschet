@@ -9,7 +9,8 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { RecentItemsList } from "@/components/RecentItems";
 import { ActingOrgBanner, CompanySwitcher } from "@/components/CompanySwitcher";
 import { ROLE_LABEL } from "@/lib/access";
-import { logoutAction } from "../(auth)/actions";
+import { LogoutButton } from "@/components/LogoutButton";
+import { OfflineSyncProvider } from "@/components/OfflineSyncProvider";
 import { UsersIcon } from "@/components/NavIcon";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         <ThemeToggle />
-        <form action={logoutAction}><button className="btn-sec btn-sm rounded-full">Выйти</button></form>
+        <LogoutButton />
       </div>
     </div>
   );
@@ -45,6 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen flex flex-col">
       <CommandPalette role={u.role} navItems={items} />
+      <OfflineSyncProvider orgId={u.orgId} />
       <div className="flex-1 md:flex">
         <aside className="no-print hidden w-72 shrink-0 p-3 md:sticky md:top-0 md:flex md:h-screen">
           <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">
