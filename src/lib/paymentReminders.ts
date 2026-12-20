@@ -1,4 +1,5 @@
 import { telegramPostWithRetry } from "./telegramApi";
+import { isEvolutionConfigured, sendEvolutionText } from "./evolutionApi";
 import { assertSafeWebhookUrl } from "./ssrf";
 import { normalizePhone } from "./normalize";
 import "server-only";
@@ -96,17 +97,24 @@ const WHATSAPP_SEND_TIMEOUT_MS = 15000;
  */
 export async function sendWhatsappReminderMessage(params: {
   provider: WhatsappProviderCode;
-  gatewayUrl: string;
+  gatewayUrl?: string | null;
   token?: string | null;
+  orgId?: string;
   phone: string;
   text: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const { provider, text } = params;
-  const rawUrl = params.gatewayUrl.trim();
-  const token = params.token?.trim() ?? "";
   if (provider === "NONE") {
     return { ok: false, error: "Провайдер WhatsApp не выбран" };
   }
+  if (provider === "EVOLUTION") {
+    if (!params.orgId) {
+      return { ok: false, error: "Не указан идентификатор организации для встроенного WhatsApp" };
+    }
+    return sendEvolutionText(params.orgId, params.phone, text);
+  }
+  const rawUrl = (params.gatewayUrl ?? "").trim();
+  const token = params.token?.trim() ?? "";
   if (!rawUrl) {
     return { ok: false, error: "Не указан URL WhatsApp-шлюза" };
   }
@@ -252,7 +260,9 @@ export async function runDuePaymentReminders(
     const token = org.reminderTelegramToken?.trim() ?? "";
     const waProvider = normalizeWhatsappProvider(org.reminderWhatsappProvider);
     const waUrl = org.reminderWhatsappUrl?.trim() ?? "";
-    const waEnabled = org.reminderWhatsappEnabled && waProvider !== "NONE" && Boolean(waUrl);
+    const waEnabled =
+      org.reminderWhatsappEnabled &&
+      (waProvider === "EVOLUTION" ? isEvolutionConfigured() : waProvider !== "NONE" && Boolean(waUrl));
     if (!token && !waEnabled) continue;
 
     const daysBefore = clampReminderDaysBefore(org.reminderDaysBefore);
@@ -372,6 +382,7 @@ export async function runDuePaymentReminders(
               provider: waProvider,
               gatewayUrl: waUrl,
               token: org.reminderWhatsappToken,
+              orgId: org.id,
               phone: contract.client.phone,
               text: messageText,
             });

@@ -7,6 +7,7 @@ import { str, opt, int, percent, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
 import { clampReminderDaysBefore, normalizeWhatsappProvider } from "@/lib/remindersPure";
 import { assertSafeWebhookUrl } from "@/lib/ssrf";
+import { isEvolutionConfigured } from "@/lib/evolutionApi";
 
 export async function saveOrg(fd: FormData) {
   return act("/settings?tab=org", async (u) => {
@@ -149,12 +150,18 @@ export async function saveWhatsappReminders(fd: FormData) {
     const rawToken = opt(fd, "reminderWhatsappToken");
 
     if (enabled && provider === "NONE") {
-      throw new Error("Выберите провайдера WhatsApp-шлюза (Green-API или Webhook)");
+      throw new Error("Выберите провайдера WhatsApp (Встроенный WhatsApp, Green-API или Webhook)");
     }
-    if (rawUrl) {
-      await assertSafeWebhookUrl(rawUrl);
-    } else if (enabled) {
-      throw new Error("Укажите HTTPS-адрес WhatsApp-шлюза");
+    if (provider === "EVOLUTION") {
+      if (!isEvolutionConfigured()) {
+        throw new Error("Встроенный WhatsApp-шлюз не настроен на сервере");
+      }
+    } else {
+      if (rawUrl) {
+        await assertSafeWebhookUrl(rawUrl);
+      } else if (enabled) {
+        throw new Error("Укажите HTTPS-адрес WhatsApp-шлюза");
+      }
     }
 
     let nextToken: string | null | undefined = undefined;
@@ -169,7 +176,7 @@ export async function saveWhatsappReminders(fd: FormData) {
       data: {
         reminderWhatsappEnabled: enabled,
         reminderWhatsappProvider: provider,
-        reminderWhatsappUrl: rawUrl ?? null,
+        ...(provider === "EVOLUTION" ? { reminderWhatsappUrl: null } : { reminderWhatsappUrl: rawUrl ?? null }),
         ...(nextToken !== undefined ? { reminderWhatsappToken: nextToken } : {}),
       },
     });

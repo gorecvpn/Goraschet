@@ -218,7 +218,7 @@ export function buildManualReminderDedupeKey(
 }
 
 
-export type WhatsappProviderCode = "NONE" | "GREEN_API" | "WEBHOOK";
+export type WhatsappProviderCode = "NONE" | "EVOLUTION" | "GREEN_API" | "WEBHOOK";
 
 export const FZ230_HOUR_FROM = 10;
 export const FZ230_HOUR_TO = 18;
@@ -226,7 +226,7 @@ export const FZ230_MAX_OVERDUE_PER_DAY = 2;
 
 export function normalizeWhatsappProvider(raw: string | null | undefined): WhatsappProviderCode {
   const v = (raw ?? "").trim().toUpperCase();
-  if (v === "GREEN_API" || v === "WEBHOOK") return v;
+  if (v === "EVOLUTION" || v === "GREEN_API" || v === "WEBHOOK") return v;
   return "NONE";
 }
 

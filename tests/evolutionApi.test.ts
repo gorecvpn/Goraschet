@@ -1,0 +1,98 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  isEvolutionConfigured,
+  orgInstanceName,
+  normalizeEvolutionPhone,
+  normalizeQrDataUrl,
+  sendEvolutionText,
+  getEvolutionInstanceStatus,
+} from "../src/lib/evolutionApi";
+import { normalizeWhatsappProvider } from "../src/lib/remindersPure";
+
+describe("Evolution API multi-tenant WhatsApp helper", () => {
+  const origUrl = process.env.EVOLUTION_API_URL;
+  const origKey = process.env.EVOLUTION_API_KEY;
+
+  beforeEach(() => {
+    process.env.EVOLUTION_API_URL = "http://evolution-api:8080";
+    process.env.EVOLUTION_API_KEY = "super-secret-evo-key";
+  });
+
+  afterEach(() => {
+    process.env.EVOLUTION_API_URL = origUrl;
+    process.env.EVOLUTION_API_KEY = origKey;
+    vi.restoreAllMocks();
+  });
+
+  it("строит изолированное имя инстанса строго по organizationId", () => {
+    expect(orgInstanceName("cmxudkb310000o201gx1d1xzp")).toBe("org_cmxudkb310000o201gx1d1xzp");
+    expect(orgInstanceName("org/../../hack!@#")).toBe("org_orghack");
+    expect(() => orgInstanceName("   ///   ")).toThrow();
+  });
+
+  it("нормализует российские номера и QR data URL", () => {
+    expect(normalizeEvolutionPhone("+7 (999) 123-45-67")).toBe("79991234567");
+    expect(normalizeEvolutionPhone("89991234567")).toBe("79991234567");
+    expect(normalizeEvolutionPhone("9991234567")).toBe("79991234567");
+    expect(normalizeEvolutionPhone("123")).toBe("");
+
+    expect(normalizeQrDataUrl("iVBORw0KGgo=")).toBe("data:image/png;base64,iVBORw0KGgo=");
+    expect(normalizeQrDataUrl("data:image/png;base64,abc")).toBe("data:image/png;base64,abc");
+    expect(normalizeQrDataUrl("")).toBeNull();
+  });
+
+  it("поддерживает провайдер EVOLUTION в normalizeWhatsappProvider", () => {
+    expect(normalizeWhatsappProvider("evolution")).toBe("EVOLUTION");
+    expect(normalizeWhatsappProvider("EVOLUTION")).toBe("EVOLUTION");
+    expect(normalizeWhatsappProvider("GREEN_API")).toBe("GREEN_API");
+    expect(normalizeWhatsappProvider("WEBHOOK")).toBe("WEBHOOK");
+    expect(normalizeWhatsappProvider("other")).toBe("NONE");
+  });
+
+  it("определяет isEvolutionConfigured и отправляет текст с маскировкой ключа при ошибке", async () => {
+    expect(isEvolutionConfigured()).toBe(true);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ key: { id: "msg1" } }), { status: 201 })
+    );
+    const okRes = await sendEvolutionText("org123", "8 (928) 555-44-33", "Напоминание");
+    expect(okRes).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://evolution-api:8080/message/sendText/org_org123",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ number: "79285554433", text: "Напоминание" }),
+      })
+    );
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("Unauthorized super-secret-evo-key", { status: 401 })
+    );
+    const errRes = await sendEvolutionText("org123", "+79285554433", "Тест");
+    expect(errRes.ok).toBe(false);
+    expect(errRes.error).not.toContain("super-secret-evo-key");
+    expect(errRes.error).toContain("[REDACTED]");
+  });
+
+  it("возвращает not_created на 404 и open + номер при подключённом инстансе", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("Not found", { status: 404 }));
+    const notCreated = await getEvolutionInstanceStatus("orgNew");
+    expect(notCreated).toEqual({ configured: true, connected: false, state: "not_created" });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ instance: { state: "open" } }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([{ ownerJid: "79991112233@s.whatsapp.net", profileName: "GoraSchet" }]),
+          { status: 200 }
+        )
+      );
+    const open = await getEvolutionInstanceStatus("orgActive");
+    expect(open).toEqual({
+      configured: true,
+      connected: true,
+      state: "open",
+      phone: "79991112233",
+      profileName: "GoraSchet",
+    });
+  });
+});
