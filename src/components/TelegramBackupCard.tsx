@@ -142,7 +142,7 @@ export function TelegramBackupCard(props: {
         Последняя отправка: {props.lastSentLabel ? props.lastSentLabel + " МСК" : "Ещё не отправлялся"}
       </p>
       {props.lastError && <p className="mt-1 text-sm text-red-600">Последняя ошибка: {props.lastError}</p>}
-      {msg && <p className={"mt-2 text-sm " + (msg.ok ? "text-emerald-700" : "text-red-600")}>{msg.text}</p>}
+      {msg && !(!msg.ok && props.lastError && msg.text === props.lastError) && <p className={"mt-2 text-sm " + (msg.ok ? "text-emerald-700" : "text-red-600")}>{msg.text}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={save} disabled={busy !== null}>{busy === "save" ? "Сохраняю…" : "Сохранить настройки"}</button>
         <button type="button" className="btn-sec btn-sm" onClick={sendNow} disabled={busy !== null}>{busy === "send" ? "Отправляю…" : "Отправить в Telegram сейчас"}</button>

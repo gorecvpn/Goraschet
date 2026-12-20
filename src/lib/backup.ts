@@ -1,3 +1,4 @@
+import { telegramPostWithRetry } from "./telegramApi";
 import { gzipSync } from "zlib";
 import { prisma } from "./db";
 import { BACKUP_FORMAT_LABELS, buildOrgBackup1cBuffer, buildOrgBackupExcelBuffer, parseBackupFormats, type BackupFormat } from "./backupFormats";
@@ -175,13 +176,14 @@ export async function sendOrgBackupToTelegram(orgId: string, actor?: BackupActor
       if (buf.length > 10 * 1024 * 1024) { buf = gzipSync(buf); filename += ".gz"; mime = "application/gzip"; }
       if (buf.length > 49 * 1024 * 1024) return fail("Бэкап (" + BACKUP_FORMAT_LABELS[f] + ") слишком большой для Telegram (больше 50 МБ)");
       const caption = "💾 Бэкап ГораСчёт · " + BACKUP_FORMAT_LABELS[f] + "\n" + orgName + "\n" + p.date + " " + String(p.hour).padStart(2, "0") + ":" + p.minute + " МСК\nКлиентов: " + counts.clients + ", договоров: " + counts.contracts + ", платежей: " + counts.payments;
-      const fd = new FormData();
-      fd.append("chat_id", chatId);
-      fd.append("caption", caption);
-      fd.append("document", new Blob([new Uint8Array(buf)], { type: mime }), filename);
-      const res = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
-      if (!res.ok || !data?.ok) return fail("Telegram (" + BACKUP_FORMAT_LABELS[f] + "): " + (data?.description || "HTTP " + res.status));
+      const sent = await telegramPostWithRetry(token, "sendDocument", () => {
+        const fd = new FormData();
+        fd.append("chat_id", chatId);
+        fd.append("caption", caption);
+        fd.append("document", new Blob([new Uint8Array(buf)], { type: mime }), filename);
+        return { body: fd };
+      });
+      if (!sent.ok) return fail("Telegram (" + BACKUP_FORMAT_LABELS[f] + "): " + sent.error);
       files.push(filename);
     }
     const filename = files.join(", ");

@@ -1,3 +1,4 @@
+import { telegramMethodUrl } from "./telegramApi";
 import "server-only";
 import { prisma } from "./db";
 import { formatDate } from "./dates";
@@ -64,7 +65,7 @@ export async function sendTelegramReminderMessage(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TELEGRAM_SEND_TIMEOUT_MS);
   try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const res = await fetch(telegramMethodUrl(token, "sendMessage"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
