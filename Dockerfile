@@ -18,6 +18,7 @@ FROM node:22-alpine AS runner
 RUN apk add --no-cache openssl libc6-compat tzdata
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+ENV NODE_OPTIONS="--dns-result-order=ipv4first --no-network-family-autoselection"
 # CLI Prisma нужен для применения миграций при старте
 RUN npm install -g prisma@6.19.3 && npm cache clean --force
 RUN addgroup -S app && adduser -S app -G app
