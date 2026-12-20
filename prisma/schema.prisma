@@ -255,6 +255,7 @@ model Organization {
   staffInvites        StaffInvite[]
   clientPhotos        ClientPhoto[]
   contractPhotos      ContractPhoto[]
+  pushSubscriptions   PushSubscription[]
 }
 
 model User {
@@ -299,6 +300,7 @@ model User {
   salaries  SalaryAccrual[]
   p2pOffers           P2pOffer[]
   createdStaffInvites StaffInvite[] @relation("StaffInviteCreator")
+  pushSubscriptions   PushSubscription[]
 }
 
 model Session {
@@ -1300,4 +1302,21 @@ model StaffInvite {
   createdAt     DateTime     @default(now())
 
   @@index([orgId, createdAt])
+}
+
+model PushSubscription {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String       @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([orgId])
+  @@index([userId])
 }

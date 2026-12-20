@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { PwaLockGate } from "@/components/pwa/PwaLockGate";
 import {
   clearOfflineData,
   enqueueOfflinePayment,
@@ -409,6 +410,8 @@ export default function OfflinePage() {
   const errorCount = queue.filter((i) => i.status === "error").length;
 
   return (
+    <>
+    <PwaLockGate />
     <div className="min-h-screen bg-[#f4f7f5] pb-12 dark:bg-[#0b1511]">
       <header className="sticky top-0 z-30 border-b border-[#0f2d1e]/[0.07] bg-white/85 backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#101c17]/90">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -959,5 +962,6 @@ export default function OfflinePage() {
         )}
       </main>
     </div>
+    </>
   );
 }

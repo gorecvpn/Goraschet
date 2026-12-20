@@ -1,5 +1,6 @@
 import { telegramPostWithRetry } from "./telegramApi";
 import { isEvolutionConfigured, sendEvolutionText } from "./evolutionApi";
+import { buildReminderPushSummary, sendPushToOrg } from "./webPush";
 import { assertSafeWebhookUrl } from "./ssrf";
 import { normalizePhone } from "./normalize";
 import "server-only";
@@ -266,6 +267,10 @@ export async function runDuePaymentReminders(
     if (!token && !waEnabled) continue;
 
     const daysBefore = clampReminderDaysBefore(org.reminderDaysBefore);
+    let orgSent = 0;
+    let orgOverdue = 0;
+    let orgDueToday = 0;
+    let orgUpcoming = 0;
     const contracts = await prisma.contract.findMany({
       where: {
         orgId: org.id,
@@ -400,11 +405,30 @@ export async function runDuePaymentReminders(
                 errorText: sendRes.error ?? null,
               },
             });
-            if (sendRes.ok) result.sent++;
-            else result.failed++;
+            if (sendRes.ok) {
+              result.sent++;
+              orgSent++;
+              if (kind === "GENTLE_OVERDUE") orgOverdue++;
+              else if (kind === "DUE_TODAY") orgDueToday++;
+              else orgUpcoming++;
+            } else result.failed++;
           }
         }
       }
+    }
+
+    if (orgSent > 0) {
+      await sendPushToOrg(org.id, {
+        title: "ГораСчёт: напоминания об оплатах",
+        body: buildReminderPushSummary({
+          total: orgSent,
+          overdue: orgOverdue,
+          dueToday: orgDueToday,
+          upcoming: orgUpcoming,
+        }),
+        url: "/debtors",
+        tag: "goraschet-reminders",
+      }).catch(() => {});
     }
   }
 

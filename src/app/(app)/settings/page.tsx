@@ -12,6 +12,8 @@ import { RemindersRunCard } from "@/components/RemindersRunCard";
 import { TelegramBackupCard } from "@/components/TelegramBackupCard";
 import { ExcelImportCard } from "@/components/ExcelImportCard";
 import { WhatsappSettingsCard } from "@/components/WhatsappSettingsCard";
+import { PushNotificationsCard } from "@/components/pwa/PushNotificationsCard";
+import { BiometricLockCard } from "@/components/pwa/BiometricLockCard";
 import { isEvolutionConfigured } from "@/lib/evolutionApi";
 import { parseBackupFormats } from "@/lib/backupFormats";
 import { formatDateTime } from "@/lib/dates";
@@ -270,6 +272,10 @@ export default async function SettingsPage({
           </div>
         </form>
       </Card>
+
+      <PushNotificationsCard />
+
+      <BiometricLockCard userEmail={u.email} />
 
       <AccountRecoveryCard
         initialRecoveryCount={u.recoveryCodeHashes.length}

@@ -1,8 +1,10 @@
-// ГораСчёт PWA Service Worker:
+// ГораСчёт PWA Service Worker v2:
 // 1) При установке прекэширует /offline И все его /_next/static/* JS/CSS чанки (работает в авиарежиме с 1-го запуска).
 // 2) Поддерживает Background Sync ("goraschet-offline-sync") для досылки очереди оплат.
-// 3) Никогда не кэширует /api/* и не-GET запросы.
-const CACHE = "goraschet-pwa-v1";
+// 3) Поддерживает Web Push (Android Chrome + iOS 16.4+ PWA) и клики по уведомлениям.
+// 4) Плавное самообновление: при наличии активного SW ждёт команды SKIP_WAITING от UI.
+// 5) Никогда не кэширует /api/* и не-GET запросы.
+const CACHE = "goraschet-pwa-v2";
 const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg"];
 
 async function precacheOfflineShell(cache) {
@@ -25,8 +27,23 @@ async function precacheOfflineShell(cache) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => precacheOfflineShell(cache)));
-  self.skipWaiting();
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => precacheOfflineShell(cache))
+      .then(() => {
+        // При самой первой установке активируемся сразу; при обновлении ждём кнопку «Обновить»
+        if (!self.registration.active) {
+          return self.skipWaiting();
+        }
+      }),
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -52,6 +69,69 @@ self.addEventListener("sync", (event) => {
       }),
     );
   }
+});
+
+self.addEventListener("push", (event) => {
+  let data = {
+    title: "ГораСчёт",
+    body: "Новое напоминание по оплатам",
+    url: "/dashboard",
+    tag: "goraschet-general",
+  };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        data = {
+          title: typeof parsed.title === "string" && parsed.title ? parsed.title : data.title,
+          body: typeof parsed.body === "string" ? parsed.body : data.body,
+          url: typeof parsed.url === "string" && parsed.url ? parsed.url : data.url,
+          tag: typeof parsed.tag === "string" && parsed.tag ? parsed.tag : data.tag,
+        };
+      }
+    } catch {
+      try {
+        const text = event.data.text();
+        if (text) data.body = text;
+      } catch {
+        // fallback to default body
+      }
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: data.url },
+      tag: data.tag,
+      renotify: true,
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const rawUrl =
+    (event.notification.data && typeof event.notification.data.url === "string" && event.notification.data.url) ||
+    "/dashboard";
+  const targetUrl = rawUrl.startsWith("/") ? rawUrl : "/dashboard";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+      const targetHref = new URL(targetUrl, self.location.origin).href;
+      for (const client of windowClients) {
+        if ("focus" in client) {
+          if ("navigate" in client && client.url !== targetHref) {
+            return client.navigate(targetUrl).then(() => client.focus()).catch(() => client.focus());
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    }),
+  );
 });
 
 self.addEventListener("fetch", (event) => {

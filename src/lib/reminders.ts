@@ -4,6 +4,7 @@ import { getSender } from "./whatsapp";
 import { overdueInfo, canSendDebtMessage, hourIn, formatRub } from "./money";
 import { todayDate, addDays, formatDate, APP_TZ } from "./dates";
 import { renderTemplate, waLink } from "./normalize";
+import { buildReminderPushSummary, sendPushToOrg } from "./webPush";
 
 export interface RunResult { created: number; sent: number; failed: number; links: number; skipped: string[] }
 
@@ -22,6 +23,10 @@ export async function runReminders(opts: { orgId?: string; now?: Date } = {}): P
   for (const org of orgs) {
     if (hour < org.reminderHourFrom || hour >= org.reminderHourTo) { res.skipped.push(org.name + ": вне разрешённого времени " + org.reminderHourFrom + ":00–" + org.reminderHourTo + ":00"); continue; }
     let reqIdx = org.requisitesIndex;
+    let orgCreated = 0;
+    let orgOverdue = 0;
+    let orgDueToday = 0;
+    let orgUpcoming = 0;
     const contracts = await prisma.contract.findMany({
       where: { orgId: org.id, status: "ACTIVE" },
       include: { client: true, schedule: true, reminders: { where: { createdAt: { gte: addDays(today, -31) } } } },
@@ -65,10 +70,27 @@ export async function runReminders(opts: { orgId?: string; now?: Date } = {}): P
         }
         await prisma.reminder.create({ data: { orgId: org.id, contractId: c.id, kind: j.kind, status, phone: c.client.phone, text, link, error, forDate: j.forDate } });
         res.created++;
+        orgCreated++;
+        if (j.kind === "OVERDUE") orgOverdue++;
+        else if (j.kind === "DUE_TODAY") orgDueToday++;
+        else if (j.kind === "BEFORE_DUE") orgUpcoming++;
         if (status === "SENT") res.sent++; else if (status === "FAILED") res.failed++; else res.links++;
       }
     }
     if (reqIdx !== org.requisitesIndex) await prisma.organization.update({ where: { id: org.id }, data: { requisitesIndex: reqIdx } });
+    if (orgCreated > 0) {
+      await sendPushToOrg(org.id, {
+        title: "ГораСчёт: напоминания об оплатах",
+        body: buildReminderPushSummary({
+          total: orgCreated,
+          overdue: orgOverdue,
+          dueToday: orgDueToday,
+          upcoming: orgUpcoming,
+        }),
+        url: "/debtors",
+        tag: "goraschet-reminders",
+      }).catch(() => {});
+    }
   }
   return res;
 }

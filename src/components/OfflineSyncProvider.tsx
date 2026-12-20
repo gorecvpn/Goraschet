@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { PwaLockGate } from "@/components/pwa/PwaLockGate";
 import {
   listOfflineQueue,
   loadOfflineSnapshot,
@@ -25,7 +26,7 @@ import {
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v1";
+const PWA_CACHE_NAME = "goraschet-pwa-v2";
 
 async function warmOfflineShellCache(): Promise<void> {
   if (typeof caches === "undefined") return;
@@ -282,6 +283,8 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
   // Краткий тост первичной подготовки при первом запуске PWA
   if (online && pendingCount === 0 && errorCount === 0 && warmupState !== "idle") {
     return (
+      <>
+      <PwaLockGate />
       <div className="no-print fixed bottom-20 left-1/2 z-40 -translate-x-1/2 md:bottom-5">
         <div className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-emerald-300/80 bg-emerald-50/95 px-4 py-2 text-xs font-semibold text-emerald-900 shadow-lg backdrop-blur-xl dark:border-emerald-400/30 dark:bg-emerald-950/90 dark:text-emerald-200">
           <span
@@ -294,12 +297,13 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
           </span>
         </div>
       </div>
+      </>
     );
   }
 
-  // В обычном режиме онлайн с пустой очередью — ничего не рендерим (шаблон 100% без изменений).
+  // В обычном режиме онлайн с пустой очередью — ничего не рендерим, кроме PwaLockGate (шаблон 100% без изменений).
   if (online && pendingCount === 0 && errorCount === 0) {
-    return null;
+    return <PwaLockGate />;
   }
 
   const isAmber = !online || errorCount > 0;
@@ -315,6 +319,8 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
   }
 
   return (
+    <>
+    <PwaLockGate />
     <div className="no-print fixed bottom-20 left-1/2 z-40 -translate-x-1/2 md:bottom-5">
       <Link
         href="/offline"
@@ -329,5 +335,6 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
         <span>{label}</span>
       </Link>
     </div>
+    </>
   );
 }
