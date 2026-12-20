@@ -147,4 +147,72 @@ describe("Evolution API multi-tenant WhatsApp helper", () => {
     expect(res.connected).toBe(true);
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
   });
+
+  it("автоматически сбрасывает зависший инстанс при таймауте (HTTP 0 / AbortError) и возвращает свежий QR", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+      if (url.includes("/instance/connectionState/")) {
+        return new Response(JSON.stringify({ instance: { instanceName: "org_stuck", state: "close" } }), { status: 200 });
+      }
+      if (url.includes("/instance/connect/")) {
+        const err = new Error("The operation was aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+      if (url.includes("/instance/delete/")) {
+        return new Response(JSON.stringify({ status: "SUCCESS" }), { status: 200 });
+      }
+      if (url.endsWith("/instance/create")) {
+        return new Response(
+          JSON.stringify({
+            instance: { instanceName: "org_stuck", status: "connecting" },
+            qrcode: { base64: "iVBORw0KGgoFreshQR=" },
+          }),
+          { status: 201 }
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+
+    const res = await connectEvolutionInstance("stuck");
+    expect(res.ok).toBe(true);
+    expect(res.connected).toBe(false);
+    expect(res.qrBase64).toBe("data:image/png;base64,iVBORw0KGgoFreshQR=");
+
+    const connectIdx = calls.findIndex((c) => c.method === "GET" && c.url.endsWith("/instance/connect/org_stuck"));
+    const delIdx = calls.findIndex((c) => c.method === "DELETE" && c.url.endsWith("/instance/delete/org_stuck"));
+    const createIdx = calls.findIndex((c) => c.method === "POST" && c.url.endsWith("/instance/create"));
+    expect(connectIdx).toBeGreaterThanOrEqual(0);
+    expect(delIdx).toBeGreaterThan(connectIdx);
+    expect(createIdx).toBeGreaterThan(delIdx);
+    expect(JSON.parse(calls[createIdx].body ?? "{}")).toEqual({
+      instanceName: "org_stuck",
+      integration: "WHATSAPP-BAILEYS",
+      qrcode: true,
+    });
+  });
+
+  it("никогда не удаляет уже подключённый (open) инстанс при запросе QR", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ instance: { state: "open" } }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ ownerJid: "79280191020@s.whatsapp.net", profileName: "GoraSchet" }]), { status: 200 })
+      );
+
+    const res = await connectEvolutionInstance("orgOpen");
+    expect(res).toEqual({
+      ok: true,
+      connected: true,
+      state: "open",
+      phone: "79280191020",
+      profileName: "GoraSchet",
+    });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/instance/connect/"))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/instance/create"))).toBe(false);
+  });
 });

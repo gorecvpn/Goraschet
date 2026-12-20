@@ -2,6 +2,7 @@ import { normalizePhone } from "./normalize";
 import { maskSecretInText } from "./remindersPure";
 
 const EVOLUTION_TIMEOUT_MS = 15000;
+const CONNECT_TIMEOUT_MS = 12000;
 
 export type EvolutionConnectionState = "open" | "connecting" | "close" | "not_created";
 
@@ -268,16 +269,44 @@ export async function connectEvolutionInstance(
     pairingCode = extracted.pairingCode;
   }
 
-  if ((!qrBase64 && !digits) || (digits && !pairingCode)) {
+  const needsCode = () => (!qrBase64 && !digits) || (digits && !pairingCode);
+
+  if (needsCode()) {
     const query = digits ? `?number=${encodeURIComponent(digits)}` : "";
     const connectRes = await evoFetch(`/instance/connect/${encodeURIComponent(name)}${query}`, {
-      timeoutMs: 20000,
+      timeoutMs: CONNECT_TIMEOUT_MS,
     });
     if (connectRes.ok) {
       const extracted = extractQrAndPairing(connectRes.data);
       if (extracted.qrBase64) qrBase64 = extracted.qrBase64;
       if (extracted.pairingCode) pairingCode = extracted.pairingCode;
-    } else if (connectRes.status === 404) {
+    }
+
+    if (!connectRes.ok || needsCode()) {
+      // Если connect ответил 200, но без QR/кода — проверяем, не успела ли сессия открыться,
+      // чтобы никогда не удалять уже подключённый (open) инстанс.
+      if (connectRes.ok) {
+        const liveCheck = await getEvolutionInstanceStatus(orgId);
+        if (liveCheck.connected) {
+          return {
+            ok: true,
+            connected: true,
+            state: "open",
+            phone: liveCheck.phone,
+            profileName: liveCheck.profileName,
+          };
+        }
+      }
+
+      // Автосброс зависшей сессии (LOGOUT/401, таймаут HTTP 0, 5xx или пустой ответ):
+      // best-effort удаляем сломанный непривязанный инстанс и создаём свежий.
+      if (connectRes.status !== 404) {
+        await evoFetch(`/instance/delete/${encodeURIComponent(name)}`, {
+          method: "DELETE",
+          timeoutMs: 8000,
+        });
+      }
+
       const retryCreate = await evoFetch("/instance/create", {
         method: "POST",
         body: {
@@ -286,22 +315,17 @@ export async function connectEvolutionInstance(
           qrcode: true,
           ...(digits ? { number: digits } : {}),
         },
-        timeoutMs: 20000,
+        timeoutMs: 15000,
       });
       if (!retryCreate.ok) {
         return {
           ok: false,
-          error: `Не удалось получить QR-код WhatsApp (HTTP ${retryCreate.status})`,
+          error: `Не удалось получить код подключения WhatsApp (HTTP ${retryCreate.status})`,
         };
       }
       const extracted = extractQrAndPairing(retryCreate.data);
       qrBase64 = extracted.qrBase64;
       pairingCode = extracted.pairingCode;
-    } else {
-      return {
-        ok: false,
-        error: `Не удалось получить код подключения WhatsApp (HTTP ${connectRes.status})`,
-      };
     }
   }
 
