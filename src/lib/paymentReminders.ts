@@ -1,9 +1,17 @@
 import { telegramPostWithRetry } from "./telegramApi";
+import { assertSafeWebhookUrl } from "./ssrf";
+import { normalizePhone } from "./normalize";
 import "server-only";
 import { prisma } from "./db";
 import { formatDate } from "./dates";
 import {
   buildAutoReminderDedupeKey,
+  buildAutoWhatsappReminderDedupeKey,
+  FZ230_MAX_OVERDUE_PER_DAY,
+  isWithin230FzWindow,
+  maskSecretInText,
+  normalizeWhatsappProvider,
+  type WhatsappProviderCode,
   buildManualReminderDedupeKey,
   buildTelegramPhoneUrl,
   buildWhatsAppUrl,
@@ -79,6 +87,96 @@ export async function sendTelegramReminderMessage(
   return { ok: true };
 }
 
+
+const WHATSAPP_SEND_TIMEOUT_MS = 15000;
+
+/**
+ * Отправляет вежливое напоминание через настроенный WhatsApp-шлюз компании (Green-API или HTTPS Webhook).
+ * Проверяет URL от SSRF, ставит таймаут и маскирует токен в тексте ошибок.
+ */
+export async function sendWhatsappReminderMessage(params: {
+  provider: WhatsappProviderCode;
+  gatewayUrl: string;
+  token?: string | null;
+  phone: string;
+  text: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const { provider, text } = params;
+  const rawUrl = params.gatewayUrl.trim();
+  const token = params.token?.trim() ?? "";
+  if (provider === "NONE") {
+    return { ok: false, error: "Провайдер WhatsApp не выбран" };
+  }
+  if (!rawUrl) {
+    return { ok: false, error: "Не указан URL WhatsApp-шлюза" };
+  }
+
+  let safeUrl: URL;
+  try {
+    safeUrl = await assertSafeWebhookUrl(rawUrl);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Небезопасный URL шлюза" };
+  }
+
+  const phoneDigits = normalizePhone(params.phone);
+  if (!phoneDigits || phoneDigits.length < 10) {
+    return { ok: false, error: "У клиента некорректный номер телефона" };
+  }
+
+  let targetUrl = safeUrl.toString();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  let body: string;
+
+  if (provider === "GREEN_API") {
+    if (!targetUrl.includes("/sendMessage")) {
+      const base = targetUrl.replace(/\/+$/, "");
+      if (!token) return { ok: false, error: "Для Green-API требуется токен инстанса" };
+      targetUrl = `${base}/sendMessage/${encodeURIComponent(token)}`;
+    }
+    body = JSON.stringify({
+      chatId: `${phoneDigits}@c.us`,
+      message: text,
+    });
+  } else {
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    body = JSON.stringify({
+      phone: phoneDigits,
+      text,
+      channel: "whatsapp",
+      source: "goraschet",
+    });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WHATSAPP_SEND_TIMEOUT_MS);
+  try {
+    const res = await fetch(targetUrl, {
+      method: "POST",
+      headers,
+      body,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      return {
+        ok: false,
+        error: maskSecretInText(
+          `WhatsApp-шлюз ответил HTTP ${res.status}${errBody ? ": " + errBody.slice(0, 120) : ""}`,
+          token
+        ),
+      };
+    }
+    return { ok: true };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Ошибка соединения с WhatsApp-шлюзом";
+    return { ok: false, error: maskSecretInText(msg, token) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function buildMessageForScheduleItem(params: {
   org: {
     name: string;
@@ -125,7 +223,10 @@ export async function runDuePaymentReminders(
   const orgs = await prisma.organization.findMany({
     where: {
       remindersEnabled: true,
-      reminderTelegramToken: { not: null },
+      OR: [
+        { reminderTelegramToken: { not: null } },
+        { reminderWhatsappEnabled: true },
+      ],
       ...(opts.orgId ? { id: opts.orgId } : {}),
     },
     select: {
@@ -137,21 +238,29 @@ export async function runDuePaymentReminders(
       reminderTemplateUpcoming: true,
       reminderTemplateDueToday: true,
       reminderTemplateOverdue: true,
+      reminderWhatsappEnabled: true,
+      reminderWhatsappProvider: true,
+      reminderWhatsappUrl: true,
+      reminderWhatsappToken: true,
     },
   });
 
+  const mskDayStart = new Date(`${mskDateStr}T00:00:00+03:00`);
+  const within230Fz = isWithin230FzWindow(now);
+
   for (const org of orgs) {
     const token = org.reminderTelegramToken?.trim() ?? "";
-    if (!token) continue;
+    const waProvider = normalizeWhatsappProvider(org.reminderWhatsappProvider);
+    const waUrl = org.reminderWhatsappUrl?.trim() ?? "";
+    const waEnabled = org.reminderWhatsappEnabled && waProvider !== "NONE" && Boolean(waUrl);
+    if (!token && !waEnabled) continue;
 
     const daysBefore = clampReminderDaysBefore(org.reminderDaysBefore);
     const contracts = await prisma.contract.findMany({
       where: {
         orgId: org.id,
         status: "ACTIVE",
-        client: {
-          telegramChatId: { not: null },
-        },
+        ...(!waEnabled ? { client: { telegramChatId: { not: null } } } : {}),
       },
       include: {
         client: {
@@ -170,8 +279,6 @@ export async function runDuePaymentReminders(
 
     for (const contract of contracts) {
       const chatId = contract.client.telegramChatId?.trim() ?? "";
-      if (!chatId) continue;
-
       const contractRemaining = contract.schedule.reduce(
         (sum, item) => sum + Math.max(0, item.amount - item.paidAmount),
         0
@@ -187,19 +294,7 @@ export async function runDuePaymentReminders(
           daysBefore,
           org.reminderOnDueDay
         );
-        if (kind !== "UPCOMING" && kind !== "DUE_TODAY") continue;
-
-        result.checked++;
-        const dedupeKey = buildAutoReminderDedupeKey(item.id, kind, mskDateStr);
-
-        const existing = await prisma.paymentReminderLog.findUnique({
-          where: { dedupeKey },
-          select: { id: true },
-        });
-        if (existing) {
-          result.skipped++;
-          continue;
-        }
+        if (!kind) continue;
 
         const messageText = buildMessageForScheduleItem({
           org,
@@ -211,27 +306,92 @@ export async function runDuePaymentReminders(
           kind,
         });
 
-        const sendRes = await sendTelegramReminderMessage(token, chatId, messageText);
+        // 1) Telegram-бот компании (UPCOMING и DUE_TODAY)
+        if (token && chatId && (kind === "UPCOMING" || kind === "DUE_TODAY")) {
+          result.checked++;
+          const dedupeKey = buildAutoReminderDedupeKey(item.id, kind, mskDateStr);
+          const existing = await prisma.paymentReminderLog.findUnique({
+            where: { dedupeKey },
+            select: { id: true },
+          });
+          if (existing) {
+            result.skipped++;
+          } else {
+            const sendRes = await sendTelegramReminderMessage(token, chatId, messageText);
+            await prisma.paymentReminderLog.create({
+              data: {
+                orgId: org.id,
+                contractId: contract.id,
+                paymentId: item.id,
+                clientId: contract.client.id,
+                channel: "TELEGRAM_AUTO",
+                kind,
+                dedupeKey,
+                messageText,
+                status: sendRes.ok ? "SENT" : "FAILED",
+                errorText: sendRes.error ?? null,
+              },
+            });
+            if (sendRes.ok) result.sent++;
+            else result.failed++;
+          }
+        }
 
-        await prisma.paymentReminderLog.create({
-          data: {
-            orgId: org.id,
-            contractId: contract.id,
-            paymentId: item.id,
-            clientId: contract.client.id,
-            channel: "TELEGRAM_AUTO",
-            kind,
-            dedupeKey,
-            messageText,
-            status: sendRes.ok ? "SENT" : "FAILED",
-            errorText: sendRes.error ?? null,
-          },
-        });
+        // 2) WhatsApp-шлюз компании (с соблюдением 230-ФЗ для просрочки)
+        if (waEnabled && contract.client.phone) {
+          if (kind === "GENTLE_OVERDUE") {
+            if (!within230Fz) {
+              result.skipped++;
+              continue;
+            }
+            const sentToday = await prisma.paymentReminderLog.count({
+              where: {
+                orgId: org.id,
+                clientId: contract.client.id,
+                kind: "GENTLE_OVERDUE",
+                status: "SENT",
+                sentAt: { gte: mskDayStart },
+              },
+            });
+            if (sentToday >= FZ230_MAX_OVERDUE_PER_DAY) {
+              result.skipped++;
+              continue;
+            }
+          }
 
-        if (sendRes.ok) {
-          result.sent++;
-        } else {
-          result.failed++;
+          result.checked++;
+          const waDedupeKey = buildAutoWhatsappReminderDedupeKey(item.id, kind, mskDateStr);
+          const waExisting = await prisma.paymentReminderLog.findUnique({
+            where: { dedupeKey: waDedupeKey },
+            select: { id: true },
+          });
+          if (waExisting) {
+            result.skipped++;
+          } else {
+            const sendRes = await sendWhatsappReminderMessage({
+              provider: waProvider,
+              gatewayUrl: waUrl,
+              token: org.reminderWhatsappToken,
+              phone: contract.client.phone,
+              text: messageText,
+            });
+            await prisma.paymentReminderLog.create({
+              data: {
+                orgId: org.id,
+                contractId: contract.id,
+                paymentId: item.id,
+                clientId: contract.client.id,
+                channel: "WHATSAPP_AUTO",
+                kind,
+                dedupeKey: waDedupeKey,
+                messageText,
+                status: sendRes.ok ? "SENT" : "FAILED",
+                errorText: sendRes.error ?? null,
+              },
+            });
+            if (sendRes.ok) result.sent++;
+            else result.failed++;
+          }
         }
       }
     }

@@ -42,6 +42,7 @@ export default async function InvestorPage({ params, searchParams }: { params: P
         subtitle={(inv.phone ? formatPhone(inv.phone) + " · " : "") + "доля прибыли " + formatBp(inv.profitShareBp) + (inv.paused ? " · на паузе" : "") + (inv.archived ? " · в архиве" : "")}
         actions={
           <>
+            <a href={"/api/investors/" + inv.id + "/report-pdf"} className="btn-sec btn-sm">Отчёт PDF</a>
             <Modal trigger="Вклад / выплата" title="Движение денег инвестора">
               <form action={investorTx.bind(null, inv.id)} className="space-y-3">
                 <select name="kind" className="input"><option value="IN">Вклад инвестора (деньги пришли в кассу)</option><option value="OUT">Выплата инвестору (прибыль или возврат вклада)</option></select>

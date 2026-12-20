@@ -224,6 +224,14 @@ model Organization {
   reminderTemplateDueToday String?
   /// Шаблон мягкого напоминания при задержке платежа
   reminderTemplateOverdue  String?
+  /// Автонапоминания клиентам в WhatsApp (через официальный шлюз / Green-API / Webhook)
+  reminderWhatsappEnabled  Boolean              @default(false)
+  /// Провайдер WhatsApp: NONE | GREEN_API | WEBHOOK
+  reminderWhatsappProvider String               @default("NONE")
+  /// URL API-шлюза или инстанса Green-API (только https://)
+  reminderWhatsappUrl      String?
+  /// Секретный токен WhatsApp-шлюза (не выгружается в бэкап)
+  reminderWhatsappToken    String?
 
   /// Персональный бэкап компании в Telegram
   backupTelegramEnabled   Boolean   @default(false)

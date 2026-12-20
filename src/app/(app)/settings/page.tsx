@@ -10,6 +10,7 @@ import { NotificationSettingsPanel } from "@/components/NotificationSettingsPane
 import { AccountRecoveryCard } from "@/components/AccountRecoveryCard";
 import { RemindersRunCard } from "@/components/RemindersRunCard";
 import { TelegramBackupCard } from "@/components/TelegramBackupCard";
+import { ExcelImportCard } from "@/components/ExcelImportCard";
 import { parseBackupFormats } from "@/lib/backupFormats";
 import { formatDateTime } from "@/lib/dates";
 import { formatBp } from "@/lib/money";
@@ -27,6 +28,7 @@ import {
   deleteTariff,
   saveOrg,
   saveReminders,
+  saveWhatsappReminders,
   saveTariff,
   saveTemplate,
 } from "./actions";
@@ -295,6 +297,56 @@ export default async function SettingsPage({
         </div>
       </form>
     </Card>
+
+    <Card title="Автонапоминания в WhatsApp (230-ФЗ)" className="scroll-mt-20" actions={<span id="whatsapp" />}>
+      <p className="muted mb-3 text-sm">
+        Подключите официальный шлюз (Green-API или собственный HTTPS Webhook) для автоматических вежливых напоминаний.
+        Для напоминаний о просрочке автоматически соблюдается 230-ФЗ: не чаще 2 раз в сутки и строго с 10:00 до 18:00 МСК.
+      </p>
+      <form action={saveWhatsappReminders} className="grid gap-3 sm:grid-cols-2">
+        <label className="flex items-center gap-2 text-sm sm:col-span-2">
+          <input type="checkbox" name="reminderWhatsappEnabled" defaultChecked={org.reminderWhatsappEnabled} />
+          Включить автонапоминания в WhatsApp
+        </label>
+        <Field label="Провайдер шлюза">
+          <select name="reminderWhatsappProvider" defaultValue={org.reminderWhatsappProvider} className="input">
+            <option value="NONE">Не подключён</option>
+            <option value="GREEN_API">Green-API</option>
+            <option value="WEBHOOK">Свой Webhook (HTTPS)</option>
+          </select>
+        </Field>
+        <Field label="URL шлюза (только https://)">
+          <input
+            name="reminderWhatsappUrl"
+            type="url"
+            defaultValue={org.reminderWhatsappUrl ?? ""}
+            placeholder="https://api.green-api.com/waInstance..."
+            className="input"
+          />
+        </Field>
+        <Field
+          label={org.reminderWhatsappToken ? "Токен шлюза (сохранён)" : "Токен шлюза"}
+          className="sm:col-span-2"
+        >
+          <input
+            name="reminderWhatsappToken"
+            type="password"
+            autoComplete="new-password"
+            placeholder={org.reminderWhatsappToken ? "Оставьте пустым, чтобы не менять токен" : "Вставьте секретный токен"}
+            className="input"
+          />
+        </Field>
+        {org.reminderWhatsappToken && (
+          <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">
+            <input type="checkbox" name="clearWhatsappToken" />
+            Удалить сохранённый токен
+          </label>
+        )}
+        <div className="sm:col-span-2">
+          <SubmitButton>Сохранить WhatsApp</SubmitButton>
+        </div>
+      </form>
+    </Card>
     </div>
   );
 
@@ -342,6 +394,8 @@ export default async function SettingsPage({
           </Link>
         </div>
       </Card>
+
+      <ExcelImportCard />
 
       <TelegramBackupCard
         enabled={org.backupTelegramEnabled}

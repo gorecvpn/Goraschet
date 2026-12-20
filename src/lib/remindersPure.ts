@@ -1,6 +1,7 @@
 export type ReminderKindCode = "UPCOMING" | "DUE_TODAY" | "GENTLE_OVERDUE";
 export type ReminderChannelCode =
   | "TELEGRAM_AUTO"
+  | "WHATSAPP_AUTO"
   | "WHATSAPP_MANUAL"
   | "TELEGRAM_MANUAL"
   | "SMS_COPY";
@@ -31,6 +32,7 @@ export const PAYMENT_REMINDER_KIND_LABEL: Record<ReminderKindCode, string> = {
 
 export const PAYMENT_REMINDER_CHANNEL_LABEL: Record<ReminderChannelCode, string> = {
   TELEGRAM_AUTO: "Telegram-бот",
+  WHATSAPP_AUTO: "WhatsApp (авто)",
   WHATSAPP_MANUAL: "WhatsApp",
   TELEGRAM_MANUAL: "Telegram",
   SMS_COPY: "Скопирован текст",
@@ -213,4 +215,53 @@ export function buildManualReminderDedupeKey(
   nonce: string = Math.random().toString(36).slice(2, 8)
 ): string {
   return `manual:${paymentId}:${channel}:${nowMs}:${nonce}`;
+}
+
+
+export type WhatsappProviderCode = "NONE" | "GREEN_API" | "WEBHOOK";
+
+export const FZ230_HOUR_FROM = 10;
+export const FZ230_HOUR_TO = 18;
+export const FZ230_MAX_OVERDUE_PER_DAY = 2;
+
+export function normalizeWhatsappProvider(raw: string | null | undefined): WhatsappProviderCode {
+  const v = (raw ?? "").trim().toUpperCase();
+  if (v === "GREEN_API" || v === "WEBHOOK") return v;
+  return "NONE";
+}
+
+/** Возвращает текущий час по Москве (0..23). */
+export function getMskHour(date: Date = new Date()): number {
+  const h = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Moscow",
+    hour: "2-digit",
+    hour12: false,
+  }).format(date);
+  const parsed = Number.parseInt(h, 10);
+  return Number.isFinite(parsed) ? parsed % 24 : 0;
+}
+
+/**
+ * Проверка разрешённого окна времени по 230-ФЗ (10:00–18:00 МСК).
+ * Вне этого окна автоматические напоминания о просрочке не отправляются.
+ */
+export function isWithin230FzWindow(date: Date = new Date()): boolean {
+  const hour = getMskHour(date);
+  return hour >= FZ230_HOUR_FROM && hour < FZ230_HOUR_TO;
+}
+
+/** Маскирует секретный токен в тексте ошибки или лога. */
+export function maskSecretInText(text: string, secret?: string | null): string {
+  const s = secret?.trim();
+  if (!s) return text;
+  return text.split(s).join("[REDACTED]");
+}
+
+/** Детерминированный ключ дедупликации для автонапоминаний WhatsApp. */
+export function buildAutoWhatsappReminderDedupeKey(
+  paymentId: string,
+  kind: ReminderKindCode,
+  mskDateStr: string
+): string {
+  return `${paymentId}:${kind}:${mskDateStr}:wa`;
 }

@@ -5,7 +5,8 @@ import { audit, diffFields } from "@/lib/audit";
 import { hashPassword, verifyPassword, currentSessionTokenHash } from "@/lib/auth";
 import { str, opt, int, percent, bool } from "@/lib/form";
 import { normalizePhone } from "@/lib/normalize";
-import { clampReminderDaysBefore } from "@/lib/remindersPure";
+import { clampReminderDaysBefore, normalizeWhatsappProvider } from "@/lib/remindersPure";
+import { assertSafeWebhookUrl } from "@/lib/ssrf";
 
 export async function saveOrg(fd: FormData) {
   return act("/settings?tab=org", async (u) => {
@@ -136,6 +137,49 @@ export async function saveReminders(fd: FormData) {
       tokenUpdated: nextTelegramToken !== undefined,
     });
   }, { roles: ["OWNER"], ok: "Настройки напоминаний сохранены" });
+}
+
+
+export async function saveWhatsappReminders(fd: FormData) {
+  return act("/settings?tab=reminders#whatsapp", async (u) => {
+    const enabled = bool(fd, "reminderWhatsappEnabled");
+    const provider = normalizeWhatsappProvider(opt(fd, "reminderWhatsappProvider"));
+    const rawUrl = opt(fd, "reminderWhatsappUrl");
+    const clearToken = bool(fd, "clearWhatsappToken");
+    const rawToken = opt(fd, "reminderWhatsappToken");
+
+    if (enabled && provider === "NONE") {
+      throw new Error("Выберите провайдера WhatsApp-шлюза (Green-API или Webhook)");
+    }
+    if (rawUrl) {
+      await assertSafeWebhookUrl(rawUrl);
+    } else if (enabled) {
+      throw new Error("Укажите HTTPS-адрес WhatsApp-шлюза");
+    }
+
+    let nextToken: string | null | undefined = undefined;
+    if (clearToken) {
+      nextToken = null;
+    } else if (rawToken) {
+      nextToken = rawToken;
+    }
+
+    await prisma.organization.update({
+      where: { id: u.orgId },
+      data: {
+        reminderWhatsappEnabled: enabled,
+        reminderWhatsappProvider: provider,
+        reminderWhatsappUrl: rawUrl ?? null,
+        ...(nextToken !== undefined ? { reminderWhatsappToken: nextToken } : {}),
+      },
+    });
+    await audit(u, "settings.update", "organization", u.orgId, {
+      section: "whatsapp_reminders",
+      enabled,
+      provider,
+      tokenUpdated: nextToken !== undefined,
+    });
+  }, { roles: ["OWNER"], ok: "Настройки WhatsApp-напоминаний сохранены" });
 }
 
 export async function saveTemplate(fd: FormData) {

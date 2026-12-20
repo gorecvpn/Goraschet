@@ -8,6 +8,7 @@ export const BACKUP_FORBIDDEN_KEYS = [
   "passwordHash",
   "telegramBotToken",
   "reminderTelegramToken",
+  "reminderWhatsappToken",
   "backupTelegramBotToken",
   "session",
   "sessions",
