@@ -30,6 +30,11 @@ function formatDisplayPhone(digits?: string): string {
   return `+${digits}`;
 }
 
+function formatPairingCode(code: string): string {
+  const clean = code.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  return clean.length === 8 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : code;
+}
+
 export function WhatsappSettingsCard({
   action,
   evolutionConfigured,
@@ -146,7 +151,13 @@ export function WhatsappSettingsCard({
         return;
       }
       setQrBase64(data.qrBase64 ?? null);
-      setPairingCode(data.pairingCode ?? null);
+      setPairingCode(data.pairingCode?.trim() || null);
+      if (phoneNumber && !(data.pairingCode ?? "").trim()) {
+        setFeedback({
+          tone: "err",
+          text: "Не удалось получить 8-значный код. Попробуйте ещё раз через несколько секунд или привяжите WhatsApp по QR-коду.",
+        });
+      }
       startPolling();
     } catch {
       setFeedback({ tone: "err", text: "Ошибка сети при подключении WhatsApp" });
@@ -318,7 +329,7 @@ export function WhatsappSettingsCard({
                     <div className="mt-3 rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950/60">
                       <div className="muted text-xs">Введите этот код в WhatsApp (Связанные устройства → Связать по номеру телефона):</div>
                       <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#0f241b] dark:text-white">
-                        {pairingCode}
+                        {formatPairingCode(pairingCode)}
                       </div>
                     </div>
                   )}

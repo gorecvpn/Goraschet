@@ -6,6 +6,7 @@ import {
   normalizeQrDataUrl,
   sendEvolutionText,
   getEvolutionInstanceStatus,
+  connectEvolutionInstance,
 } from "../src/lib/evolutionApi";
 import { normalizeWhatsappProvider } from "../src/lib/remindersPure";
 
@@ -94,5 +95,56 @@ describe("Evolution API multi-tenant WhatsApp helper", () => {
       phone: "79991112233",
       profileName: "GoraSchet",
     });
+  });
+
+  it("для 8-значного кода удаляет существующий непривязанный инстанс и создаёт заново с number", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+      if (url.includes("/instance/connectionState/")) {
+        return new Response(JSON.stringify({ instance: { instanceName: "org_testorg", state: "connecting" } }), { status: 200 });
+      }
+      if (url.includes("/instance/delete/")) {
+        return new Response(JSON.stringify({ status: "SUCCESS" }), { status: 200 });
+      }
+      if (url.endsWith("/instance/create")) {
+        return new Response(
+          JSON.stringify({ instance: { instanceName: "org_testorg", status: "connecting" }, qrcode: { pairingCode: "ABCD1234", code: "2@abc", base64: "iVBORw0KGgo=" } }),
+          { status: 201 }
+        );
+      }
+      if (url.includes("/instance/connect/")) {
+        return new Response(JSON.stringify({ pairingCode: null, code: "2@abc", base64: "iVBORw0KGgo=" }), { status: 200 });
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+
+    const res = await connectEvolutionInstance("testorg", "+7 (999) 123-45-67");
+    expect(res.ok).toBe(true);
+    expect(res.pairingCode).toBe("ABCD1234");
+
+    const delIdx = calls.findIndex((c) => c.method === "DELETE" && c.url.endsWith("/instance/delete/org_testorg"));
+    const createIdx = calls.findIndex((c) => c.method === "POST" && c.url.endsWith("/instance/create"));
+    expect(delIdx).toBeGreaterThanOrEqual(0);
+    expect(createIdx).toBeGreaterThan(delIdx);
+    expect(JSON.parse(calls[createIdx].body ?? "{}")).toEqual({
+      instanceName: "org_testorg",
+      integration: "WHATSAPP-BAILEYS",
+      qrcode: true,
+      number: "79991234567",
+    });
+    expect(calls.some((c) => c.url.includes("/instance/connect/"))).toBe(false);
+  });
+
+  it("не удаляет подключённый инстанс при запросе 8-значного кода", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ instance: { state: "open" } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ ownerJid: "79991112233@s.whatsapp.net" }]), { status: 200 }));
+    const res = await connectEvolutionInstance("orgActive", "+79991234567");
+    expect(res.connected).toBe(true);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
   });
 });

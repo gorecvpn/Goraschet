@@ -226,7 +226,27 @@ export async function connectEvolutionInstance(
   let qrBase64: string | null = null;
   let pairingCode: string | null = null;
 
-  if (current.state === "not_created") {
+  // Evolution API v2.3.8 не выдаёт 8-значный код привязки для уже созданного
+  // инстанса без номера (например, после «Показать QR-код»):
+  // GET /instance/connect/<name>?number=... возвращает pairingCode: null.
+  // Поэтому для запроса кода удаляем непривязанный инстанс и создаём его заново
+  // через POST /instance/create с number — тогда pairingCode приходит сразу.
+  let instanceMissing = current.state === "not_created";
+  if (digits && !instanceMissing) {
+    const delRes = await evoFetch(`/instance/delete/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+      timeoutMs: 10000,
+    });
+    if (!delRes.ok && delRes.status !== 404) {
+      return {
+        ok: false,
+        error: `Не удалось подготовить сессию WhatsApp для кода привязки (HTTP ${delRes.status})`,
+      };
+    }
+    instanceMissing = true;
+  }
+
+  if (instanceMissing) {
     const createRes = await evoFetch("/instance/create", {
       method: "POST",
       body: {
