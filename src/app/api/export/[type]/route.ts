@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { contractScope } from "@/lib/access";
+import { clientScope, contractScope } from "@/lib/access";
 import { toCsv } from "@/lib/csv";
 import { todayDate, parseDate, toISODate, formatDate } from "@/lib/dates";
 import { contractState } from "@/lib/stats";
@@ -18,10 +18,11 @@ const rub = (k: number) => Math.round(k) / 100;
 export async function GET(req: Request, ctx: { params: Promise<{ type: string }> }) {
   const u = await getCurrentUser();
   if (!u) return new Response("Нужно войти", { status: 401 });
-  if (u.role !== "OWNER") return new Response("Только для владельца", { status: 403 });
   const { type } = await ctx.params;
   const url = new URL(req.url);
   const format = url.searchParams.get("format") === "csv" ? "csv" : "xlsx";
+  // Список клиентов в CSV доступен всем сотрудникам в пределах их видимости (clientScope).
+  if (u.role !== "OWNER" && !(type === "clients" && format === "csv")) return new Response("Только для владельца", { status: 403 });
   const safe = (s: string | null) => { try { return s ? parseDate(s) : null; } catch { return null; } };
   const from = safe(url.searchParams.get("from"));
   const to = safe(url.searchParams.get("to"));
@@ -37,7 +38,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
   }
 
   if (want("clients")) {
-    const list = await prisma.client.findMany({ where: { orgId: u.orgId }, include: { manager: true }, orderBy: { createdAt: "asc" } });
+    const list = await prisma.client.findMany({ where: clientScope(u), include: { manager: true }, orderBy: { createdAt: "asc" } });
     sheets.push({ name: "Клиенты", header: ["ФИО", "Телефон", "Доп. телефон", "Паспорт", "Выдан", "Дата рождения", "Адрес", "Работа", "Поручитель", "Менеджер", "Заметки", "Создан"], rows: list.map((c) => [c.fullName, formatPhone(c.phone), c.phone2 ? formatPhone(c.phone2) : "", c.passport, c.passportIssued, c.birthDate ? formatDate(c.birthDate) : "", c.address, c.workplace, c.guarantor, c.manager?.name ?? "", c.notes, formatDate(c.createdAt)]) });
   }
   if (want("contracts") || want("debtors") || want("schedule")) {
@@ -66,10 +67,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ type: string }>
   }
   if (!sheets.length) return new Response("Неизвестный тип выгрузки", { status: 404 });
   await audit(u, "settings.update", "export", null, { type, format });
-  const fname = (type === "full" ? "goraschet-vsya-baza" : type) + "-" + toISODate(today);
+  const fname = (type === "full" ? "goraschet-vsya-baza" : type === "clients" ? "klienty" : type) + "-" + toISODate(today);
   if (format === "csv") {
     const s = sheets[0];
-    return new Response(toCsv([s.header, ...s.rows]), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=" + fname + ".csv" } });
+    return new Response(toCsv([s.header, ...s.rows]), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="' + fname + '.csv"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   }
   const wb = new ExcelJS.Workbook();
   wb.creator = "ГораСчёт";

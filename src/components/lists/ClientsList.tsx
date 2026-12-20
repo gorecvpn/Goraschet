@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ListRowLink,
-  Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, PillSelect, RowMenu, SearchBox, SortButton, copyText, csvCell, dealsWord, downloadCsv, matchQuery, rub, useToast, type SheetItem,
+  Avatar, FilterButton, ListCard, ListEmpty, ListFooter, Pill, PillRow, PillSelect, RowMenu, SearchBox, SortButton, copyText, dealsWord, matchQuery, rub, useToast, type SheetItem,
 } from "./ListKit";
 
 export type ClientRow = {
@@ -163,18 +163,9 @@ export function ClientsList({
           left={
             <>
               Всего: {rows.length}
-              <button
-                type="button"
-                className="ml-3 font-medium text-[#148f47] hover:underline dark:text-emerald-400"
-                onClick={() =>
-                  downloadCsv("klienty.csv", [
-                    "ФИО;Телефон;Договоров;Остаток долга;Просрочено",
-                    ...rows.map((r) => [r.name, r.phoneFmt, r.deals, (r.remaining / 100).toFixed(2).replace(".", ","), (r.overdue / 100).toFixed(2).replace(".", ",")].map(csvCell).join(";")),
-                  ])
-                }
-              >
+              <a href="/api/export/clients?format=csv" download className="ml-3 font-medium text-[#148f47] hover:underline dark:text-emerald-400">
                 Скачать CSV
-              </button>
+              </a>
             </>
           }
           right={<>Остаток: {rub(sumRemaining)}</>}
