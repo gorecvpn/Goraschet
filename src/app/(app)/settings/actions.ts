@@ -113,10 +113,54 @@ export async function saveReminders(fd: FormData) {
       nextTelegramToken = rawNewToken;
     }
 
+    const hasWaFields = fd.has("reminderWhatsappProvider") || fd.has("reminderWhatsappEnabled");
+    const waEnabled = hasWaFields ? bool(fd, "reminderWhatsappEnabled") : u.org.reminderWhatsappEnabled;
+    const tgEnabled = bool(fd, "enabled");
+    const remindersEnabled = waEnabled || tgEnabled;
+
+    let waData: Record<string, unknown> = {};
+    let waTokenUpdated = false;
+    if (hasWaFields) {
+      const provider = normalizeWhatsappProvider(opt(fd, "reminderWhatsappProvider"));
+      const rawUrl = opt(fd, "reminderWhatsappUrl");
+      const clearWaToken = bool(fd, "clearWhatsappToken");
+      const rawWaToken = opt(fd, "reminderWhatsappToken");
+
+      if (waEnabled && provider === "NONE") {
+        throw new Error("Выберите провайдера WhatsApp (Встроенный WhatsApp, Green-API или Webhook)");
+      }
+      if (provider === "EVOLUTION") {
+        if (!isEvolutionConfigured()) {
+          throw new Error("Встроенный WhatsApp-шлюз не настроен на сервере");
+        }
+      } else if (provider !== "NONE") {
+        if (rawUrl) {
+          await assertSafeWebhookUrl(rawUrl);
+        } else if (waEnabled) {
+          throw new Error("Укажите HTTPS-адрес WhatsApp-шлюза");
+        }
+      }
+
+      let nextWaToken: string | null | undefined = undefined;
+      if (clearWaToken) {
+        nextWaToken = null;
+      } else if (rawWaToken) {
+        nextWaToken = rawWaToken;
+      }
+      waTokenUpdated = nextWaToken !== undefined;
+
+      waData = {
+        reminderWhatsappEnabled: waEnabled,
+        reminderWhatsappProvider: provider,
+        ...(provider === "EVOLUTION" ? { reminderWhatsappUrl: null } : { reminderWhatsappUrl: rawUrl ?? null }),
+        ...(nextWaToken !== undefined ? { reminderWhatsappToken: nextWaToken } : {}),
+      };
+    }
+
     await prisma.organization.update({
       where: { id: u.orgId },
       data: {
-        remindersEnabled: bool(fd, "enabled"),
+        remindersEnabled,
         reminderDaysBefore,
         reminderBeforeDays: reminderDaysBefore,
         reminderOnDueDay,
@@ -131,11 +175,15 @@ export async function saveReminders(fd: FormData) {
         templateDue: opt(fd, "templateDue") ?? u.org.templateDue,
         templateOverdue: opt(fd, "templateOverdue") ?? u.org.templateOverdue,
         requisites: (opt(fd, "requisites") ?? "").split(/\n-{3,}\n/).map((s) => s.trim()).filter(Boolean),
+        ...waData,
       },
     });
     await audit(u, "settings.update", "organization", u.orgId, {
       section: "reminders",
+      waEnabled,
+      tgEnabled,
       tokenUpdated: nextTelegramToken !== undefined,
+      waTokenUpdated,
     });
   }, { roles: ["OWNER"], ok: "Настройки напоминаний сохранены" });
 }

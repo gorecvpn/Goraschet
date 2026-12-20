@@ -83,11 +83,11 @@ export function TelegramBackupCard(props: {
 
   return (
     <Card
-      title="Бэкап в Telegram"
+      title="Резервное копирование базы в Telegram"
       actions={enabled && schedule !== "MANUAL" ? <Badge tone="green">Автоотправка включена</Badge> : <Badge>Выключено</Badge>}
     >
       <p className="muted mb-3 text-sm">
-        Данные вашей компании в форматах JSON, Excel (.xlsx) и 1С (.xml) — без паролей и токенов — могут автоматически приходить в ваш Telegram по расписанию или по кнопке.
+        Автоматическая отправка резервных копий базы себе в Telegram (JSON, Excel, 1C) по расписанию или по кнопке — без паролей и токенов.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex items-center gap-2 text-sm sm:col-span-2">

@@ -31,18 +31,21 @@ const KIND_LABELS: Record<string, string> = {
 const CHANNEL_LABELS: Record<string, string> = {
   TELEGRAM_AUTO: "Telegram (авто)",
   TELEGRAM_MANUAL: "Telegram (ручн.)",
+  WHATSAPP_AUTO: "WhatsApp (авто)",
   WHATSAPP_MANUAL: "WhatsApp",
   SMS_COPY: "Текст",
 };
 
 export function RemindersRunCard({
   remindersEnabled,
+  whatsappEnabled = false,
   hasTelegramToken,
   clientsWithTelegram,
   lastSentLabel,
   recentLogs,
 }: {
   remindersEnabled: boolean;
+  whatsappEnabled?: boolean;
   hasTelegramToken: boolean;
   clientsWithTelegram: number;
   lastSentLabel: string | null;
@@ -96,13 +99,18 @@ export function RemindersRunCard({
       }
     >
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-        <Badge tone={remindersEnabled ? "green" : "slate"}>
-          {remindersEnabled ? "Автонапоминания включены" : "Автонапоминания выключены"}
+        <Badge tone={whatsappEnabled || remindersEnabled ? "green" : "slate"}>
+          {whatsappEnabled || remindersEnabled ? "Автонапоминания включены" : "Автонапоминания выключены"}
         </Badge>
-        <Badge tone={hasTelegramToken ? "green" : "amber"}>
-          {hasTelegramToken ? "Telegram-бот подключён" : "Telegram-бот не настроен"}
+        <Badge tone={whatsappEnabled ? "green" : "slate"}>
+          {whatsappEnabled ? "WhatsApp: включён" : "WhatsApp: выключен"}
         </Badge>
-        <Badge tone="slate">Клиентов с Telegram ID: {clientsWithTelegram}</Badge>
+        {hasTelegramToken && (
+          <Badge tone="green">Telegram-бот подключён</Badge>
+        )}
+        {(hasTelegramToken || clientsWithTelegram > 0) && (
+          <Badge tone="slate">Клиентов с Telegram ID: {clientsWithTelegram}</Badge>
+        )}
         <span className="muted">
           Последняя отправка: <b>{lastSentLabel ?? "ещё не было"}</b>
         </span>
@@ -130,9 +138,9 @@ export function RemindersRunCard({
             )}
             <span>Задач WhatsApp: <b>{report.whatsappCreated}</b></span>
           </div>
-          {!hasTelegramToken && (
+          {!whatsappEnabled && !hasTelegramToken && (
             <div className="muted mt-1">
-              Для автоотправки в Telegram укажите токен бота в форме ниже и Telegram Chat ID в карточке клиента.
+              Подключите WhatsApp и включите автонапоминания в форме ниже, чтобы сообщения уходили клиентам автоматически.
             </div>
           )}
           {report.whatsappSkipped.length > 0 && (

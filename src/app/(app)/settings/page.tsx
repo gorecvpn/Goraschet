@@ -31,7 +31,6 @@ import {
   deleteTariff,
   saveOrg,
   saveReminders,
-  saveWhatsappReminders,
   saveTariff,
   saveTemplate,
 } from "./actions";
@@ -192,6 +191,7 @@ export default async function SettingsPage({
     <div className="space-y-4">
       <RemindersRunCard
         remindersEnabled={org.remindersEnabled}
+        whatsappEnabled={org.reminderWhatsappEnabled}
         hasTelegramToken={Boolean(org.reminderTelegramToken)}
         clientsWithTelegram={clientsWithTelegram}
         lastSentLabel={recentReminderLogs[0] ? formatDateTime(recentReminderLogs[0].sentAt) : null}
@@ -204,111 +204,48 @@ export default async function SettingsPage({
           sentAtLabel: formatDateTime(l.sentAt),
         }))}
       />
-    <Card title="Автонапоминания клиентам о платежах" className="scroll-mt-20" actions={<span id="reminders" />}>
-      <p className="muted mb-3 text-sm">
-        Вежливые халяльные напоминания перед датой и в день планового платежа — без штрафов, пеней и давления.
-        Отправка в WhatsApp и Telegram в 1 клик работает сразу, а с токеном Telegram-бота компании напоминания отправляются автоматически.
-      </p>
-      <form action={saveReminders} className="grid gap-3 sm:grid-cols-2">
-        <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
-          <input type="checkbox" name="enabled" defaultChecked={org.remindersEnabled} />
-          Включить автонапоминания в Telegram
-        </label>
-        <Field label="За сколько дней напоминать (1–7)">
-          <input name="reminderDaysBefore" type="number" min={1} max={7} defaultValue={org.reminderDaysBefore} className="input" />
-        </Field>
-        <div className="flex items-end pb-2">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="reminderOnDueDay" defaultChecked={org.reminderOnDueDay} />
-            Напоминать в день платежа
-          </label>
-        </div>
-        <Field
-          label={
-            org.reminderTelegramToken
-              ? "Telegram Bot Token компании (сохранён: " + maskToken(org.reminderTelegramToken) + ")"
-              : "Telegram Bot Token компании (необязательно)"
-          }
-          className="sm:col-span-2"
-        >
-          <input
-            name="reminderTelegramToken"
-            type="password"
-            autoComplete="new-password"
-            placeholder={
-              org.reminderTelegramToken
-                ? "Оставьте пустым, чтобы сохранить текущий токен"
-                : "Вставьте токен от @BotFather, например 123456789:AA..."
-            }
-            className="input"
-          />
-          {org.reminderTelegramToken && (
-            <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
-              <input type="checkbox" name="clearTelegramToken" />
-              Удалить сохранённый токен бота
-            </label>
-          )}
-        </Field>
-        <Field label="Шаблон перед платежом" className="sm:col-span-2">
-          <textarea
-            name="reminderTemplateUpcoming"
-            rows={2}
-            defaultValue={org.reminderTemplateUpcoming ?? DEFAULT_TEMPLATE_UPCOMING}
-            className="input"
-          />
-        </Field>
-        <Field label="Шаблон в день платежа" className="sm:col-span-2">
-          <textarea
-            name="reminderTemplateDueToday"
-            rows={2}
-            defaultValue={org.reminderTemplateDueToday ?? DEFAULT_TEMPLATE_DUE_TODAY}
-            className="input"
-          />
-        </Field>
-        <Field label="Шаблон мягкого напоминания (при задержке)" className="sm:col-span-2">
-          <textarea
-            name="reminderTemplateOverdue"
-            rows={2}
-            defaultValue={org.reminderTemplateOverdue ?? DEFAULT_TEMPLATE_GENTLE_OVERDUE}
-            className="input"
-          />
-        </Field>
-        <p className="muted text-xs sm:col-span-2">
-          Доступные переменные: <code>{REMINDER_TEMPLATE_VARS_HINT}</code>. Рекомендуем сохранять вежливый, уважительный тон без угроз и упоминания пеней.
-        </p>
-        <details className="rounded-xl border border-slate-100 p-3 text-sm sm:col-span-2 dark:border-slate-800">
-          <summary className="cursor-pointer font-medium">Дополнительно: расписание и реквизиты для WhatsApp</summary>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="О задержке — не чаще раза в N дней">
-              <input name="everyDays" type="number" min={1} defaultValue={org.overdueReminderEveryDays} className="input" />
-            </Field>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="С (час)"><input name="hourFrom" type="number" min={8} max={21} defaultValue={org.reminderHourFrom} className="input" /></Field>
-              <Field label="До (час)"><input name="hourTo" type="number" min={9} max={22} defaultValue={org.reminderHourTo} className="input" /></Field>
-            </div>
-            <Field label="Реквизиты для оплаты (разделяйте строкой ---)" className="sm:col-span-2">
-              <textarea name="requisites" rows={3} defaultValue={org.requisites.join("\n---\n")} className="input" />
-            </Field>
-            <input type="hidden" name="templateBefore" value={org.templateBefore} />
-            <input type="hidden" name="templateDue" value={org.templateDue} />
-            <input type="hidden" name="templateOverdue" value={org.templateOverdue} />
-          </div>
-        </details>
-        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-          <SubmitButton>Сохранить напоминания</SubmitButton>
-          <Link href="/reminders" className="btn-sec btn-sm">Перейти к напоминаниям</Link>
-        </div>
-      </form>
-    </Card>
 
-    <WhatsappSettingsCard
-      action={saveWhatsappReminders}
-      evolutionConfigured={isEvolutionConfigured()}
-      initialEnabled={org.reminderWhatsappEnabled}
-      initialProvider={normalizeWhatsappProvider(org.reminderWhatsappProvider)}
-      initialUrl={org.reminderWhatsappUrl ?? ""}
-      hasToken={Boolean(org.reminderWhatsappToken)}
-    />
+      <WhatsappSettingsCard
+        action={saveReminders}
+        evolutionConfigured={isEvolutionConfigured()}
+        initialEnabled={org.reminderWhatsappEnabled}
+        initialProvider={normalizeWhatsappProvider(org.reminderWhatsappProvider)}
+        initialUrl={org.reminderWhatsappUrl ?? ""}
+        hasToken={Boolean(org.reminderWhatsappToken)}
+        reminderDaysBefore={org.reminderDaysBefore}
+        reminderOnDueDay={org.reminderOnDueDay}
+        templateUpcoming={org.reminderTemplateUpcoming ?? DEFAULT_TEMPLATE_UPCOMING}
+        templateDueToday={org.reminderTemplateDueToday ?? DEFAULT_TEMPLATE_DUE_TODAY}
+        templateOverdue={org.reminderTemplateOverdue ?? DEFAULT_TEMPLATE_GENTLE_OVERDUE}
+        templateVarsHint={REMINDER_TEMPLATE_VARS_HINT}
+        overdueReminderEveryDays={org.overdueReminderEveryDays}
+        reminderHourFrom={org.reminderHourFrom}
+        reminderHourTo={org.reminderHourTo}
+        requisitesText={org.requisites.join("\n---\n")}
+        legacyTemplateBefore={org.templateBefore}
+        legacyTemplateDue={org.templateDue}
+        legacyTemplateOverdue={org.templateOverdue}
+        telegramRemindersEnabled={org.remindersEnabled && Boolean(org.reminderTelegramToken)}
+        maskedTelegramToken={org.reminderTelegramToken ? maskToken(org.reminderTelegramToken) : null}
+      />
+
+      <Card
+        title="Резервное копирование базы в Telegram"
+        actions={
+          org.backupTelegramEnabled && org.backupTelegramSchedule !== "MANUAL" ? (
+            <Badge tone="green">Автобэкап включён</Badge>
+          ) : (
+            <Badge tone="slate">Выключено</Badge>
+          )
+        }
+      >
+        <p className="muted mb-3 text-sm">
+          Напоминания клиентам отправляются через WhatsApp выше. Резервные копии базы данных (JSON, Excel, 1C) отправляются себе в Telegram — управление расписанием и токеном находится во вкладке «Безопасность».
+        </p>
+        <Link href="/settings?tab=security" className="btn-sec btn-sm">
+          Открыть настройки бэкапа в Telegram →
+        </Link>
+      </Card>
     </div>
   );
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Card, Field } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -12,6 +13,21 @@ interface Props {
   initialProvider: WhatsappProviderCode;
   initialUrl: string;
   hasToken: boolean;
+  reminderDaysBefore: number;
+  reminderOnDueDay: boolean;
+  templateUpcoming: string;
+  templateDueToday: string;
+  templateOverdue: string;
+  templateVarsHint: string;
+  overdueReminderEveryDays: number;
+  reminderHourFrom: number;
+  reminderHourTo: number;
+  requisitesText: string;
+  legacyTemplateBefore: string;
+  legacyTemplateDue: string;
+  legacyTemplateOverdue: string;
+  telegramRemindersEnabled: boolean;
+  maskedTelegramToken: string | null;
 }
 
 interface StatusPayload {
@@ -42,6 +58,21 @@ export function WhatsappSettingsCard({
   initialProvider,
   initialUrl,
   hasToken,
+  reminderDaysBefore,
+  reminderOnDueDay,
+  templateUpcoming,
+  templateDueToday,
+  templateOverdue,
+  templateVarsHint,
+  overdueReminderEveryDays,
+  reminderHourFrom,
+  reminderHourTo,
+  requisitesText,
+  legacyTemplateBefore,
+  legacyTemplateDue,
+  legacyTemplateOverdue,
+  telegramRemindersEnabled,
+  maskedTelegramToken,
 }: Props) {
   const defaultProvider: WhatsappProviderCode =
     initialProvider === "NONE" && evolutionConfigured ? "EVOLUTION" : initialProvider;
@@ -215,206 +246,364 @@ export function WhatsappSettingsCard({
     }
   }
 
+
   const isEvolution = provider === "EVOLUTION";
   const isConnected = Boolean(status?.connected);
+  const showExternalProviderDirect =
+    !evolutionConfigured || initialProvider === "GREEN_API" || initialProvider === "WEBHOOK";
+
+  const providerSelectorAndFields = (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Провайдер шлюза" className={isEvolution || provider === "NONE" ? "sm:col-span-2" : ""}>
+        <select
+          name="reminderWhatsappProvider"
+          value={provider}
+          onChange={(e) => {
+            setProvider(e.target.value as WhatsappProviderCode);
+            setFeedback(null);
+          }}
+          className="input"
+        >
+          {evolutionConfigured && <option value="EVOLUTION">Встроенный WhatsApp (QR-код)</option>}
+          <option value="GREEN_API">Green-API</option>
+          <option value="WEBHOOK">Свой Webhook (HTTPS)</option>
+          <option value="NONE">Не подключён</option>
+        </select>
+      </Field>
+
+      {!isEvolution && provider !== "NONE" && (
+        <>
+          <Field label="URL шлюза (только https://)">
+            <input
+              name="reminderWhatsappUrl"
+              type="url"
+              defaultValue={initialUrl}
+              placeholder="https://api.green-api.com/waInstance..."
+              className="input"
+            />
+          </Field>
+          <Field
+            label={hasToken ? "Токен шлюза (сохранён)" : "Токен шлюза"}
+            className="sm:col-span-2"
+          >
+            <input
+              name="reminderWhatsappToken"
+              type="password"
+              autoComplete="new-password"
+              placeholder={hasToken ? "Оставьте пустым, чтобы не менять токен" : "Вставьте секретный токен"}
+              className="input"
+            />
+          </Field>
+          {hasToken && (
+            <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">
+              <input type="checkbox" name="clearWhatsappToken" />
+              Удалить сохранённый токен
+            </label>
+          )}
+        </>
+      )}
+    </div>
+  );
 
   return (
-    <Card title="Автонапоминания в WhatsApp (230-ФЗ)" className="scroll-mt-20" actions={<span id="whatsapp" />}>
-      <p className="muted mb-3 text-sm">
-        Подключите WhatsApp компании напрямую по QR-коду (без токенов и сторонних сервисов) или через Green-API / свой HTTPS Webhook.
-        Для напоминаний о просрочке автоматически соблюдается 230-ФЗ: не чаще 2 раз в сутки и строго с 10:00 до 18:00 МСК.
+    <Card
+      title="Напоминания клиентам в WhatsApp"
+      className="scroll-mt-20"
+      actions={
+        <>
+          <span id="reminders" />
+          <span id="whatsapp" />
+        </>
+      }
+    >
+      <p className="muted mb-4 text-sm">
+        Вежливые халяльные напоминания клиентам о платежах через WhatsApp (230-ФЗ: не чаще 2 раз в сутки, с 10:00 до 18:00 МСК, без штрафов и пеней).
       </p>
 
-      <form action={action} className="grid gap-3 sm:grid-cols-2">
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" name="reminderWhatsappEnabled" defaultChecked={initialEnabled} />
-          Включить автонапоминания в WhatsApp
-        </label>
+      <form action={action} className="space-y-5">
+        {/* Шаг 1 — Подключение WhatsApp */}
+        <div className="space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            1. Подключение WhatsApp
+          </div>
 
-        <Field label="Провайдер шлюза" className={isEvolution ? "sm:col-span-2" : ""}>
-          <select
-            name="reminderWhatsappProvider"
-            value={provider}
-            onChange={(e) => {
-              setProvider(e.target.value as WhatsappProviderCode);
-              setFeedback(null);
-            }}
-            className="input"
-          >
-            {evolutionConfigured && <option value="EVOLUTION">Встроенный WhatsApp (QR-код)</option>}
-            <option value="GREEN_API">Green-API</option>
-            <option value="WEBHOOK">Свой Webhook (HTTPS)</option>
-            <option value="NONE">Не подключён</option>
-          </select>
-        </Field>
-
-        {isEvolution && evolutionConfigured && (
-          <div className="space-y-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-4 sm:col-span-2 dark:border-emerald-900/60 dark:bg-emerald-950/25">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-[#0f241b] dark:text-white">Статус WhatsApp:</span>
-                {loadingStatus && !status ? (
-                  <Badge tone="slate">Проверяем…</Badge>
-                ) : isConnected ? (
-                  <Badge tone="green">
-                    Подключён{status?.phone ? ` · ${formatDisplayPhone(status.phone)}` : ""}
-                  </Badge>
-                ) : (
-                  <Badge tone="slate">Не подключён</Badge>
+          {isEvolution && evolutionConfigured && (
+            <div className="space-y-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-[#0f241b] dark:text-white">Статус WhatsApp:</span>
+                  {loadingStatus && !status ? (
+                    <Badge tone="slate">Проверяем…</Badge>
+                  ) : isConnected ? (
+                    <Badge tone="green">
+                      Подключён{status?.phone ? ` · ${formatDisplayPhone(status.phone)}` : ""}
+                    </Badge>
+                  ) : (
+                    <Badge tone="slate">Не подключён</Badge>
+                  )}
+                </div>
+                {status?.profileName && isConnected && (
+                  <span className="muted text-xs">{status.profileName}</span>
                 )}
               </div>
-              {status?.profileName && isConnected && (
-                <span className="muted text-xs">{status.profileName}</span>
-              )}
-            </div>
 
-            {!isConnected ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleConnect()}
-                    disabled={connecting}
-                    className="btn"
-                  >
-                    {connecting ? "Загружаем QR-код…" : qrBase64 || qrExpired ? "Обновить QR-код" : "Показать QR-код"}
-                  </button>
-                </div>
-
-                {qrBase64 && !qrExpired && (
-                  <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-                    <div className="rounded-2xl border border-emerald-200/80 bg-white p-3 shadow-sm">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={qrBase64} alt="QR-код подключения WhatsApp" className="h-52 w-52 object-contain" />
-                    </div>
-                    <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
-                      <p className="font-semibold text-[#0f241b] dark:text-white">Как привязать телефон:</p>
-                      <p>1. Откройте WhatsApp на рабочем телефоне.</p>
-                      <p>2. Перейдите в <b>Связанные устройства → Привязать устройство</b>.</p>
-                      <p>3. Наведите камеру на QR-код — статус обновится автоматически.</p>
-                    </div>
+              {!isConnected ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleConnect()}
+                      disabled={connecting}
+                      className="btn"
+                    >
+                      {connecting ? "Загружаем QR-код…" : qrBase64 || qrExpired ? "Обновить QR-код" : "Показать QR-код"}
+                    </button>
                   </div>
-                )}
 
-                {qrExpired && (
-                  <p className="text-xs text-amber-700 dark:text-amber-300">
-                    Время действия QR-кода истекло. Нажмите «Обновить QR-код», чтобы получить новый.
-                  </p>
-                )}
+                  {qrBase64 && !qrExpired && (
+                    <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+                      <div className="rounded-2xl border border-emerald-200/80 bg-white p-3 shadow-sm">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={qrBase64} alt="QR-код подключения WhatsApp" className="h-52 w-52 object-contain" />
+                      </div>
+                      <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <p className="font-semibold text-[#0f241b] dark:text-white">Как привязать телефон:</p>
+                        <p>1. Откройте WhatsApp на рабочем телефоне.</p>
+                        <p>2. Перейдите в <b>Связанные устройства → Привязать устройство</b>.</p>
+                        <p>3. Наведите камеру на QR-код — статус обновится автоматически.</p>
+                      </div>
+                    </div>
+                  )}
 
-                <details className="rounded-xl border border-slate-200/80 bg-white/70 p-3 text-sm dark:border-slate-800 dark:bg-slate-900/40">
-                  <summary className="cursor-pointer text-xs font-semibold text-[#148f47] dark:text-emerald-400">
-                    Или привязать по номеру телефона (без второго экрана)
-                  </summary>
-                  <div className="mt-2.5 flex flex-wrap items-end gap-2">
-                    <Field label="Номер рабочего WhatsApp" className="min-w-[200px] flex-1">
+                  {qrExpired && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      Время действия QR-кода истекло. Нажмите «Обновить QR-код», чтобы получить новый.
+                    </p>
+                  )}
+
+                  <details className="rounded-xl border border-slate-200/80 bg-white/70 p-3 text-sm dark:border-slate-800 dark:bg-slate-900/40">
+                    <summary className="cursor-pointer text-xs font-semibold text-[#148f47] dark:text-emerald-400">
+                      Или привязать по номеру телефона (без второго экрана)
+                    </summary>
+                    <div className="mt-2.5 flex flex-wrap items-end gap-2">
+                      <Field label="Номер рабочего WhatsApp" className="min-w-[200px] flex-1">
+                        <input
+                          type="tel"
+                          value={pairingPhone}
+                          onChange={(e) => setPairingPhone(e.target.value)}
+                          placeholder="+7 999 123-45-67"
+                          className="input"
+                        />
+                      </Field>
+                      <button
+                        type="button"
+                        onClick={() => void handleConnect(pairingPhone)}
+                        disabled={connecting || !pairingPhone.trim()}
+                        className="btn-sec btn-sm"
+                      >
+                        Получить 8-значный код
+                      </button>
+                    </div>
+                    {pairingCode && (
+                      <div className="mt-3 rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950/60">
+                        <div className="muted text-xs">Введите этот код в WhatsApp (Связанные устройства → Связать по номеру телефона):</div>
+                        <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#0f241b] dark:text-white">
+                          {formatPairingCode(pairingCode)}
+                        </div>
+                      </div>
+                    )}
+                  </details>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Field label="Проверка отправки (номер получателя)" className="min-w-[200px] flex-1">
                       <input
                         type="tel"
-                        value={pairingPhone}
-                        onChange={(e) => setPairingPhone(e.target.value)}
+                        value={testPhone}
+                        onChange={(e) => setTestPhone(e.target.value)}
                         placeholder="+7 999 123-45-67"
                         className="input"
                       />
                     </Field>
                     <button
                       type="button"
-                      onClick={() => void handleConnect(pairingPhone)}
-                      disabled={connecting || !pairingPhone.trim()}
+                      onClick={() => void handleSendTest()}
+                      disabled={sendingTest || !testPhone.trim()}
                       className="btn-sec btn-sm"
                     >
-                      Получить 8-значный код
+                      {sendingTest ? "Отправляем…" : "Отправить тест"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnect()}
+                      disabled={disconnecting}
+                      className="btn-sec btn-sm text-rose-600 dark:text-rose-400"
+                    >
+                      {disconnecting ? "Отключаем…" : "Отключить WhatsApp"}
                     </button>
                   </div>
-                  {pairingCode && (
-                    <div className="mt-3 rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950/60">
-                      <div className="muted text-xs">Введите этот код в WhatsApp (Связанные устройства → Связать по номеру телефона):</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#0f241b] dark:text-white">
-                        {formatPairingCode(pairingCode)}
-                      </div>
-                    </div>
-                  )}
-                </details>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-end gap-2">
-                  <Field label="Проверка отправки (номер получателя)" className="min-w-[200px] flex-1">
-                    <input
-                      type="tel"
-                      value={testPhone}
-                      onChange={(e) => setTestPhone(e.target.value)}
-                      placeholder="+7 999 123-45-67"
-                      className="input"
-                    />
-                  </Field>
-                  <button
-                    type="button"
-                    onClick={() => void handleSendTest()}
-                    disabled={sendingTest || !testPhone.trim()}
-                    className="btn-sec btn-sm"
-                  >
-                    {sendingTest ? "Отправляем…" : "Отправить тест"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDisconnect()}
-                    disabled={disconnecting}
-                    className="btn-sec btn-sm text-rose-600 dark:text-rose-400"
-                  >
-                    {disconnecting ? "Отключаем…" : "Отключить WhatsApp"}
-                  </button>
                 </div>
-              </div>
-            )}
+              )}
 
-            {feedback && (
-              <p
-                className={
-                  feedback.tone === "ok"
-                    ? "text-xs font-medium text-[#148f47] dark:text-emerald-400"
-                    : "text-xs font-medium text-rose-600 dark:text-rose-400"
-                }
-              >
-                {feedback.text}
-              </p>
-            )}
+              {feedback && (
+                <p
+                  className={
+                    feedback.tone === "ok"
+                      ? "text-xs font-medium text-[#148f47] dark:text-emerald-400"
+                      : "text-xs font-medium text-rose-600 dark:text-rose-400"
+                  }
+                >
+                  {feedback.text}
+                </p>
+              )}
+            </div>
+          )}
+
+          {showExternalProviderDirect ? (
+            providerSelectorAndFields
+          ) : (
+            <details className="rounded-xl border border-slate-100 p-3 text-sm dark:border-slate-800">
+              <summary className="cursor-pointer text-xs font-medium text-slate-600 dark:text-slate-300">
+                Другой провайдер: Green-API или Webhook
+              </summary>
+              <div className="mt-3">{providerSelectorAndFields}</div>
+            </details>
+          )}
+        </div>
+
+        {/* Шаг 2 — Расписание автонапоминаний */}
+        <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            2. Расписание автонапоминаний
           </div>
-        )}
-
-        {!isEvolution && (
-          <>
-            <Field label="URL шлюза (только https://)">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+              <input type="checkbox" name="reminderWhatsappEnabled" defaultChecked={initialEnabled} />
+              Включить автонапоминания клиентам в WhatsApp
+            </label>
+            <Field label="За сколько дней напоминать (1–7)">
               <input
-                name="reminderWhatsappUrl"
-                type="url"
-                defaultValue={initialUrl}
-                placeholder="https://api.green-api.com/waInstance..."
+                name="reminderDaysBefore"
+                type="number"
+                min={1}
+                max={7}
+                defaultValue={reminderDaysBefore}
                 className="input"
               />
             </Field>
+            <div className="flex items-end pb-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="reminderOnDueDay" defaultChecked={reminderOnDueDay} />
+                Напоминать в день платежа
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Шаг 3 — Шаблоны сообщений клиентам */}
+        <details className="rounded-xl border border-slate-100 p-3 text-sm dark:border-slate-800">
+          <summary className="cursor-pointer font-medium">Шаблоны сообщений клиентам</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Шаблон перед платежом" className="sm:col-span-2">
+              <textarea
+                name="reminderTemplateUpcoming"
+                rows={2}
+                defaultValue={templateUpcoming}
+                className="input"
+              />
+            </Field>
+            <Field label="Шаблон в день платежа" className="sm:col-span-2">
+              <textarea
+                name="reminderTemplateDueToday"
+                rows={2}
+                defaultValue={templateDueToday}
+                className="input"
+              />
+            </Field>
+            <Field label="Шаблон мягкого напоминания (при задержке)" className="sm:col-span-2">
+              <textarea
+                name="reminderTemplateOverdue"
+                rows={2}
+                defaultValue={templateOverdue}
+                className="input"
+              />
+            </Field>
+            <p className="muted text-xs sm:col-span-2">
+              Доступные переменные: <code>{templateVarsHint}</code>. Рекомендуем сохранять вежливый, уважительный тон без угроз и упоминания пеней.
+            </p>
+            <Field label="О задержке — не чаще раза в N дней">
+              <input
+                name="everyDays"
+                type="number"
+                min={1}
+                defaultValue={overdueReminderEveryDays}
+                className="input"
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="С (час МСК)">
+                <input name="hourFrom" type="number" min={8} max={21} defaultValue={reminderHourFrom} className="input" />
+              </Field>
+              <Field label="До (час МСК)">
+                <input name="hourTo" type="number" min={9} max={22} defaultValue={reminderHourTo} className="input" />
+              </Field>
+            </div>
+            <Field label="Реквизиты для оплаты (разделяйте строкой ---)" className="sm:col-span-2">
+              <textarea name="requisites" rows={3} defaultValue={requisitesText} className="input" />
+            </Field>
+            <input type="hidden" name="templateBefore" value={legacyTemplateBefore} />
+            <input type="hidden" name="templateDue" value={legacyTemplateDue} />
+            <input type="hidden" name="templateOverdue" value={legacyTemplateOverdue} />
+          </div>
+        </details>
+
+        {/* Дополнительно: напоминания клиентам через Telegram-бота (необязательно) */}
+        <details className="rounded-xl border border-slate-100 p-3 text-sm dark:border-slate-800">
+          <summary className="cursor-pointer text-xs font-medium text-slate-600 dark:text-slate-300">
+            Дополнительно: напоминания клиентам через Telegram-бота (необязательно)
+          </summary>
+          <div className="mt-3 grid gap-3">
+            <p className="muted text-xs">
+              Для резервного копирования базы себе в Telegram используется отдельный раздел «Резервное копирование базы в Telegram» во вкладке «Безопасность». Этот блок нужен только если вы хотите дублировать напоминания клиентам в Telegram.
+            </p>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="enabled" defaultChecked={telegramRemindersEnabled} />
+              Включить автонапоминания клиентам в Telegram
+            </label>
             <Field
-              label={hasToken ? "Токен шлюза (сохранён)" : "Токен шлюза"}
-              className="sm:col-span-2"
+              label={
+                maskedTelegramToken
+                  ? "Telegram Bot Token компании (сохранён: " + maskedTelegramToken + ")"
+                  : "Telegram Bot Token компании (необязательно)"
+              }
             >
               <input
-                name="reminderWhatsappToken"
+                name="reminderTelegramToken"
                 type="password"
                 autoComplete="new-password"
-                placeholder={hasToken ? "Оставьте пустым, чтобы не менять токен" : "Вставьте секретный токен"}
+                placeholder={
+                  maskedTelegramToken
+                    ? "Оставьте пустым, чтобы сохранить текущий токен"
+                    : "Вставьте токен от @BotFather, например 123456789:AA..."
+                }
                 className="input"
               />
+              {maskedTelegramToken && (
+                <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+                  <input type="checkbox" name="clearTelegramToken" />
+                  Удалить сохранённый токен бота
+                </label>
+              )}
             </Field>
-            {hasToken && (
-              <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">
-                <input type="checkbox" name="clearWhatsappToken" />
-                Удалить сохранённый токен
-              </label>
-            )}
-          </>
-        )}
+          </div>
+        </details>
 
-        <div className="sm:col-span-2">
-          <SubmitButton>Сохранить WhatsApp</SubmitButton>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <SubmitButton>Сохранить настройки напоминаний</SubmitButton>
+          <Link href="/reminders" className="btn-sec btn-sm">
+            Перейти к напоминаниям
+          </Link>
         </div>
       </form>
     </Card>
