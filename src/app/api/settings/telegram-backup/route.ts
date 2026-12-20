@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { validateBackupFormats } from "@/lib/backupFormats";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
-const SCHEDULES = ["DAILY", "WEEKLY", "MANUAL"];
+const SCHEDULES = ["EVERY_6H", "EVERY_12H", "DAILY", "WEEKLY", "MANUAL"];
 
 export async function POST(req: Request) {
   const u = await getCurrentUser();
@@ -22,7 +23,10 @@ export async function POST(req: Request) {
   if (chatId && !/^(-?\d{1,20}|@[A-Za-z0-9_]{4,64})$/.test(chatId)) {
     return NextResponse.json({ ok: false, error: "Chat ID: число (например 123456789 или -100…) или @имя_канала" }, { status: 400 });
   }
+  const formats = validateBackupFormats(body.formats ?? ["JSON"]);
+  if (!formats) return NextResponse.json({ ok: false, error: "Выберите хотя бы один формат бэкапа" }, { status: 400 });
   const data: Record<string, unknown> = {
+    backupTelegramFormats: formats.join(","),
     backupTelegramEnabled: enabled,
     backupTelegramSchedule: schedule,
     backupTelegramHour: hour,
@@ -41,6 +45,6 @@ export async function POST(req: Request) {
     data,
     select: { backupTelegramBotToken: true, reminderTelegramToken: true },
   });
-  await audit(u, "backup.telegram_settings", "organization", u.orgId, { enabled, schedule, hour });
+  await audit(u, "backup.telegram_settings", "organization", u.orgId, { enabled, schedule, hour, formats: formats.join(",") });
   return NextResponse.json({ ok: true, hasBackupBotToken: Boolean(org.backupTelegramBotToken), hasOrgBotToken: Boolean(org.reminderTelegramToken) });
 }

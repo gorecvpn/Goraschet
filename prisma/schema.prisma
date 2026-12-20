@@ -231,10 +231,12 @@ model Organization {
   backupTelegramBotToken  String?
   /// Chat ID для бэкапов (если пусто — Chat ID владельца)
   backupTelegramChatId    String?
-  /// DAILY | WEEKLY | MANUAL
+  /// EVERY_6H | EVERY_12H | DAILY | WEEKLY | MANUAL
   backupTelegramSchedule  String    @default("DAILY")
   /// Час отправки по МСК (0..23)
   backupTelegramHour      Int       @default(3)
+  /// Форматы бэкапа через запятую: JSON, EXCEL, 1C
+  backupTelegramFormats   String    @default("JSON")
   lastTelegramBackupAt    DateTime?
   lastTelegramBackupError String?
 

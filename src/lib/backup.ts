@@ -1,5 +1,6 @@
 import { gzipSync } from "zlib";
 import { prisma } from "./db";
+import { BACKUP_FORMAT_LABELS, buildOrgBackup1cBuffer, buildOrgBackupExcelBuffer, parseBackupFormats, type BackupFormat } from "./backupFormats";
 
 /** Поля, которые никогда не должны попадать в бэкап. */
 export const BACKUP_FORBIDDEN_KEYS = [
@@ -101,6 +102,12 @@ export interface BackupScheduleOrg {
 export function isOrgBackupDue(org: BackupScheduleOrg, now: Date = new Date()): boolean {
   if (!org.backupTelegramEnabled) return false;
   const schedule = org.backupTelegramSchedule;
+  const last0 = org.lastTelegramBackupAt;
+  if (schedule === "EVERY_6H" || schedule === "EVERY_12H") {
+    if (!last0) return true;
+    const h = schedule === "EVERY_6H" ? 6 : 12;
+    return now.getTime() - last0.getTime() >= h * 3600_000 - 60_000;
+  }
   if (schedule !== "DAILY" && schedule !== "WEEKLY") return false;
   const n = mskParts(now);
   if (n.hour < org.backupTelegramHour) return false;
@@ -119,13 +126,13 @@ export function sanitizeTelegramError(msg: string, token?: string | null): strin
 }
 
 export type SendBackupResult =
-  | { ok: true; sentAt: string; filename: string; stats: { clients: number; contracts: number; payments: number } }
+  | { ok: true; sentAt: string; filename: string; files: string[]; stats: { clients: number; contracts: number; payments: number } }
   | { ok: false; error: string };
 
-export async function sendOrgBackupToTelegram(orgId: string, actor?: BackupActor | null): Promise<SendBackupResult> {
+export async function sendOrgBackupToTelegram(orgId: string, actor?: BackupActor | null, formatsOverride?: BackupFormat[] | null): Promise<SendBackupResult> {
   const org = await prisma.organization.findUnique({
     where: { id: orgId },
-    select: { id: true, reminderTelegramToken: true, backupTelegramBotToken: true, backupTelegramChatId: true },
+    select: { id: true, reminderTelegramToken: true, backupTelegramBotToken: true, backupTelegramChatId: true, backupTelegramFormats: true },
   });
   if (!org) return { ok: false, error: "Компания не найдена" };
   const token = (org.backupTelegramBotToken || org.reminderTelegramToken || "").trim();
@@ -145,22 +152,41 @@ export async function sendOrgBackupToTelegram(orgId: string, actor?: BackupActor
     const { snapshot, counts, orgName, orgCode } = await buildOrgBackup(orgId, actor);
     const now = new Date();
     const p = mskParts(now);
-    let buf: Buffer = Buffer.from(JSON.stringify(snapshot, null, 2), "utf8");
     const slug = String(orgCode || orgId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || orgId;
-    let filename = "goraschet-backup-" + slug + "-" + p.date + ".json";
-    let mime = "application/json";
-    if (buf.length > 10 * 1024 * 1024) { buf = gzipSync(buf); filename += ".gz"; mime = "application/gzip"; }
-    if (buf.length > 49 * 1024 * 1024) return fail("Бэкап слишком большой для Telegram (больше 50 МБ)");
-    const caption = "💾 Бэкап ГораСчёт\n" + orgName + "\n" + p.date + " " + String(p.hour).padStart(2, "0") + ":" + p.minute + " МСК\nКлиентов: " + counts.clients + ", договоров: " + counts.contracts + ", платежей: " + counts.payments;
-    const fd = new FormData();
-    fd.append("chat_id", chatId);
-    fd.append("caption", caption);
-    fd.append("document", new Blob([new Uint8Array(buf)], { type: mime }), filename);
-    const res = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
-    const data = (await res.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
-    if (!res.ok || !data?.ok) return fail("Telegram: " + (data?.description || "HTTP " + res.status));
+    const formats = formatsOverride && formatsOverride.length ? formatsOverride : parseBackupFormats(org.backupTelegramFormats);
+    const files: string[] = [];
+    for (const f of formats) {
+      let buf: Buffer;
+      let filename: string;
+      let mime: string;
+      if (f === "EXCEL") {
+        buf = await buildOrgBackupExcelBuffer(snapshot);
+        filename = "goraschet-backup-" + slug + "-" + p.date + ".xlsx";
+        mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      } else if (f === "1C") {
+        buf = buildOrgBackup1cBuffer(snapshot);
+        filename = "goraschet-backup-1c-" + slug + "-" + p.date + ".xml";
+        mime = "application/xml";
+      } else {
+        buf = Buffer.from(JSON.stringify(snapshot, null, 2), "utf8");
+        filename = "goraschet-backup-" + slug + "-" + p.date + ".json";
+        mime = "application/json";
+      }
+      if (buf.length > 10 * 1024 * 1024) { buf = gzipSync(buf); filename += ".gz"; mime = "application/gzip"; }
+      if (buf.length > 49 * 1024 * 1024) return fail("Бэкап (" + BACKUP_FORMAT_LABELS[f] + ") слишком большой для Telegram (больше 50 МБ)");
+      const caption = "💾 Бэкап ГораСчёт · " + BACKUP_FORMAT_LABELS[f] + "\n" + orgName + "\n" + p.date + " " + String(p.hour).padStart(2, "0") + ":" + p.minute + " МСК\nКлиентов: " + counts.clients + ", договоров: " + counts.contracts + ", платежей: " + counts.payments;
+      const fd = new FormData();
+      fd.append("chat_id", chatId);
+      fd.append("caption", caption);
+      fd.append("document", new Blob([new Uint8Array(buf)], { type: mime }), filename);
+      const res = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
+      if (!res.ok || !data?.ok) return fail("Telegram (" + BACKUP_FORMAT_LABELS[f] + "): " + (data?.description || "HTTP " + res.status));
+      files.push(filename);
+    }
+    const filename = files.join(", ");
     await prisma.organization.update({ where: { id: orgId }, data: { lastTelegramBackupAt: now, lastTelegramBackupError: null } });
-    return { ok: true, sentAt: now.toISOString(), filename, stats: { clients: counts.clients, contracts: counts.contracts, payments: counts.payments } };
+    return { ok: true, sentAt: now.toISOString(), filename, files, stats: { clients: counts.clients, contracts: counts.contracts, payments: counts.payments } };
   } catch (e) {
     return fail("Ошибка отправки: " + (e instanceof Error ? e.message : String(e)));
   }

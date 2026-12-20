@@ -10,6 +10,7 @@ import { NotificationSettingsPanel } from "@/components/NotificationSettingsPane
 import { AccountRecoveryCard } from "@/components/AccountRecoveryCard";
 import { RemindersRunCard } from "@/components/RemindersRunCard";
 import { TelegramBackupCard } from "@/components/TelegramBackupCard";
+import { parseBackupFormats } from "@/lib/backupFormats";
 import { formatDateTime } from "@/lib/dates";
 import { formatBp } from "@/lib/money";
 import { formatPhone } from "@/lib/normalize";
@@ -347,6 +348,7 @@ export default async function SettingsPage({
         chatId={org.backupTelegramChatId ?? ""}
         schedule={org.backupTelegramSchedule}
         hour={org.backupTelegramHour}
+        formats={parseBackupFormats(org.backupTelegramFormats)}
         hasBackupBotToken={Boolean(org.backupTelegramBotToken)}
         hasOrgBotToken={Boolean(org.reminderTelegramToken)}
         hasOwnerChatId={Boolean(u.telegramChatId)}
