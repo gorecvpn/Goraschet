@@ -28,8 +28,8 @@ import {
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v8";
-const PAGES_CACHE_NAME = "goraschet-pages-v8";
+const PWA_CACHE_NAME = "goraschet-pwa-v11";
+const PAGES_CACHE_NAME = "goraschet-pages-v11";
 const WARMUP_PAGE_ROUTES = ["/dashboard", "/clients", "/clients/new", "/payments", "/contracts", "/debtors"];
 const PAGES_WARMUP_TTL_MS = 5 * 60 * 1000;
 const PAGES_WARMUP_KEY = "goraschet_pages_warmed_at_v8";
@@ -168,10 +168,6 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
 
   const flushQueue = useCallback(async () => {
     if (!isInstalledPwa()) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      void registerBackgroundSync();
-      return;
-    }
 
     const queue = await listOfflineQueue().catch(() => []);
     const pending = queue.filter((i) => i.status === "pending");
@@ -185,14 +181,14 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            operations: pending.map((op) => ({
+            ops: pending.map((op) => ({
               opId: op.opId,
               type: op.type,
               createdAt: op.createdAt,
               payload: op.payload,
             })),
           }),
-        }, OFFLINE_FETCH_TIMEOUT_MS * 2);
+        }, 8000);
         if (!res.ok) {
           if (res.status >= 500 || res.status === 429) {
             throw new Error("TRANSIENT_HTTP_" + res.status);
@@ -309,10 +305,21 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
     const onPullRefresh = () => {
       void refreshSnapshot(true);
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void flushQueue();
+      }
+    };
+    const onFocusOrPageShow = () => {
+      void flushQueue();
+    };
     window.addEventListener(PWA_REFRESH_SNAPSHOT_EVENT, onPullRefresh);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueChanged);
+    window.addEventListener("focus", onFocusOrPageShow);
+    window.addEventListener("pageshow", onFocusOrPageShow);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", onSwMessage);
     }
@@ -323,11 +330,25 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueChanged);
+      window.removeEventListener("focus", onFocusOrPageShow);
+      window.removeEventListener("pageshow", onFocusOrPageShow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", onSwMessage);
       }
     };
   }, [clearRetryTimer, flushQueue, refreshQueueCounts, refreshSnapshot]);
+
+  // Авто-синхронизация каждые 5 секунд, пока есть неотправленные операции и вкладка видима.
+  useEffect(() => {
+    if (!isPwa || pendingCount === 0) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void flushQueue();
+      }
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [isPwa, pendingCount, flushQueue]);
 
   // Офлайн-навигация в установленном PWA: клиентский переход Next.js (<Link>) делает RSC-запрос,
   // который без сети зависает/падает. Перехватываем клики по внутренним ссылкам и делаем обычную

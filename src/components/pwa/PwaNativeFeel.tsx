@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { isInstalledPwa } from "@/lib/offlineSyncPure";
 import {
+  HAPTIC_PRIMARY,
+  HAPTIC_TAP,
   PWA_REFRESH_SNAPSHOT_EVENT,
   PWA_SPLASH_SHOWN_KEY,
   syncAppBadge,
@@ -108,7 +110,8 @@ export function PwaNativeFeel() {
       const interactive = target.closest("button, a, [role='button']");
       if (!interactive) return;
       if ((interactive as HTMLButtonElement).disabled) return;
-      triggerHaptic(10);
+      const isPrimary = interactive.matches('button[type="submit"], .btn');
+      triggerHaptic(isPrimary ? HAPTIC_PRIMARY : HAPTIC_TAP);
     };
     document.addEventListener("click", onClick, { passive: true });
     return () => document.removeEventListener("click", onClick);
@@ -181,7 +184,7 @@ export function PwaNativeFeel() {
       setPullPx(0);
 
       if (distance >= PULL_THRESHOLD_PX) {
-        triggerHaptic(12);
+        triggerHaptic(HAPTIC_PRIMARY);
         setRefreshing(true);
         window.dispatchEvent(new CustomEvent(PWA_REFRESH_SNAPSHOT_EVENT));
         router.refresh();

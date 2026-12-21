@@ -246,9 +246,14 @@ const OpSchema = z.discriminatedUnion("type", [
   InvestorCreateOpSchema,
 ]);
 
-const SyncBodySchema = z.object({
-  ops: z.array(OpSchema).max(200),
-});
+const SyncBodySchema = z
+  .object({
+    ops: z.array(OpSchema).max(200).optional(),
+    operations: z.array(OpSchema).max(200).optional(),
+  })
+  .refine((d) => Array.isArray(d.ops) || Array.isArray(d.operations), {
+    message: "Ожидается массив ops",
+  });
 
 export async function POST(req: Request) {
   const u = await getCurrentUser();
@@ -274,7 +279,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const ops = [...parsed.data.ops].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const rawOps = parsed.data.ops ?? parsed.data.operations ?? [];
+  const ops = [...rawOps].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const results: OfflineSyncResultItem[] = [];
   const clientIdMap = new Map<string, string>();
   const contractIdMap = new Map<string, string>();

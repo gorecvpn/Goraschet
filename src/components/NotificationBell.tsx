@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
+import { isInterceptableHref, useAppNavigate } from "@/components/AppNavigationContext";
 import {
   NOTIF_PREFS_EVENT,
   NOTIF_READ_EVENT,
@@ -39,19 +40,35 @@ const KIND_ICON: Record<NotificationItem["kind"], string> = {
   payment: "₽",
 };
 
+export interface OfflinePendingQueueInfo {
+  count: number;
+  errorCount?: number;
+  labels: string[];
+  syncing: boolean;
+  onSync: () => void;
+}
+
 export function NotificationBell({
   userId,
   orgId,
   canManageSettings,
   compact = false,
+  offlineData,
+  offlinePendingQueue,
+  onOpenChange,
 }: {
   userId: string;
   orgId: string;
   canManageSettings: boolean;
   compact?: boolean;
+  offlineData?: NotificationsResponse | null;
+  offlinePendingQueue?: OfflinePendingQueueInfo | null;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const appNavigate = useAppNavigate();
+  const isOfflineMode = offlineData !== undefined;
 
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -76,6 +93,7 @@ export function NotificationBell({
 
   const fetchNotifications = useCallback(
     async (upcomingDays: number, silent = false) => {
+      if (isOfflineMode) return;
       if (!silent) setLoading(true);
       try {
         const res = await fetch(`/api/notifications?days=${encodeURIComponent(String(upcomingDays))}`, {
@@ -101,7 +119,7 @@ export function NotificationBell({
         if (!silent) setLoading(false);
       }
     },
-    [orgId, userId],
+    [orgId, userId, isOfflineMode],
   );
 
   // Первичная загрузка и синхронизация с настройками / прочитанными.
@@ -140,10 +158,16 @@ export function NotificationBell({
     setOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  const effectiveData = isOfflineMode ? offlineData ?? null : data;
+
   const visibleItems = useMemo(() => {
-    if (!data) return [];
-    return filterNotificationsByPrefs(data.items, prefs);
-  }, [data, prefs]);
+    if (!effectiveData) return [];
+    return filterNotificationsByPrefs(effectiveData.items, prefs);
+  }, [effectiveData, prefs]);
 
   const unreadItems = useMemo(
     () => visibleItems.filter((it) => !readIds.has(it.id)),
@@ -230,7 +254,7 @@ export function NotificationBell({
   }, [open, updatePosition, fetchNotifications, prefs.upcomingDays]);
 
   const syncReadToServer = (ids: string[]) => {
-    if (ids.length === 0) return;
+    if (isOfflineMode || ids.length === 0) return;
     void fetch("/api/notifications/read", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -255,15 +279,22 @@ export function NotificationBell({
     syncReadToServer(ids);
   };
 
+  const navigateTo = (href: string) => {
+    setOpen(false);
+    if (appNavigate && isInterceptableHref(href)) {
+      appNavigate(href);
+    } else {
+      router.push(href);
+    }
+  };
+
   const openItem = (item: NotificationItem) => {
     markRead(item.id);
-    setOpen(false);
-    router.push(item.href);
+    navigateTo(item.href);
   };
 
   const openHref = (href: string) => {
-    setOpen(false);
-    router.push(href);
+    navigateTo(href);
   };
 
   const filteredItems = useMemo(() => {
@@ -280,7 +311,9 @@ export function NotificationBell({
   }, [visibleItems, filter]);
 
   const unreadCount = unreadItems.length;
-  const badgeText = unreadCount > 9 ? "9+" : String(unreadCount);
+  const pendingQueueCount = offlinePendingQueue?.count ?? 0;
+  const totalBadgeCount = unreadCount + pendingQueueCount;
+  const badgeText = totalBadgeCount > 9 ? "9+" : String(totalBadgeCount);
   const settingsHref = canManageSettings ? "/settings?tab=notifications" : "/settings/notifications";
 
   const urgentCount = visibleItems.filter((it) => it.kind === "overdue" || it.kind === "due_today").length;
@@ -300,14 +333,14 @@ export function NotificationBell({
             <div className="flex items-center justify-between gap-2 border-b border-[#0f2d1e]/[0.07] px-4 py-3 dark:border-emerald-400/10">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-[#0d2118] dark:text-white">Уведомления</span>
-                {unreadCount > 0 && (
+                {totalBadgeCount > 0 && (
                   <span
                     className={
                       "rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums text-white " +
                       (hasUrgentUnread ? "bg-rose-600" : "bg-[#148f47]")
                     }
                   >
-                    {unreadCount}
+                    {totalBadgeCount}
                   </span>
                 )}
               </div>
@@ -371,11 +404,38 @@ export function NotificationBell({
 
             {/* Список уведомлений */}
             <div className="max-h-[min(58dvh,400px)] overflow-y-auto overscroll-contain">
-              {loading && !data ? (
+              {offlinePendingQueue && offlinePendingQueue.count > 0 && (
+                <div className="border-b border-amber-200/70 bg-amber-50/85 px-4 py-3 text-xs dark:border-amber-500/20 dark:bg-amber-950/35">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-800 dark:text-amber-300">
+                      В очереди на отправку: {offlinePendingQueue.count}
+                      {offlinePendingQueue.errorCount ? ` (ошибок: ${offlinePendingQueue.errorCount})` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={offlinePendingQueue.syncing}
+                      onClick={() => offlinePendingQueue.onSync()}
+                      className="shrink-0 rounded-full bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-700 disabled:opacity-60"
+                    >
+                      {offlinePendingQueue.syncing ? "Синхронизация…" : "Синхронизировать"}
+                    </button>
+                  </div>
+                  {offlinePendingQueue.labels.length > 0 && (
+                    <ul className="mt-1.5 space-y-0.5 text-[11px] text-amber-900/80 dark:text-amber-200/80">
+                      {offlinePendingQueue.labels.slice(0, 4).map((lbl, idx) => (
+                        <li key={idx} className="truncate">
+                          • {lbl}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {loading && !effectiveData ? (
                 <div className="px-4 py-8 text-center text-xs text-[#6b8577] dark:text-emerald-200/55">
                   Загружаем уведомления…
                 </div>
-              ) : filteredItems.length === 0 ? (
+              ) : filteredItems.length === 0 && pendingQueueCount === 0 ? (
                 <div className="px-4 py-8 text-center">
                   <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-lg text-[#148f47] dark:bg-emerald-400/15 dark:text-emerald-300">
                     ✓
@@ -467,7 +527,7 @@ export function NotificationBell({
         ref={buttonRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label={unreadCount > 0 ? `Уведомления (${unreadCount})` : "Уведомления"}
+        aria-label={totalBadgeCount > 0 ? `Уведомления (${totalBadgeCount})` : "Уведомления"}
         aria-expanded={open}
         aria-haspopup="dialog"
         className={
@@ -489,7 +549,7 @@ export function NotificationBell({
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
-        {unreadCount > 0 && (
+        {totalBadgeCount > 0 && (
           <span
             className={
               "pointer-events-none absolute -right-1 -top-1 flex min-w-[17px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-[17px] tabular-nums text-white shadow-sm ring-2 ring-white dark:ring-[#0d1f17] " +

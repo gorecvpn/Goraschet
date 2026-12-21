@@ -27,7 +27,12 @@ export function setSoundEnabled(enabled: boolean): void {
   }
 }
 
-export function triggerHaptic(ms = 10, force = false): boolean {
+export const HAPTIC_TAP = 25;
+export const HAPTIC_PRIMARY = 35;
+export const HAPTIC_SUCCESS: number[] = [30, 35, 45];
+export const HAPTIC_ERROR: number[] = [45, 40, 45];
+
+export function triggerHaptic(pattern: number | number[] = HAPTIC_TAP, force = false): boolean {
   if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
     return false;
   }
@@ -35,7 +40,7 @@ export function triggerHaptic(ms = 10, force = false): boolean {
     return false;
   }
   try {
-    return Boolean(navigator.vibrate(ms));
+    return Boolean(navigator.vibrate(pattern));
   } catch {
     return false;
   }

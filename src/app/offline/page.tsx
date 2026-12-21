@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Role } from "@prisma/client";
 import { AppNavigationProvider } from "@/components/AppNavigationContext";
 import { CommandPalette, SearchTriggerButton, type SearchHit } from "@/components/CommandPalette";
+import { NotificationBell } from "@/components/NotificationBell";
+import { buildOfflineNotifications } from "@/lib/offlineNotifications";
 import type { NavItem } from "@/components/Nav";
 import Link from "next/link";
-import { playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
+import { HAPTIC_ERROR, HAPTIC_PRIMARY, HAPTIC_SUCCESS, HAPTIC_TAP, playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
 import { NavIcon, UsersIcon } from "@/components/NavIcon";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -20,6 +22,7 @@ import {
   OFFLINE_QUEUE_EVENT,
   registerBackgroundSync,
   removeOfflineOps,
+  resetOfflineOpToPending,
   saveOfflineSnapshot,
   withCrossTabSyncLock,
 } from "@/lib/offlineDb";
@@ -121,13 +124,13 @@ const OFFLINE_NAV: MenuGroupItem[] = [
 
 export default function OfflinePage() {
   const [pwaChecked, setPwaChecked] = useState(false);
+  const [localLoaded, setLocalLoaded] = useState(false);
   const [isPwa, setIsPwa] = useState(false);
   const [online, setOnline] = useState(true);
   const [snapshot, setSnapshot] = useState<OfflineSnapshot | null>(null);
   const [queue, setQueue] = useState<OfflineQueueItem[]>([]);
   const [tab, setTab] = useState<OfflineTabId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [bellOpen, setBellOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -147,10 +150,10 @@ export default function OfflinePage() {
   const showNotice = useCallback((kind: "ok" | "err", text: string) => {
     setNotice({ kind, text });
     if (kind === "ok") {
-      triggerHaptic(15);
+      triggerHaptic(HAPTIC_SUCCESS);
       playSuccessSound();
     } else {
-      triggerHaptic(40);
+      triggerHaptic(HAPTIC_ERROR);
     }
   }, []);
 
@@ -167,18 +170,25 @@ export default function OfflinePage() {
       setQueue(q);
     } catch {
       // ignore
+    } finally {
+      setLocalLoaded(true);
     }
   }, []);
 
-  const refreshSnapshotFromServer = useCallback(async () => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  const refreshSnapshotFromServer = useCallback(async (force = false) => {
+    if (!force && typeof navigator !== "undefined" && !navigator.onLine) return;
     setRefreshing(true);
     try {
-      const res = await fetchWithTimeout("/api/offline/snapshot", { credentials: "same-origin" }, 10000);
+      const res = await fetchWithTimeout(
+        "/api/offline/snapshot",
+        { credentials: "same-origin", cache: "no-store" },
+        10000,
+      );
       if (res.ok) {
         const data = (await res.json()) as OfflineSnapshot;
         await saveOfflineSnapshot(data);
         setSnapshot(data);
+        setOnline(true);
       }
     } catch {
       // ignore offline
@@ -187,27 +197,65 @@ export default function OfflinePage() {
     }
   }, []);
 
-  const syncQueueNow = useCallback(async () => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    setSyncing(true);
-    try {
-      await withCrossTabSyncLock(async () => {
-        const cur = await listOfflineQueue();
-        const pending = cur.filter((x) => x.status === "pending");
-        if (pending.length === 0) return;
-        const res = await fetchWithTimeout(
-          "/api/offline/sync",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "same-origin",
-            body: JSON.stringify({ ops: pending }),
-          },
-          15000,
-        );
-        if (!res.ok) return;
-        const json = (await res.json()) as { results?: OfflineSyncResultItem[] };
-        if (Array.isArray(json.results)) {
+  const syncQueueNow = useCallback(
+    async (manual = false) => {
+      setSyncing(true);
+      try {
+        const lockResult = await withCrossTabSyncLock(async () => {
+          const cur = await listOfflineQueue();
+          const toSync = manual ? cur : cur.filter((x) => x.status === "pending");
+          if (toSync.length === 0) {
+            if (manual) showNotice("ok", "Очередь синхронизации пуста");
+            return "empty";
+          }
+          // При ручной синхронизации повторно пробуем и операции со статусом error
+          if (manual) {
+            for (const item of toSync) {
+              if (item.status === "error") {
+                await resetOfflineOpToPending(item.opId);
+              }
+            }
+          }
+          const cleanOps = toSync.map((op) => ({
+            opId: op.opId,
+            type: op.type,
+            createdAt: op.createdAt,
+            payload: op.payload,
+          }));
+          const res = await fetchWithTimeout(
+            "/api/offline/sync",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              cache: "no-store",
+              body: JSON.stringify({ ops: cleanOps }),
+            },
+            manual ? 15000 : 8000,
+          );
+          if (!res.ok) {
+            if (res.status === 401) {
+              showNotice("err", "Сессия истекла — войдите в аккаунт заново для синхронизации");
+              return "error";
+            }
+            let errText = `Ошибка сервера (HTTP ${res.status})`;
+            try {
+              const errJson = (await res.json()) as { error?: string };
+              if (errJson?.error) errText = errJson.error;
+            } catch {
+              // ignore non-json error body
+            }
+            if (manual) showNotice("err", `Не удалось синхронизировать: ${errText}`);
+            return "error";
+          }
+
+          setOnline(true);
+          const json = (await res.json()) as { results?: OfflineSyncResultItem[] };
+          if (!Array.isArray(json.results)) {
+            if (manual) showNotice("err", "Сервер вернул некорректный ответ при синхронизации");
+            return "error";
+          }
+
           const summary = reconcileSyncResults(cur, json.results);
           if (summary.removedOpIds.length > 0) await removeOfflineOps(summary.removedOpIds);
           for (const item of summary.remainingQueue) {
@@ -216,18 +264,48 @@ export default function OfflinePage() {
             }
           }
           await reloadLocal();
-          if (summary.appliedCount > 0) {
-            await refreshSnapshotFromServer();
-            showNotice("ok", `Синхронизировано операций: ${summary.appliedCount}`);
+          const syncedCount = summary.appliedCount + summary.duplicateCount;
+          if (syncedCount > 0) {
+            await refreshSnapshotFromServer(true);
           }
+
+          if (summary.errorCount > 0) {
+            const firstErr =
+              summary.remainingQueue.find((x) => x.status === "error" && x.error)?.error ||
+              "Ошибка синхронизации";
+            showNotice(
+              "err",
+              syncedCount > 0
+                ? `Синхронизировано: ${syncedCount}, с ошибкой: ${summary.errorCount} (${firstErr})`
+                : `Ошибка синхронизации: ${firstErr}`,
+            );
+          } else if (syncedCount > 0) {
+            showNotice("ok", syncedCount === 1 ? "Синхронизировано" : `Синхронизировано операций: ${syncedCount}`);
+          } else if (manual) {
+            showNotice("ok", "Синхронизировано");
+          }
+          return "done";
+        });
+
+        if (lockResult === null && manual) {
+          showNotice("err", "Синхронизация уже выполняется — подождите секунду");
         }
-      });
-    } catch {
-      // keep pending in queue
-    } finally {
-      setSyncing(false);
-    }
-  }, [reloadLocal, refreshSnapshotFromServer, showNotice]);
+      } catch (err) {
+        if (manual) {
+          const isAbort = err instanceof Error && err.name === "AbortError";
+          showNotice(
+            "err",
+            isAbort
+              ? "Превышено время ожидания сервера — повторите попытку"
+              : "Нет связи с сервером — проверьте подключение и повторите",
+          );
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [reloadLocal, refreshSnapshotFromServer, showNotice],
+  );
 
   useEffect(() => {
     setIsPwa(isInstalledPwa());
@@ -235,34 +313,89 @@ export default function OfflinePage() {
     setOnline(typeof navigator === "undefined" ? true : navigator.onLine);
     const requested = typeof window !== "undefined" ? parseOfflineTabParam(window.location.search) : null;
     if (requested) setTab(requested === "more" ? "settings" : requested);
-    void reloadLocal();
-    if (typeof navigator !== "undefined" && navigator.onLine) {
-      void refreshSnapshotFromServer();
-    }
+    void reloadLocal().then(() => {
+      void syncQueueNow(false);
+    });
+    void refreshSnapshotFromServer(false);
 
     const onOnline = () => {
       setOnline(true);
-      void syncQueueNow();
+      void syncQueueNow(false);
     };
     const onOffline = () => setOnline(false);
     const onQueue = () => void reloadLocal();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void reloadLocal();
+        void syncQueueNow(false);
+      }
+    };
+    const onFocusOrPageShow = () => {
+      void reloadLocal();
+      void syncQueueNow(false);
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === "GORASCHET_SYNC_NOW") {
+        void syncQueueNow(false);
+      }
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMenuOpen(false);
-        setBellOpen(false);
       }
     };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener(OFFLINE_QUEUE_EVENT, onQueue);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("focus", onFocusOrPageShow);
+    window.addEventListener("pageshow", onFocusOrPageShow);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
+    }
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueue);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("focus", onFocusOrPageShow);
+      window.removeEventListener("pageshow", onFocusOrPageShow);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      }
     };
   }, [reloadLocal, refreshSnapshotFromServer, syncQueueNow]);
+
+  // Глобальная лёгкая вибрация при нажатии на кнопки/вкладки/ссылки (как в PwaNativeFeel в онлайне).
+  useEffect(() => {
+    const onInteractiveClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const interactive = target.closest("button, a, [role='button']");
+      if (!interactive) return;
+      if ((interactive as HTMLButtonElement).disabled) return;
+      const isPrimary = interactive.matches('button[type="submit"], .btn');
+      triggerHaptic(isPrimary ? HAPTIC_PRIMARY : HAPTIC_TAP);
+    };
+    document.addEventListener("click", onInteractiveClick, { passive: true });
+    return () => document.removeEventListener("click", onInteractiveClick);
+  }, []);
+
+  // Авто-синхронизация каждые 5 секунд, пока в очереди есть операции и приложение открыто.
+  // Не полагаемся на navigator.onLine (на Android в авиарежиме + Wi-Fi он часто зависает в false).
+  useEffect(() => {
+    if (queue.length === 0) return;
+    const hasPending = queue.some((q) => q.status === "pending");
+    if (!hasPending) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncQueueNow(false);
+      }
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [queue, syncQueueNow]);
 
   const effectiveSnapshot = useMemo(
     () => (snapshot ? applyOfflineQueueToSnapshot(snapshot, queue) : null),
@@ -272,7 +405,6 @@ export default function OfflinePage() {
   const navigateTab = useCallback((next: OfflineTabId) => {
     setTab(next === "more" ? "settings" : next);
     setMenuOpen(false);
-    setBellOpen(false);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -440,17 +572,19 @@ export default function OfflinePage() {
     [effectiveSnapshot],
   );
 
-  const dueTodayCount = useMemo(() => {
-    if (!effectiveSnapshot) return 0;
-    const today = todayLocalIso();
-    return effectiveSnapshot.contracts.filter(
-      (c) =>
-        c.status === "ACTIVE" &&
-        (c.nextDueDate === today || (c.schedule ?? []).some((s) => s.dueDate === today && s.paidAmount < s.amount)),
-    ).length;
-  }, [effectiveSnapshot]);
+  const offlineNotifications = useMemo(
+    () => (effectiveSnapshot ? buildOfflineNotifications(effectiveSnapshot) : null),
+    [effectiveSnapshot],
+  );
 
-  const bellCount = queue.length + overdueCount + dueTodayCount;
+  const queueErrorCount = useMemo(
+    () => queue.filter((q) => q.status === "error").length,
+    [queue],
+  );
+
+  const handleBellOpenChange = useCallback((isOpen: boolean) => {
+    if (isOpen) setMenuOpen(false);
+  }, []);
 
   // Command Palette items matching CommandPalette.tsx
   const offlineSearch = useCallback(
@@ -522,8 +656,7 @@ export default function OfflinePage() {
         const sp = url.searchParams;
 
         setMenuOpen(false);
-        setBellOpen(false);
-
+    
         if (path === "/" || path === "/dashboard") {
           setTargetClientId(null);
           setTargetContractId(null);
@@ -624,10 +757,10 @@ export default function OfflinePage() {
     ],
   );
 
-  if (!pwaChecked) {
+  if (!pwaChecked || !localLoaded) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f3f7f4] dark:bg-[#07150f]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
       </div>
     );
   }
@@ -683,7 +816,7 @@ export default function OfflinePage() {
     openContractDetail,
     openNewClientForm,
     openNewPaymentForm,
-    triggerSyncNow: syncQueueNow,
+    triggerSyncNow: () => syncQueueNow(true),
     triggerRefreshSnapshot: refreshSnapshotFromServer,
     triggerClearCache: async () => {
       await clearOfflineData();
@@ -759,89 +892,26 @@ export default function OfflinePage() {
     </nav>
   );
 
-  const renderBellButton = () => (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => {
-          setBellOpen((v) => !v);
-          setMenuOpen(false);
-        }}
-        aria-label="Уведомления"
-        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#0f2d1e]/[0.08] bg-white/85 text-[#0d2118] transition hover:bg-[#ecfdf3] dark:border-emerald-400/15 dark:bg-[#12261e]/85 dark:text-emerald-100"
-      >
-        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-        </svg>
-        {bellCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#19b965] px-1 text-[10px] font-bold text-white shadow-sm">
-            {bellCount > 99 ? "99+" : bellCount}
-          </span>
-        )}
-      </button>
-
-      {bellOpen && (
-        <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-[22px] border border-[#0f2d1e]/[0.1] bg-white shadow-2xl dark:border-emerald-400/20 dark:bg-[#121f1a]">
-          <div className="flex items-center justify-between border-b border-[#0f2d1e]/[0.08] px-4 py-3 dark:border-emerald-400/12">
-            <span className="text-sm font-bold text-[#0d2118] dark:text-white">Уведомления</span>
-            <span className="muted text-xs">{online ? "Онлайн" : "Офлайн"}</span>
-          </div>
-          <div className="max-h-72 divide-y divide-[#0f2d1e]/[0.06] overflow-y-auto dark:divide-emerald-400/10">
-            {queue.length > 0 && (
-              <div className="px-4 py-3 text-xs">
-                <div className="flex items-center justify-between font-semibold text-amber-700 dark:text-amber-300">
-                  <span>Ожидают отправки: {queue.length}</span>
-                  {online && (
-                    <button
-                      type="button"
-                      onClick={() => void syncQueueNow()}
-                      className="text-[#148f47] underline"
-                    >
-                      {syncing ? "Отправка..." : "Отправить"}
-                    </button>
-                  )}
-                </div>
-                <ul className="mt-1.5 space-y-1 text-[11px] text-slate-600 dark:text-emerald-100/75">
-                  {queue.slice(0, 4).map((qItem) => (
-                    <li key={qItem.opId} className="truncate">
-                      • {queueItemLabel(qItem)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {overdueCount > 0 && (
-              <button
-                type="button"
-                onClick={() => navigateTab("debtors")}
-                className="block w-full px-4 py-3 text-left text-xs hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/40"
-              >
-                <div className="font-semibold text-rose-600 dark:text-rose-400">
-                  Просроченных договоров: {overdueCount}
-                </div>
-                <div className="muted mt-0.5">Открыть раздел «Должники» →</div>
-              </button>
-            )}
-            {dueTodayCount > 0 && (
-              <button
-                type="button"
-                onClick={() => navigateTab("today")}
-                className="block w-full px-4 py-3 text-left text-xs hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/40"
-              >
-                <div className="font-semibold text-[#148f47] dark:text-emerald-300">
-                  Платежи сегодня: {dueTodayCount}
-                </div>
-                <div className="muted mt-0.5">Открыть раздел «Входящие» →</div>
-              </button>
-            )}
-            {bellCount === 0 && (
-              <div className="muted px-4 py-6 text-center text-xs">Новых уведомлений нет</div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+  const renderBellButton = (compact = false) => (
+    <NotificationBell
+      userId={effectiveSnapshot.user?.name || "offline"}
+      orgId={effectiveSnapshot.orgId}
+      canManageSettings={effectiveSnapshot.permissions?.isOwner ?? effectiveSnapshot.user?.role === "OWNER"}
+      compact={compact}
+      offlineData={offlineNotifications}
+      offlinePendingQueue={
+        queue.length > 0
+          ? {
+              count: queue.length,
+              errorCount: queueErrorCount,
+              labels: queue.slice(0, 4).map(queueItemLabel),
+              syncing,
+              onSync: () => void syncQueueNow(true),
+            }
+          : null
+      }
+      onOpenChange={handleBellOpenChange}
+    />
   );
 
   const bottomTabCls =
@@ -912,15 +982,14 @@ export default function OfflinePage() {
                       <span>ГораСчёт</span>
                     </button>
                     <div className="flex items-center gap-1.5">
-                      {renderBellButton()}
+                      {renderBellButton(true)}
                       <SearchTriggerButton compact />
                       <button
                         type="button"
                         aria-expanded={menuOpen}
                         onClick={() => {
                           setMenuOpen((v) => !v);
-                          setBellOpen(false);
-                        }}
+                                              }}
                         className="btn-sec btn-sm rounded-full px-3.5"
                       >
                         {menuOpen ? "Закрыть" : "Меню"}
@@ -941,19 +1010,26 @@ export default function OfflinePage() {
               {/* Compact offline / sync banner only when offline or pending */}
               {(!online || queue.length > 0) && (
                 <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/90 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-500/25 dark:bg-amber-950/40 dark:text-amber-200">
-                  <span>
-                    {!online
-                      ? "Офлайн-режим — все изменения сохраняются на устройстве"
-                      : `В очереди на отправку: ${queue.length}`}
-                  </span>
-                  {online && queue.length > 0 && (
+                  <div className="min-w-0">
+                    <div>
+                      {queue.length > 0
+                        ? `В очереди на отправку: ${queue.length}${queueErrorCount > 0 ? ` (ошибок: ${queueErrorCount})` : ""}`
+                        : "Офлайн-режим — все изменения сохраняются на устройстве"}
+                    </div>
+                    {queueErrorCount > 0 && (
+                      <div className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">
+                        {queue.find((q) => q.status === "error" && q.error)?.error || "Ошибка отправки — нажмите «Синхронизировать»"}
+                      </div>
+                    )}
+                  </div>
+                  {queue.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => void syncQueueNow()}
+                      onClick={() => void syncQueueNow(true)}
                       disabled={syncing}
-                      className="rounded-full bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white"
+                      className="shrink-0 rounded-full bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-60"
                     >
-                      {syncing ? "Отправка..." : "Синхронизировать"}
+                      {syncing ? "Синхронизация…" : "Синхронизировать"}
                     </button>
                   )}
                 </div>
