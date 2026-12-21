@@ -1,4 +1,4 @@
-import { isInstalledPwa } from "./offlineSyncPure";
+import { fetchWithTimeout, isInstalledPwa } from "./offlineSyncPure";
 
 export const SOUND_ENABLED_STORAGE_KEY = "goraschet_sound_enabled";
 export const PWA_REFRESH_SNAPSHOT_EVENT = "goraschet:pwa-refresh-snapshot";
@@ -121,10 +121,10 @@ export async function syncAppBadge(): Promise<number | null> {
   if (!isInstalledPwa()) return null;
   if (typeof navigator !== "undefined" && !navigator.onLine) return null;
   try {
-    const res = await fetch("/api/reminders/badge", {
+    const res = await fetchWithTimeout("/api/reminders/badge", {
       credentials: "same-origin",
       cache: "no-store",
-    });
+    }, 8000);
     if (!res.ok) return null;
     const data = (await res.json()) as { count?: unknown };
     const count = typeof data.count === "number" ? Math.max(0, Math.floor(data.count)) : 0;

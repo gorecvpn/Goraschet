@@ -1,16 +1,67 @@
-// ГораСчёт PWA Service Worker v3:
-// 1) При установке прекэширует /offline И все его /_next/static/* JS/CSS чанки (работает в авиарежиме с 1-го запуска).
-// 2) Поддерживает Background Sync ("goraschet-offline-sync") для досылки очереди оплат.
-// 3) Поддерживает Web Push (Android Chrome + iOS 16.4+ PWA) и клики по уведомлениям.
-// 4) Плавное самообновление: при наличии активного SW ждёт команды SKIP_WAITING от UI.
-// 5) Никогда не кэширует /api/* и не-GET запросы.
-const CACHE = "goraschet-pwa-v4";
-const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg"];
+// ГораСчёт PWA Service Worker v5:
+// 1) При установке прекэширует /offline, /offline.html И все /_next/static/* JS/CSS чанки (работает в авиарежиме с 1-го запуска).
+// 2) AbortController-таймауты для навигаций (5с) и RSC-запросов (5с), чтобы интерфейс никогда не зависал без сети.
+// 3) Network-first кэш HTML основных страниц кабинета (PAGES_CACHE) — без интернета показывается полная страница кабинета.
+// 4) Поддерживает Background Sync ("goraschet-offline-sync") для досылки очереди оплат.
+// 5) Поддерживает Web Push (Android Chrome + iOS 16.4+ PWA) и клики по уведомлениям.
+// 6) Плавное самообновление: при наличии активного SW ждёт команды SKIP_WAITING от UI.
+// 7) Никогда не кэширует /api/* и не-GET запросы. При выходе из аккаунта кэш страниц стирается (CLEAR_PAGES_CACHE).
+const CACHE = "goraschet-pwa-v5";
+const PAGES_CACHE = "goraschet-pages-v5";
+const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg", "/offline.html"];
+const NAVIGATE_TIMEOUT_MS = 5000;
+const RSC_TIMEOUT_MS = 5000;
+const PRECACHE_TIMEOUT_MS = 10000;
+const CACHEABLE_PAGES = [
+  "/dashboard",
+  "/clients",
+  "/payments",
+  "/contracts",
+  "/debtors",
+  "/calculator",
+  "/cashboxes",
+  "/blacklist",
+  "/about",
+];
+
+function isCacheablePage(pathname) {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return CACHEABLE_PAGES.indexOf(clean) !== -1;
+}
+
+async function fetchWithTimeout(input, init, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, Object.assign({}, init || {}, { signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cachedPageOrOffline(url) {
+  try {
+    const pages = await caches.open(PAGES_CACHE);
+    const hit = (await pages.match(url.pathname)) || (await pages.match(url.pathname.replace(/\/+$/, "") || "/"));
+    if (hit) return hit;
+  } catch {
+    // ignore cache errors
+  }
+  const cachedOffline = await caches.match("/offline");
+  if (cachedOffline) return cachedOffline;
+  const cachedHtml = await caches.match("/offline.html");
+  if (cachedHtml) return cachedHtml;
+  return new Response("Offline", { status: 503, statusText: "Offline" });
+}
 
 async function precacheOfflineShell(cache) {
   await Promise.allSettled(BASE_PRECACHE.map((url) => cache.add(url)));
   try {
-    const res = await fetch("/offline", { cache: "reload", credentials: "same-origin" });
+    const res = await fetchWithTimeout(
+      "/offline",
+      { cache: "reload", credentials: "same-origin" },
+      PRECACHE_TIMEOUT_MS,
+    );
     if (!res || !res.ok) return;
     await cache.put("/offline", res.clone());
     const html = await res.text();
@@ -41,8 +92,16 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
+  if (!event.data) return;
+  if (event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  }
+  if (event.data.type === "CLEAR_PAGES_CACHE") {
+    event.waitUntil(
+      caches.keys().then((keys) =>
+        Promise.all(keys.filter((key) => key.startsWith("goraschet-pages-")).map((key) => caches.delete(key))),
+      ),
+    );
   }
 });
 
@@ -51,7 +110,12 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE && (key.startsWith("goraschet-pwa-") || key.startsWith("goraschet-v")))
+          .filter(
+            (key) =>
+              key !== CACHE &&
+              key !== PAGES_CACHE &&
+              (key.startsWith("goraschet-pwa-") || key.startsWith("goraschet-v") || key.startsWith("goraschet-pages-")),
+          )
           .map((key) => caches.delete(key)),
       ),
     ),
@@ -171,19 +235,38 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Next.js App Router RSC-запросы (клиентские переходы): не даём им зависать на мёртвой сети.
+  if (req.headers.get("RSC") === "1" || url.searchParams.has("_rsc")) {
+    event.respondWith(fetchWithTimeout(req, undefined, RSC_TIMEOUT_MS).catch(() => Response.error()));
+    return;
+  }
+
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req)
+      fetchWithTimeout(req, undefined, NAVIGATE_TIMEOUT_MS)
         .then((res) => {
-          if (res && res.ok && url.pathname === "/offline") {
+          if (res && (res.status === 502 || res.status === 503 || res.status === 504)) {
+            return cachedPageOrOffline(url);
+          }
+          if (res && res.ok && !res.redirected && url.pathname === "/offline") {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put("/offline", copy)).catch(() => {});
           }
+          // Кэшируем только успешный HTML самой страницы кабинета (не редирект на /login).
+          if (
+            res &&
+            res.ok &&
+            !res.redirected &&
+            isCacheablePage(url.pathname) &&
+            (res.headers.get("content-type") || "").indexOf("text/html") !== -1
+          ) {
+            const copy = res.clone();
+            const key = url.pathname.replace(/\/+$/, "") || url.pathname;
+            caches.open(PAGES_CACHE).then((c) => c.put(key, copy)).catch(() => {});
+          }
           return res;
         })
-        .catch(() =>
-          caches.match("/offline").then((cached) => cached || caches.match("/offline.html")),
-        ),
+        .catch(() => cachedPageOrOffline(url)),
     );
   }
 });

@@ -157,6 +157,18 @@ export async function resetOfflineOpToPending(opId: string): Promise<void> {
 }
 
 export async function clearOfflineData(): Promise<void> {
+  // Стираем сохранённые HTML-страницы кабинета (персональные данные) при выходе/очистке кэша.
+  try {
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.controller?.postMessage({ type: "CLEAR_PAGES_CACHE" });
+    }
+    if (typeof caches !== "undefined") {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith("goraschet-pages-")).map((k) => caches.delete(k)));
+    }
+  } catch {
+    // ignore cache cleanup errors
+  }
   try {
     localStorage.removeItem(OFFLINE_LAST_SYNC_STORAGE_KEY);
     localStorage.removeItem(OFFLINE_LAST_ORG_STORAGE_KEY);

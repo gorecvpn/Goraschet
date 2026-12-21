@@ -99,7 +99,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </MobileMenu>
           </header>
 
-          <main className="page-enter mx-auto max-w-6xl p-4 pb-28 sm:p-6 md:pb-10">
+          <main className="mx-auto max-w-6xl p-4 pb-28 sm:p-6 md:pb-10">
             {u.isActingInOtherOrg && (
               <ActingOrgBanner
                 isMasterOwner={u.isMasterOwner}

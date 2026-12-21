@@ -1,9 +1,10 @@
 "use client";
 
 import { playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
+import { UsersIcon } from "@/components/NavIcon";
 import {
   clearOfflineData,
   enqueueOfflineOp,
@@ -27,7 +28,9 @@ import {
   createOfflinePaymentOp,
   createOfflineTelegramBackupOp,
   createOfflineWhatsappReminderOp,
+  fetchWithTimeout,
   isInstalledPwa,
+  parseOfflineTabParam,
   reconcileSyncResults,
   type OfflineClient,
   type OfflineContract,
@@ -179,6 +182,9 @@ export default function OfflinePage() {
 
     if (!installed) return;
 
+    const requestedTab = parseOfflineTabParam(window.location.search);
+    if (requestedTab) setTab(requestedTab);
+
     void reloadLocal();
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
@@ -312,7 +318,7 @@ export default function OfflinePage() {
     setRefreshing(true);
     setNotice(null);
     try {
-      const res = await fetch("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" });
+      const res = await fetchWithTimeout("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" }, 9000);
       if (!res.ok) {
         setNotice({ kind: "err", text: "Не удалось обновить снимок (проверьте вход в аккаунт)" });
         return;
@@ -343,7 +349,7 @@ export default function OfflinePage() {
       setSyncing(true);
       setNotice(null);
       try {
-        const res = await fetch("/api/offline/sync", {
+        const res = await fetchWithTimeout("/api/offline/sync", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
@@ -355,7 +361,7 @@ export default function OfflinePage() {
               payload: op.payload,
             })),
           }),
-        });
+        }, 18000);
         if (!res.ok) {
           const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
           setNotice({ kind: "err", text: errBody?.error || "Ошибка синхронизации с сервером" });
@@ -373,7 +379,7 @@ export default function OfflinePage() {
           }
         }
         if (summary.appliedCount > 0 || summary.duplicateCount > 0) {
-          const snapRes = await fetch("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" });
+          const snapRes = await fetchWithTimeout("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" }, 9000);
           if (snapRes.ok) {
             const fresh = (await snapRes.json()) as OfflineSnapshot;
             await saveOfflineSnapshot(fresh);
@@ -701,14 +707,15 @@ export default function OfflinePage() {
   return (
     <>
       <PwaLockGate />
-      <div className="min-h-screen bg-[#f3f6f4] pb-20 dark:bg-[#081510]">
+      <div className="min-h-screen bg-[#f3f6f4] pb-28 dark:bg-[#081510]">
         {/* Верхняя шапка в стиле ГораСчёта */}
-        <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/85 backdrop-blur-xl dark:border-emerald-200/10 dark:bg-[#0b1d16]/85">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+        <header
+          className="no-print sticky top-0 z-40 px-3 pt-2.5"
+          style={{ paddingTop: "max(0.625rem, env(safe-area-inset-top))" }}
+        >
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 rounded-[22px] border border-white/65 bg-white/75 px-4 py-2.5 shadow-[0_6px_24px_rgba(15,45,30,0.08)] backdrop-blur-xl backdrop-saturate-150 dark:border-emerald-300/15 dark:bg-[#0d1f17]/75 dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-sm font-extrabold text-white shadow-sm">
-                ГС
-              </span>
+              <img src="/icon.svg" alt="" className="h-8 w-8 shrink-0 rounded-xl" />
               <div className="min-w-0">
                 <div className="truncate text-sm font-bold text-[#0f241b] dark:text-white">
                   {effectiveSnapshot?.orgName || "ГораСчёт"} · Офлайн
@@ -1517,6 +1524,77 @@ export default function OfflinePage() {
             </div>
           )}
         </main>
+
+        {/* Нижнее меню как в кабинете ГораСчёта — переключает вкладки офлайн-режима */}
+        <nav
+          aria-label="Офлайн-навигация"
+          className="no-print fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-[26px] border border-white/60 bg-white/65 px-1 shadow-[0_10px_30px_rgba(13,33,24,0.12)] backdrop-blur-xl backdrop-saturate-150 md:hidden dark:border-emerald-300/15 dark:bg-[#0d1f17]/65"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          {(
+            [
+              { id: "debtors", label: "Главная", icon: <span className="text-[18px] leading-none">◎︎</span> },
+              {
+                id: "clients",
+                label: "Клиенты",
+                icon: (
+                  <span className="flex h-[18px] items-center leading-none">
+                    <UsersIcon className="h-[20px] w-[20px]" />
+                  </span>
+                ),
+              },
+              { id: "payment", label: "Оплаты", icon: null },
+              { id: "contracts", label: "Договоры", icon: <span className="text-[18px] leading-none">▤︎</span> },
+              { id: "debtors", label: "Должники", icon: <span className="text-[18px] leading-none">⚑︎</span> },
+            ] as { id: TabId; label: string; icon: ReactNode }[]
+          ).map((item) =>
+            item.id === "payment" ? (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={tab === "payment" ? "page" : undefined}
+                onClick={() => {
+                  setTab("payment");
+                  setNotice(null);
+                  triggerHaptic();
+                }}
+                className="-mt-5 flex flex-col items-center"
+              >
+                <span
+                  className="flex h-12 w-12 items-center justify-center rounded-2xl text-2xl font-bold text-white shadow-[0_8px_20px_rgba(25,185,101,0.45)] transition active:scale-90"
+                  style={{ background: "linear-gradient(135deg, #21a038 0%, #19b965 55%, #12b5a6 100%)" }}
+                >
+                  +
+                </span>
+                <span
+                  className={
+                    "mt-0.5 whitespace-nowrap text-[11px] " +
+                    (tab === "payment"
+                      ? "font-semibold text-[#148f47] dark:text-emerald-300"
+                      : "font-medium text-[#567164] dark:text-emerald-100/65")
+                  }
+                >
+                  Оплаты
+                </span>
+              </button>
+            ) : (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={tab === item.id ? "page" : undefined}
+                onClick={() => {
+                  setTab(item.id);
+                  setNotice(null);
+                  triggerHaptic();
+                }}
+                className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium whitespace-nowrap text-[#567164] transition active:scale-95 aria-[current=page]:font-semibold aria-[current=page]:text-[#148f47] dark:text-emerald-100/55 dark:aria-[current=page]:text-emerald-300"
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            ),
+          )}
+        </nav>
       </div>
     </>
   );

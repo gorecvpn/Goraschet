@@ -989,3 +989,108 @@ export function extractNextStaticAssets(html: string): string[] {
   const matches = html.match(/\/_next\/static\/[^"'\s<>)]+/g) ?? [];
   return Array.from(new Set(matches));
 }
+
+export const OFFLINE_TAB_IDS = ["debtors", "contracts", "clients", "payment", "calculator", "more"] as const;
+export type OfflineTabId = (typeof OFFLINE_TAB_IDS)[number];
+
+/**
+ * Безопасный fetch с таймаутом на AbortController: при пропадании/зависании мобильной сети
+ * запрос гарантированно прерывается и не держит UI или очередь синхронизации.
+ */
+export async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = 8000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const safeTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.floor(timeoutMs) : 8000;
+  const timer = setTimeout(() => {
+    controller.abort(new Error("FETCH_TIMEOUT"));
+  }, safeTimeout);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
+/**
+ * Сопоставляет внутренний маршрут приложения с соответствующей вкладкой /offline.
+ */
+export function mapRouteToOfflineUrl(href: string): string {
+  let pathname = href;
+  try {
+    const parsed = new URL(href, "https://goraschet.local");
+    pathname = parsed.pathname;
+  } catch {
+    pathname = href.split("?")[0]?.split("#")[0] || "/";
+  }
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/debtors" || clean.startsWith("/debtors/")) return "/offline?tab=debtors";
+  if (clean === "/contracts" || clean.startsWith("/contracts/")) return "/offline?tab=contracts";
+  if (clean === "/clients" || clean.startsWith("/clients/")) return "/offline?tab=clients";
+  if (clean === "/payments" || clean.startsWith("/payments/")) return "/offline?tab=payment";
+  if (clean === "/calculator" || clean.startsWith("/calculator/")) return "/offline?tab=calculator";
+  if (
+    clean === "/cashboxes" ||
+    clean.startsWith("/cashboxes/") ||
+    clean === "/blacklist" ||
+    clean.startsWith("/blacklist/")
+  ) {
+    return "/offline?tab=more";
+  }
+  return "/offline";
+}
+
+/**
+ * Извлекает и валидирует ?tab=... из query-строки страницы /offline.
+ */
+export function parseOfflineTabParam(search: string): OfflineTabId | null {
+  try {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    const raw = params.get("tab");
+    if (!raw) return null;
+    return (OFFLINE_TAB_IDS as readonly string[]).includes(raw) ? (raw as OfflineTabId) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Определяет, вызвана ли ошибка потерей сети, таймаутом или невозможной загрузкой чанка в офлайне.
+ */
+export function isNetworkLikeError(error: unknown): boolean {
+  if (!error) return false;
+  const name = typeof error === "object" && error !== null && "name" in error ? String((error as { name?: unknown }).name ?? "") : "";
+  const message =
+    typeof error === "object" && error !== null && "message" in error
+      ? String((error as { message?: unknown }).message ?? "")
+      : String(error);
+  const combined = `${name} ${message}`.toLowerCase();
+  return (
+    combined.includes("failed to fetch") ||
+    combined.includes("networkerror") ||
+    combined.includes("network error") ||
+    combined.includes("load failed") ||
+    combined.includes("chunkloaderror") ||
+    combined.includes("loading chunk") ||
+    combined.includes("aborterror") ||
+    combined.includes("fetch_timeout") ||
+    combined.includes("err_internet_disconnected") ||
+    combined.includes("offline")
+  );
+}

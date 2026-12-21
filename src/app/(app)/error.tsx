@@ -2,10 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { isStaleServerActionError, shouldAutoReload, STALE_RELOAD_KEY } from "@/lib/stale-action";
+import { isInstalledPwa, isNetworkLikeError } from "@/lib/offlineSyncPure";
 
 export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const stale = isStaleServerActionError(error);
   const [reloading, setReloading] = useState(stale);
+
+  // Установленное PWA без интернета: вместо экрана ошибки открываем офлайн-режим
+  // (обычная навигация — Service Worker отдаёт сохранённую страницу /offline).
+  useEffect(() => {
+    if (stale) return;
+    if (!isInstalledPwa()) return;
+    const offline = typeof navigator !== "undefined" && !navigator.onLine;
+    if (offline || isNetworkLikeError(error)) {
+      window.location.replace("/offline");
+    }
+  }, [stale, error]);
 
   useEffect(() => {
     if (!stale) return;

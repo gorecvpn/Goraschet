@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
 import { PWA_REFRESH_SNAPSHOT_EVENT } from "@/lib/pwaFeedback";
 import {
@@ -20,20 +19,48 @@ import {
 import {
   computeRetryBackoffMs,
   extractNextStaticAssets,
+  fetchWithTimeout,
   isInstalledPwa,
+  mapRouteToOfflineUrl,
   reconcileSyncResults,
   type OfflineSnapshot,
   type OfflineSyncResultItem,
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v4";
+const PWA_CACHE_NAME = "goraschet-pwa-v5";
+const PAGES_CACHE_NAME = "goraschet-pages-v5";
+const WARMUP_PAGE_ROUTES = ["/dashboard", "/clients", "/payments", "/contracts", "/debtors"];
+const OFFLINE_FETCH_TIMEOUT_MS = 9000;
+
+/** Мягко прогревает полные HTML-страницы кабинета, чтобы SW отдал их без интернета. */
+async function warmCabinetPagesCache(): Promise<void> {
+  if (typeof caches === "undefined") return;
+  for (const route of WARMUP_PAGE_ROUTES) {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    try {
+      const cache = await caches.open(PAGES_CACHE_NAME);
+      const res = await fetchWithTimeout(
+        route,
+        { credentials: "same-origin", cache: "reload", headers: { Accept: "text/html" } },
+        OFFLINE_FETCH_TIMEOUT_MS,
+      );
+      const ct = res.headers.get("content-type") || "";
+      if (!res.ok || res.redirected || !ct.includes("text/html")) continue;
+      const finalPath = new URL(res.url || route, window.location.origin).pathname;
+      if (finalPath !== route) continue;
+      await cache.put(route, res.clone());
+    } catch {
+      // ignore warmup failure on flaky network
+    }
+  }
+}
 
 async function warmOfflineShellCache(): Promise<void> {
   if (typeof caches === "undefined") return;
   try {
     const cache = await caches.open(PWA_CACHE_NAME);
-    const res = await fetch("/offline", { credentials: "same-origin", cache: "reload" });
+    const res = await fetchWithTimeout("/offline", { credentials: "same-origin", cache: "reload" }, OFFLINE_FETCH_TIMEOUT_MS);
     if (!res.ok) return;
     await cache.put("/offline", res.clone());
     const html = await res.text();
@@ -95,11 +122,11 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
       try {
         const headers: HeadersInit = {};
         if (savedEtag) headers["If-None-Match"] = savedEtag;
-        const res = await fetch("/api/offline/snapshot", {
+        const res = await fetchWithTimeout("/api/offline/snapshot", {
           credentials: "same-origin",
           cache: "no-store",
           headers,
-        });
+        }, OFFLINE_FETCH_TIMEOUT_MS);
         if (res.status === 304) {
           try {
             localStorage.setItem(OFFLINE_LAST_SYNC_STORAGE_KEY, String(Date.now()));
@@ -144,7 +171,7 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
     const lockedResult = await withCrossTabSyncLock(async () => {
       setSyncing(true);
       try {
-        const res = await fetch("/api/offline/sync", {
+        const res = await fetchWithTimeout("/api/offline/sync", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
@@ -156,7 +183,7 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
               payload: op.payload,
             })),
           }),
-        });
+        }, OFFLINE_FETCH_TIMEOUT_MS * 2);
         if (!res.ok) {
           if (res.status >= 500 || res.status === 429) {
             throw new Error("TRANSIENT_HTTP_" + res.status);
@@ -221,20 +248,27 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
     // прогреваем /offline + статику + snapshot с коротким Сбер-тостом.
     // Все последующие запуски — полностью невидимы в фоне через ETag/304.
     void (async () => {
-      const existing = await loadOfflineSnapshot().catch(() => null);
-      if (!existing && isOnlineNow) {
-        setWarmupState("warming");
-        const [, snapOk] = await Promise.all([warmOfflineShellCache(), refreshSnapshot(true)]);
-        if (snapOk) {
-          setWarmupState("ready");
-          warmupTimerRef.current = setTimeout(() => setWarmupState("idle"), 2500);
+      try {
+        const existing = await loadOfflineSnapshot().catch(() => null);
+        if (!existing && isOnlineNow) {
+          setWarmupState("warming");
+          const [, snapOk] = await Promise.all([warmOfflineShellCache(), refreshSnapshot(true)]);
+          if (snapOk) {
+            setWarmupState("ready");
+            warmupTimerRef.current = setTimeout(() => setWarmupState("idle"), 2500);
+          } else {
+            setWarmupState("idle");
+          }
         } else {
-          setWarmupState("idle");
+          await refreshSnapshot(false);
         }
-      } else {
-        await refreshSnapshot(false);
+        await flushQueue();
+      } finally {
+        // Не оставляем тост подготовки висеть, если сеть оборвалась/запрос прерван по таймауту.
+        warmupTimerRef.current ??= setTimeout(() => setWarmupState("idle"), 2500);
       }
-      await flushQueue();
+      // В фоне (не блокируя UI) сохраняем полные страницы кабинета для работы без интернета.
+      void warmCabinetPagesCache();
     })();
 
     const onOnline = () => {
@@ -284,6 +318,57 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
     };
   }, [clearRetryTimer, flushQueue, refreshQueueCounts, refreshSnapshot]);
 
+  // Офлайн-навигация в установленном PWA: клиентский переход Next.js (<Link>) делает RSC-запрос,
+  // который без сети зависает/падает. Перехватываем клики по внутренним ссылкам и делаем обычную
+  // навигацию браузера — SW отдаёт сохранённую полную страницу кабинета или /offline?tab=…
+  useEffect(() => {
+    if (!isInstalledPwa()) return;
+
+    const resolveOfflineTarget = async (href: string): Promise<string> => {
+      try {
+        if (typeof caches !== "undefined") {
+          const url = new URL(href, window.location.origin);
+          const cache = await caches.open(PAGES_CACHE_NAME);
+          const hit = await cache.match(url.pathname);
+          if (hit) return url.pathname + url.search;
+        }
+      } catch {
+        // ignore cache lookup errors
+      }
+      return mapRouteToOfflineUrl(href);
+    };
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (typeof navigator !== "undefined" && navigator.onLine) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const a = el?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a) return;
+      if (a.target && a.target !== "_self") return;
+      if (a.hasAttribute("download")) return;
+      const raw = a.getAttribute("href") || "";
+      if (!raw || raw.startsWith("#")) return;
+      let url: URL;
+      try {
+        url = new URL(a.href, window.location.origin);
+      } catch {
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === "/offline" || url.pathname.startsWith("/api/")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void resolveOfflineTarget(url.pathname + url.search).then((target) => {
+        window.location.assign(target);
+      });
+    };
+
+    document.addEventListener("click", onClickCapture, true);
+    return () => {
+      document.removeEventListener("click", onClickCapture, true);
+    };
+  }, []);
+
   if (!isPwa) return null;
 
   // Краткий тост первичной подготовки при первом запуске PWA
@@ -328,7 +413,7 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
     <>
     <PwaLockGate />
     <div className="no-print fixed bottom-20 left-1/2 z-40 -translate-x-1/2 md:bottom-5">
-      <Link
+      <a
         href="/offline"
         className={
           "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-4 py-2 text-xs font-semibold shadow-lg backdrop-blur-xl transition active:scale-95 " +
@@ -339,7 +424,7 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
       >
         <span className={"h-2 w-2 rounded-full " + (isAmber ? "bg-amber-500" : "animate-pulse bg-emerald-500")} />
         <span>{label}</span>
-      </Link>
+      </a>
     </div>
     </>
   );

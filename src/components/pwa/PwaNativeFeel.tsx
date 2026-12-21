@@ -49,7 +49,41 @@ export function PwaNativeFeel() {
     };
   }, []);
 
-  // Route transition top progress bar
+  // Тонкая полоска загрузки сверху: стартует при клике по внутренней ссылке и гаснет,
+  // когда маршрут сменился (страховочный таймаут 6 с). Текущая страница при этом не размонтируется.
+  const routeSafetyRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const routeHideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const a = el?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a) return;
+      if (a.target && a.target !== "_self") return;
+      if (a.hasAttribute("download")) return;
+      let url: URL;
+      try {
+        url = new URL(a.href, window.location.origin);
+      } catch {
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname.startsWith("/api/")) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      if (routeHideRef.current) clearTimeout(routeHideRef.current);
+      if (routeSafetyRef.current) clearTimeout(routeSafetyRef.current);
+      setRouteLoading(true);
+      routeSafetyRef.current = setTimeout(() => setRouteLoading(false), 6000);
+    };
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("click", onClick);
+      if (routeSafetyRef.current) clearTimeout(routeSafetyRef.current);
+      if (routeHideRef.current) clearTimeout(routeHideRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (prevPathRef.current === null) {
       prevPathRef.current = pathname;
@@ -57,9 +91,12 @@ export function PwaNativeFeel() {
     }
     if (prevPathRef.current === pathname) return;
     prevPathRef.current = pathname;
-    setRouteLoading(true);
-    const t = setTimeout(() => setRouteLoading(false), 260);
-    return () => clearTimeout(t);
+    if (routeSafetyRef.current) {
+      clearTimeout(routeSafetyRef.current);
+      routeSafetyRef.current = null;
+    }
+    // Короткое завершение полоски после перехода.
+    routeHideRef.current = setTimeout(() => setRouteLoading(false), 260);
   }, [pathname]);
 
   // Global light haptic feedback on interactive taps inside installed PWA
