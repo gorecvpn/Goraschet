@@ -83,15 +83,42 @@ describe("offline route mapping", () => {
   });
 });
 
-describe("service worker v5 offline resilience", () => {
+describe("service worker v6 offline resilience & immediate activation", () => {
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
   it("uses timeouts, RSC handling and cached cabinet pages", () => {
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v5"');
-    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v5"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v6"');
+    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v6"');
     expect(sw).toContain("AbortController");
     expect(sw).toContain('req.headers.get("RSC")');
     expect(sw).toContain("CLEAR_PAGES_CACHE");
     expect(sw).toContain('url.pathname.startsWith("/api/")');
+    expect(sw).toContain("self.skipWaiting()");
+    expect(sw).not.toContain("if (!self.registration.active)");
+    expect(sw).toContain('"/clients/new"');
+    expect(sw).toContain('"/contracts/new"');
+  });
+
+  it("never redirects online users to /offline in error boundary", () => {
+    const errSrc = fs.readFileSync(path.join(ROOT, "src/app/(app)/error.tsx"), "utf8");
+    expect(errSrc).toContain("!navigator.onLine");
+    expect(errSrc).not.toContain("if (offline || isNetworkLikeError(error))");
+  });
+
+  it("rebuilds /offline as a 100% online Sberbank cabinet copy without alien offline labels", () => {
+    const offSrc = fs.readFileSync(path.join(ROOT, "src/app/offline/page.tsx"), "utf8");
+    expect(offSrc).not.toContain("· Офлайн");
+    expect(offSrc).not.toContain("В кабинет");
+    expect(offSrc).not.toContain("(офлайн)");
+    expect(offSrc).toContain('tab === "dashboard"');
+    expect(offSrc).toContain('tab === "debtors"');
+    expect(offSrc).toContain("ГораСчёт");
+  });
+
+  it("enables Next.js dynamic router cache staleTimes and Link prefetch for fast tabs", () => {
+    const nextCfg = fs.readFileSync(path.join(ROOT, "next.config.ts"), "utf8");
+    const navLinkSrc = fs.readFileSync(path.join(ROOT, "src/components/NavLink.tsx"), "utf8");
+    expect(nextCfg).toContain("staleTimes");
+    expect(navLinkSrc).toContain("prefetch={true}");
   });
 
   it("removes the (app) loading skeleton so navigation keeps the current page visible", () => {

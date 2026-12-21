@@ -1,26 +1,29 @@
-// ГораСчёт PWA Service Worker v5:
-// 1) При установке прекэширует /offline, /offline.html И все /_next/static/* JS/CSS чанки (работает в авиарежиме с 1-го запуска).
-// 2) AbortController-таймауты для навигаций (5с) и RSC-запросов (5с), чтобы интерфейс никогда не зависал без сети.
-// 3) Network-first кэш HTML основных страниц кабинета (PAGES_CACHE) — без интернета показывается полная страница кабинета.
-// 4) Поддерживает Background Sync ("goraschet-offline-sync") для досылки очереди оплат.
-// 5) Поддерживает Web Push (Android Chrome + iOS 16.4+ PWA) и клики по уведомлениям.
-// 6) Плавное самообновление: при наличии активного SW ждёт команды SKIP_WAITING от UI.
-// 7) Никогда не кэширует /api/* и не-GET запросы. При выходе из аккаунта кэш страниц стирается (CLEAR_PAGES_CACHE).
-const CACHE = "goraschet-pwa-v5";
-const PAGES_CACHE = "goraschet-pages-v5";
+// ГораСчёт PWA Service Worker v6:
+// 1) При установке прекэширует /offline, /offline.html И все /_next/static/* JS/CSS чанки.
+// 2) Немедленная активация (self.skipWaiting + clients.claim) — исправления и обновления приходят сразу.
+// 3) AbortController-таймауты (10 с) для навигаций и RSC-запросов: не ложно обрывают мобильную сеть и не зависают в офлайне.
+// 4) Network-first кэш HTML всех основных страниц кабинета (PAGES_CACHE) — без интернета показывается полная страница кабинета.
+// 5) Background Sync ("goraschet-offline-sync") и Web Push.
+// 6) Никогда не кэширует /api/* и не-GET запросы. При выходе кэш страниц очищается (CLEAR_PAGES_CACHE).
+const CACHE = "goraschet-pwa-v6";
+const PAGES_CACHE = "goraschet-pages-v6";
 const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg", "/offline.html"];
-const NAVIGATE_TIMEOUT_MS = 5000;
-const RSC_TIMEOUT_MS = 5000;
+const NAVIGATE_TIMEOUT_MS = 10000;
+const RSC_TIMEOUT_MS = 10000;
 const PRECACHE_TIMEOUT_MS = 10000;
 const CACHEABLE_PAGES = [
   "/dashboard",
   "/clients",
+  "/clients/new",
   "/payments",
+  "/payments/new",
   "/contracts",
+  "/contracts/new",
   "/debtors",
   "/calculator",
   "/cashboxes",
   "/blacklist",
+  "/settings",
   "/about",
 ];
 
@@ -82,12 +85,7 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE)
       .then((cache) => precacheOfflineShell(cache))
-      .then(() => {
-        // При самой первой установке активируемся сразу; при обновлении ждём кнопку «Обновить»
-        if (!self.registration.active) {
-          return self.skipWaiting();
-        }
-      }),
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -107,20 +105,22 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter(
-            (key) =>
-              key !== CACHE &&
-              key !== PAGES_CACHE &&
-              (key.startsWith("goraschet-pwa-") || key.startsWith("goraschet-v") || key.startsWith("goraschet-pages-")),
-          )
-          .map((key) => caches.delete(key)),
-      ),
-    ),
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (key) =>
+                key !== CACHE &&
+                key !== PAGES_CACHE &&
+                (key.startsWith("goraschet-pwa-") || key.startsWith("goraschet-v") || key.startsWith("goraschet-pages-")),
+            )
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
 self.addEventListener("sync", (event) => {
@@ -235,7 +235,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Next.js App Router RSC-запросы (клиентские переходы): не даём им зависать на мёртвой сети.
+  // Next.js App Router RSC-запросы (клиентские переходы): защита от бесконечного зависания без сети.
   if (req.headers.get("RSC") === "1" || url.searchParams.has("_rsc")) {
     event.respondWith(fetchWithTimeout(req, undefined, RSC_TIMEOUT_MS).catch(() => Response.error()));
     return;

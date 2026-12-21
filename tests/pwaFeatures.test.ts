@@ -160,13 +160,13 @@ describe("Feature 2: Biometric + 4-digit PIN lock", () => {
 describe("Feature 3: Service Worker, Cache-Control & Logout invariants", () => {
   const root = join(__dirname, "..");
 
-  it("sw.js handles push, notificationclick, SKIP_WAITING, and conditional skipWaiting", () => {
+  it("sw.js handles push, notificationclick, SKIP_WAITING, and unconditional skipWaiting", () => {
     const sw = readFileSync(join(root, "public/sw.js"), "utf8");
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v5"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v6"');
     expect(sw).toContain('self.addEventListener("push"');
     expect(sw).toContain('self.addEventListener("notificationclick"');
     expect(sw).toContain('event.data.type === "SKIP_WAITING"');
-    expect(sw).toContain("if (!self.registration.active)");
+    expect(sw).toContain("self.skipWaiting()");
   });
 
   it("next.config.ts serves /sw.js with no-cache, no-store, must-revalidate", () => {

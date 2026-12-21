@@ -8,14 +8,30 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
   const stale = isStaleServerActionError(error);
   const [reloading, setReloading] = useState(stale);
 
-  // Установленное PWA без интернета: вместо экрана ошибки открываем офлайн-режим
-  // (обычная навигация — Service Worker отдаёт сохранённую страницу /offline).
+  // Установленное PWA: переходим на /offline ТОЛЬКО если действительно нет сети (!navigator.onLine).
+  // Если сеть есть, а упала загрузка чанка после свежего деплоя (ChunkLoadError) — один раз перезагружаем страницу.
   useEffect(() => {
     if (stale) return;
-    if (!isInstalledPwa()) return;
-    const offline = typeof navigator !== "undefined" && !navigator.onLine;
-    if (offline || isNetworkLikeError(error)) {
-      window.location.replace("/offline");
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+    if (isOffline) {
+      if (isInstalledPwa()) {
+        window.location.replace("/offline");
+      }
+      return;
+    }
+    if (isNetworkLikeError(error)) {
+      let last: number | null = null;
+      try {
+        const v = sessionStorage.getItem(STALE_RELOAD_KEY);
+        last = v ? Number(v) : null;
+      } catch {}
+      const now = Date.now();
+      if (shouldAutoReload(last, now)) {
+        try {
+          sessionStorage.setItem(STALE_RELOAD_KEY, String(now));
+        } catch {}
+        window.location.reload();
+      }
     }
   }, [stale, error]);
 

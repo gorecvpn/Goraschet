@@ -990,7 +990,7 @@ export function extractNextStaticAssets(html: string): string[] {
   return Array.from(new Set(matches));
 }
 
-export const OFFLINE_TAB_IDS = ["debtors", "contracts", "clients", "payment", "calculator", "more"] as const;
+export const OFFLINE_TAB_IDS = ["dashboard", "debtors", "contracts", "clients", "payment", "calculator", "more"] as const;
 export type OfflineTabId = (typeof OFFLINE_TAB_IDS)[number];
 
 /**

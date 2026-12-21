@@ -28,21 +28,30 @@ import {
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v5";
-const PAGES_CACHE_NAME = "goraschet-pages-v5";
-const WARMUP_PAGE_ROUTES = ["/dashboard", "/clients", "/payments", "/contracts", "/debtors"];
+const PWA_CACHE_NAME = "goraschet-pwa-v6";
+const PAGES_CACHE_NAME = "goraschet-pages-v6";
+const WARMUP_PAGE_ROUTES = ["/dashboard", "/clients", "/clients/new", "/payments", "/contracts", "/debtors"];
+const PAGES_WARMUP_TTL_MS = 5 * 60 * 1000;
+const PAGES_WARMUP_KEY = "goraschet_pages_warmed_at_v6";
 const OFFLINE_FETCH_TIMEOUT_MS = 9000;
 
 /** Мягко прогревает полные HTML-страницы кабинета, чтобы SW отдал их без интернета. */
 async function warmCabinetPagesCache(): Promise<void> {
   if (typeof caches === "undefined") return;
+  try {
+    const last = Number(localStorage.getItem(PAGES_WARMUP_KEY) || "0");
+    if (Date.now() - last < PAGES_WARMUP_TTL_MS) return;
+    localStorage.setItem(PAGES_WARMUP_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
   for (const route of WARMUP_PAGE_ROUTES) {
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     try {
       const cache = await caches.open(PAGES_CACHE_NAME);
       const res = await fetchWithTimeout(
         route,
-        { credentials: "same-origin", cache: "reload", headers: { Accept: "text/html" } },
+        { credentials: "same-origin", cache: "default", headers: { Accept: "text/html" } },
         OFFLINE_FETCH_TIMEOUT_MS,
       );
       const ct = res.headers.get("content-type") || "";
@@ -267,8 +276,10 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
         // Не оставляем тост подготовки висеть, если сеть оборвалась/запрос прерван по таймауту.
         warmupTimerRef.current ??= setTimeout(() => setWarmupState("idle"), 2500);
       }
-      // В фоне (не блокируя UI) сохраняем полные страницы кабинета для работы без интернета.
-      void warmCabinetPagesCache();
+      // Отложенно (через 4 с, не мешая переключению вкладок) сохраняем страницы кабинета для офлайна.
+      setTimeout(() => {
+        void warmCabinetPagesCache();
+      }, 4000);
     })();
 
     const onOnline = () => {

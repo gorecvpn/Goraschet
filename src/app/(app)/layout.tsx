@@ -53,7 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <aside className="no-print hidden w-72 shrink-0 p-3 md:sticky md:top-0 md:flex md:h-screen">
           <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-[#0f2d1e]/[0.06] bg-white/88 shadow-[0_10px_36px_rgba(15,45,30,0.06)] backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#121f1a]/90">
             <div className="flex items-center justify-between gap-2 px-4 py-3.5">
-              <Link href="/dashboard" className="group flex items-center gap-2.5 font-bold tracking-tight text-[#0d2118] dark:text-white">
+              <Link href="/dashboard" prefetch={true} className="group flex items-center gap-2.5 font-bold tracking-tight text-[#0d2118] dark:text-white">
                 <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl transition-transform duration-300 group-hover:scale-105" />
                 <span className="text-[18px] leading-none">ГораСчёт</span>
               </Link>
@@ -121,7 +121,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {u.role === "COLLECTOR" ? (
               <NavLink href="/debtors?tab=call" className={tab}><span className="text-[18px] leading-none">✆</span>Обзвон</NavLink>
             ) : (
-              <Link href="/payments" className="-mt-5 flex flex-col items-center">
+              <Link href="/payments" prefetch={true} className="-mt-5 flex flex-col items-center">
                 <span
                   className="flex h-12 w-12 items-center justify-center rounded-2xl text-2xl font-bold text-white shadow-[0_8px_20px_rgba(25,185,101,0.45)] transition active:scale-90"
                   style={{ background: "linear-gradient(135deg, #21a038 0%, #19b965 55%, #12b5a6 100%)" }}

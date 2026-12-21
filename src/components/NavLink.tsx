@@ -9,6 +9,7 @@ export function NavLink({ href, children, className = "nav-link", exact = false 
   return (
     <Link
       href={href}
+      prefetch={true}
       className={className}
       aria-current={active ? "page" : undefined}
       onClick={(e) => {

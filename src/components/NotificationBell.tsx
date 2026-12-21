@@ -65,6 +65,7 @@ export function NotificationBell({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const lastFetchRef = useRef<number>(0);
+  const orgReminderDaysRef = useRef<number>(3);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -83,6 +84,7 @@ export function NotificationBell({
         if (!res.ok) return;
         const json = (await res.json()) as NotificationsResponse;
         setData(json);
+        if (typeof json.orgReminderDaysBefore === "number") orgReminderDaysRef.current = json.orgReminderDaysBefore;
         if (json.serverPrefs) {
           setPrefs(json.serverPrefs);
           saveNotificationPrefs(orgId, userId, json.serverPrefs, false);
@@ -109,7 +111,7 @@ export function NotificationBell({
     fetchNotifications(currentPrefs.upcomingDays, true);
 
     const onPrefsChange = () => {
-      const next = loadNotificationPrefs(orgId, userId, data?.orgReminderDaysBefore ?? 3);
+      const next = loadNotificationPrefs(orgId, userId, orgReminderDaysRef.current);
       setPrefs(next);
       fetchNotifications(next.upcomingDays, true);
     };
@@ -118,7 +120,7 @@ export function NotificationBell({
     };
     const onFocus = () => {
       if (Date.now() - lastFetchRef.current > 30_000) {
-        const p = loadNotificationPrefs(orgId, userId, data?.orgReminderDaysBefore ?? 3);
+        const p = loadNotificationPrefs(orgId, userId, orgReminderDaysRef.current);
         fetchNotifications(p.upcomingDays, true);
       }
     };
@@ -131,7 +133,7 @@ export function NotificationBell({
       window.removeEventListener(NOTIF_READ_EVENT, onReadChange);
       window.removeEventListener("focus", onFocus);
     };
-  }, [orgId, userId, fetchNotifications, data?.orgReminderDaysBefore]);
+  }, [orgId, userId, fetchNotifications]);
 
   // Закрывать поповер при смене маршрута.
   useEffect(() => {
