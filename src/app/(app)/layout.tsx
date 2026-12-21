@@ -12,7 +12,7 @@ import { ROLE_LABEL } from "@/lib/access";
 import { LogoutButton } from "@/components/LogoutButton";
 import { OfflineSyncProvider } from "@/components/OfflineSyncProvider";
 import { PwaNativeFeel } from "@/components/pwa/PwaNativeFeel";
-import { UsersIcon } from "@/components/NavIcon";
+import { CalculatorIcon, UsersIcon } from "@/components/NavIcon";
 
 export const dynamic = "force-dynamic";
 
@@ -132,7 +132,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             )}
             <NavLink href="/contracts" className={tab}><span className="text-[18px] leading-none">▤︎</span>Договоры</NavLink>
-            <NavLink href="/debtors" className={tab}><span className="text-[18px] leading-none">⚑︎</span>Должники</NavLink>
+            <NavLink href="/calculator" className={tab}><span className="flex h-[18px] items-center leading-none"><CalculatorIcon className="h-[20px] w-[20px]" /></span>Калькулятор</NavLink>
           </nav>
         </div>
       </div>

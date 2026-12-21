@@ -10,7 +10,7 @@ import type { NavItem } from "@/components/Nav";
 import Link from "next/link";
 import { HAPTIC_ERROR, HAPTIC_PRIMARY, HAPTIC_SUCCESS, HAPTIC_TAP, playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
-import { NavIcon, UsersIcon } from "@/components/NavIcon";
+import { CalculatorIcon, NavIcon, UsersIcon } from "@/components/NavIcon";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LogoutButton } from "@/components/LogoutButton";
 import {
@@ -1191,19 +1191,14 @@ export default function OfflinePage() {
 
               <button
                 type="button"
-                aria-current={tab === "debtors" ? "page" : undefined}
-                onClick={() => navigateTab("debtors")}
+                aria-current={tab === "calculator" ? "page" : undefined}
+                onClick={() => navigateTab("calculator")}
                 className={bottomTabCls}
               >
-                <span className="relative text-[18px] leading-none">
-                  ⚑︎
-                  {overdueCount > 0 && (
-                    <span className="absolute -right-2.5 -top-1 rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
-                      {overdueCount}
-                    </span>
-                  )}
+                <span className="flex h-[18px] items-center leading-none">
+                  <CalculatorIcon className="h-[20px] w-[20px]" />
                 </span>
-                <span>Должники</span>
+                <span>Калькулятор</span>
               </button>
             </nav>
           </div>

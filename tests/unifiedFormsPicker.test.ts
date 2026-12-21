@@ -63,8 +63,8 @@ describe("shared ClientForm / ContractForm online and offline", () => {
   it("passport scan offline shows the internet hint", () => {
     expect(src("src/components/PassportScanButton.tsx")).toContain("Распознавание паспорта доступно при подключении к интернету");
   });
-  it("bumps service worker cache to v15", () => {
-    expect(src("public/sw.js")).toContain('const CACHE = "goraschet-pwa-v15"');
+  it("bumps service worker cache to v16", () => {
+    expect(src("public/sw.js")).toContain('const CACHE = "goraschet-pwa-v16"');
   });
 });
 
@@ -119,5 +119,16 @@ describe("offline form adapters", () => {
     expect(buildContractClientsFromSnapshot(snapshot).map((c) => c.name)).toEqual(["Ибрагимов Ислам", "Петрова Анна"]);
     expect(buildContractTariffsFromSnapshot(snapshot)[0]).toMatchObject({ id: "t1", active: true });
     expect(buildManagerOptionsFromSnapshot(snapshot)).toEqual([{ id: "m1", name: "Менеджер" }]);
+  });
+});
+
+describe("bottom nav calculator", () => {
+  it("replaces Должники with Калькулятор in online and offline bottom nav", () => {
+    const on = readFileSync("src/app/(app)/layout.tsx", "utf8");
+    const off = readFileSync("src/app/offline/page.tsx", "utf8");
+    expect(on).toContain('<NavLink href="/calculator" className={tab}>');
+    expect(on).not.toContain('<NavLink href="/debtors" className={tab}>');
+    expect(off).toContain('aria-current={tab === "calculator" ? "page" : undefined}');
+    expect(off).not.toContain('aria-current={tab === "debtors" ? "page" : undefined}');
   });
 });
