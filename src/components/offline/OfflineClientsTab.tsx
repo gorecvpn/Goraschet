@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createOfflineClientCreateOp, createOfflineClientUpdateOp } from "@/lib/offlineSyncPure";
+import { ClientForm } from "@/components/ClientForm";
+import { buildManagerOptionsFromSnapshot, offlineClientInputFromForm } from "@/lib/offlineViewAdapters";
 import { formatRub } from "@/lib/money";
 import { AppLink } from "@/components/AppNavigationContext";
 import { Badge, Money, PageHeader } from "@/components/ui";
@@ -48,6 +50,7 @@ export function OfflineClientsTab({
   const canManage = snapshot.permissions?.canManageContracts ?? false;
   const prefix = snapshot.org?.contractPrefix ?? "№";
   const staff = snapshot.staff ?? [];
+  const managers = useMemo(() => buildManagerOptionsFromSnapshot(snapshot), [snapshot]);
   const today = todayLocalIso();
 
   const [showCreate, setShowCreate] = useState(Boolean(initialCreate));
@@ -65,20 +68,6 @@ export function OfflineClientsTab({
     }
   }, [initialCreate, onClearInitial]);
 
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [phone2, setPhone2] = useState("");
-  const [telegramChatId, setTelegramChatId] = useState("");
-  const [birthDate, setBirthDate] = useState("");
-  const [workplace, setWorkplace] = useState("");
-  const [address, setAddress] = useState("");
-  const [guarantor, setGuarantor] = useState("");
-  const [managerId, setManagerId] = useState("");
-  const [note, setNote] = useState("");
-  const [passport, setPassport] = useState("");
-  const [passportIssuedBy, setPassportIssuedBy] = useState("");
-  const [passportIssuedAt, setPassportIssuedAt] = useState("");
-  const [passportCode, setPassportCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Edit form state
@@ -166,50 +155,16 @@ export function OfflineClientsTab({
     }
   }, [selectedEntry]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim() || !phone.trim()) {
-      showNotice("err", "Укажите ФИО и телефон клиента");
-      return;
+  const handleOfflineClientCreate = async (fd: FormData) => {
+    const input = offlineClientInputFromForm(fd);
+    const op = createOfflineClientCreateOp(input);
+    const ok = await enqueueOp(op, "Клиент " + input.fullName.trim() + " добавлен");
+    if (ok) {
+      setShowCreate(false);
+      // Как онлайн: после сохранения открываем карточку нового клиента
+      setSelectedId(op.payload.localId);
     }
-    setSubmitting(true);
-    try {
-      const passportIssuedParts = [passportIssuedBy.trim(), passportIssuedAt, passportCode.trim()].filter(Boolean);
-      const op = createOfflineClientCreateOp({
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        phone2: phone2.trim() || undefined,
-        telegramChatId: telegramChatId.trim() || undefined,
-        birthDate: birthDate || undefined,
-        workplace: workplace.trim() || undefined,
-        address: address.trim() || undefined,
-        guarantor: guarantor.trim() || undefined,
-        managerId: managerId || undefined,
-        note: note.trim() || undefined,
-        passport: passport.trim() || undefined,
-        passportIssued: passportIssuedParts.length ? passportIssuedParts.join(" · ") : undefined,
-      });
-      const ok = await enqueueOp(op, `Клиент ${fullName.trim()} добавлен`);
-      if (ok) {
-        setFullName("");
-        setPhone("");
-        setPhone2("");
-        setTelegramChatId("");
-        setBirthDate("");
-        setWorkplace("");
-        setAddress("");
-        setGuarantor("");
-        setManagerId("");
-        setNote("");
-        setPassport("");
-        setPassportIssuedBy("");
-        setPassportIssuedAt("");
-        setPassportCode("");
-        setShowCreate(false);
-      }
-    } finally {
-      setSubmitting(false);
-    }
+    return ok;
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -683,6 +638,32 @@ export function OfflineClientsTab({
     );
   }
 
+  // ==================== NEW CLIENT VIEW (/clients/new) ====================
+  if (showCreate && canManage) {
+    return (
+      <div className="max-w-3xl">
+        <PageHeader
+          title="Новый клиент"
+          subtitle="После сохранения проверим клиента по общему чёрному списку."
+          actions={
+            <button type="button" onClick={() => setShowCreate(false)} className="btn-sec">
+              ← К списку
+            </button>
+          }
+        />
+        <div className="card">
+          <ClientForm
+            offlineMode
+            managers={managers}
+            submit="Сохранить"
+            onCancel={() => setShowCreate(false)}
+            onOfflineSubmit={handleOfflineClientCreate}
+          />
+        </div>
+      </div>
+    );
+  }
+
   // ==================== CLIENTS LIST VIEW (/clients) ====================
   return (
     <div className="space-y-4">
@@ -691,97 +672,12 @@ export function OfflineClientsTab({
         subtitle={snapshot.clients.length + " в списке"}
         actions={
           canManage ? (
-            <button
-              type="button"
-              onClick={() => setShowCreate((v) => !v)}
-              className="btn rounded-full px-4"
-            >
-              {showCreate ? "Скрыть" : "+ Клиент"}
+            <button type="button" onClick={() => setShowCreate(true)} className="btn rounded-full px-4">
+              + Клиент
             </button>
           ) : undefined
         }
       />
-
-      {showCreate && (
-        <form onSubmit={handleCreate} className="card space-y-3">
-          <h2 className="text-base font-bold text-[#0d2118] dark:text-white">Новый клиент</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="label">ФИО *</span>
-              <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="input" placeholder="Иванов Иван Иванович" required />
-            </label>
-            <label className="block">
-              <span className="label">Телефон *</span>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} className="input" placeholder="+7 999 000-00-00" required />
-            </label>
-            <label className="block">
-              <span className="label">Доп. телефон</span>
-              <input value={phone2} onChange={(e) => setPhone2(e.target.value)} className="input" placeholder="+7..." />
-            </label>
-            <label className="block">
-              <span className="label">Telegram Chat ID</span>
-              <input value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} className="input" placeholder="123456789" />
-            </label>
-            <label className="block">
-              <span className="label">Серия и номер паспорта</span>
-              <input value={passport} onChange={(e) => setPassport(e.target.value)} className="input" placeholder="1234 567890" />
-            </label>
-            <label className="block">
-              <span className="label">Дата выдачи</span>
-              <input type="date" value={passportIssuedAt} onChange={(e) => setPassportIssuedAt(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Кем выдан</span>
-              <input value={passportIssuedBy} onChange={(e) => setPassportIssuedBy(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Код подразделения</span>
-              <input value={passportCode} onChange={(e) => setPassportCode(e.target.value)} className="input" placeholder="000-000" />
-            </label>
-            <label className="block">
-              <span className="label">Дата рождения</span>
-              <input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Место работы</span>
-              <input value={workplace} onChange={(e) => setWorkplace(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Адрес</span>
-              <input value={address} onChange={(e) => setAddress(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Поручитель</span>
-              <input value={guarantor} onChange={(e) => setGuarantor(e.target.value)} className="input" />
-            </label>
-            {staff.length > 0 && (
-              <label className="block">
-                <span className="label">Менеджер</span>
-                <select value={managerId} onChange={(e) => setManagerId(e.target.value)} className="input">
-                  <option value="">По умолчанию</option>
-                  {staff.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="block sm:col-span-2">
-              <span className="label">Заметки</span>
-              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} className="input" />
-            </label>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowCreate(false)} className="btn-sec rounded-full px-4">
-              Отмена
-            </button>
-            <button type="submit" disabled={submitting} className="btn rounded-full px-5">
-              {submitting ? "Сохранение..." : "Создать клиента"}
-            </button>
-          </div>
-        </form>
-      )}
 
       <ClientsList
         rows={clientRows}

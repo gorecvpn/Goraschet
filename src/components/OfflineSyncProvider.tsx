@@ -28,8 +28,8 @@ import {
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v14";
-const PAGES_CACHE_NAME = "goraschet-pages-v14";
+const PWA_CACHE_NAME = "goraschet-pwa-v15";
+const PAGES_CACHE_NAME = "goraschet-pages-v15";
 const WARMUP_PAGE_ROUTES = ["/dashboard", "/clients", "/clients/new", "/payments", "/contracts", "/debtors"];
 const PAGES_WARMUP_TTL_MS = 5 * 60 * 1000;
 const PAGES_WARMUP_KEY = "goraschet_pages_warmed_at_v8";

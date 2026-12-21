@@ -1,5 +1,7 @@
 // Чистые адаптеры данных OfflineSnapshot -> пропсы единых онлайн/офлайн компонентов.
 import type { OfflineSnapshot, OfflineContract } from "./offlineSyncPure";
+import type { TariffOpt } from "../components/ContractForm";
+import { parseRub } from "./money";
 import type { DashboardViewProps, DashboardRiskyDebtor, DashboardDueTodayItem } from "../components/views/DashboardView";
 import type { ClientRow } from "../components/lists/ClientsList";
 import type { ContractRow } from "../components/lists/ContractsList";
@@ -542,4 +544,110 @@ export function buildPaymentDeskFromSnapshot(snapshot: OfflineSnapshot, todayIso
     });
   opts.sort((a, b) => b.sort - a.sort || b.label.localeCompare(a.label, "ru", { numeric: true }));
   return opts;
+}
+
+// ===== Единые формы «Новый клиент» / «Новый договор» в офлайне =====
+
+export type OfflineFormTariff = TariffOpt & { active: boolean };
+
+/** Тарифы из снимка -> опции ContractForm (в снимке только активные тарифы). */
+export function buildContractTariffsFromSnapshot(snapshot: OfflineSnapshot): OfflineFormTariff[] {
+  return (snapshot.tariffs ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    minMonths: t.minMonths,
+    maxMonths: t.maxMonths,
+    minDownBp: t.minDownBp,
+    isDefault: t.isDefault,
+    active: true,
+    markupBp: t.markupBp,
+    period: t.period,
+    base: t.base,
+    allowOverride: t.allowOverride,
+  }));
+}
+
+export function buildContractClientsFromSnapshot(snapshot: OfflineSnapshot): { id: string; name: string; phone: string }[] {
+  return snapshot.clients
+    .map((c) => ({ id: c.id, name: c.fullName, phone: c.phone }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+}
+
+/** Менеджеры для выбора: как онлайн — только владелец видит список. */
+export function buildManagerOptionsFromSnapshot(snapshot: OfflineSnapshot): { id: string; name: string }[] {
+  if (!(snapshot.permissions?.isOwner ?? false)) return [];
+  return (snapshot.staff ?? [])
+    .filter((s) => s.active && (s.role === "OWNER" || s.role === "MANAGER"))
+    .map((s) => ({ id: s.id, name: s.name }));
+}
+
+const fdStr = (fd: FormData, k: string) => {
+  const v = fd.get(k);
+  return typeof v === "string" ? v.trim() : "";
+};
+const fdMoney = (fd: FormData, k: string) => {
+  const v = fdStr(fd, k);
+  if (!v) return 0;
+  try { return parseRub(v); } catch { return 0; }
+};
+
+/** Данные общей ClientForm -> вход createOfflineClientCreateOp. */
+export function offlineClientInputFromForm(fd: FormData) {
+  const opt = (k: string) => fdStr(fd, k) || undefined;
+  return {
+    fullName: fdStr(fd, "fullName"),
+    phone: fdStr(fd, "phone"),
+    phone2: opt("phone2"),
+    telegramChatId: opt("telegramChatId"),
+    passport: opt("passport"),
+    passportIssued: opt("passportIssued"),
+    birthDate: opt("birthDate"),
+    workplace: opt("workplace"),
+    address: opt("address"),
+    guarantor: opt("guarantor"),
+    note: opt("notes"),
+    managerId: opt("managerId"),
+  };
+}
+
+/** Данные общей ContractForm -> вход createOfflineContractCreateOp. */
+export function offlineContractInputFromForm(fd: FormData, snapshot: OfflineSnapshot) {
+  const finance = snapshot.permissions?.canSeeFinance ?? false;
+  const isOwner = snapshot.permissions?.isOwner ?? false;
+  const opt = (k: string) => fdStr(fd, k) || undefined;
+  const pct = fdStr(fd, "markupPercent").replace(",", ".");
+  const markupBp = Math.max(0, Math.round((parseFloat(pct) || 0) * 100));
+  const manual = fdStr(fd, "markupManual");
+  const roundRaw = parseInt(fdStr(fd, "roundTo"), 10);
+  const investor = fdStr(fd, "investorId");
+  const purchasePrice = finance ? fdMoney(fd, "purchasePrice") : 0;
+  const purchaseFromCash = finance && fd.get("purchaseFromCash") != null && purchasePrice > 0;
+  const downPayment = fdMoney(fd, "downPayment");
+  const cashboxId = downPayment > 0 ? opt("cashboxId") : undefined;
+  return {
+    clientId: fdStr(fd, "clientId"),
+    productName: fdStr(fd, "productName"),
+    productDetails: opt("productDetails"),
+    price: fdMoney(fd, "price"),
+    purchasePrice,
+    downPayment,
+    markupBp,
+    months: parseInt(fdStr(fd, "termMonths"), 10) || 0,
+    markupBase: (fdStr(fd, "base") === "PRICE" ? "PRICE" : "REMAINDER") as "PRICE" | "REMAINDER",
+    markupPeriod: "TERM" as const,
+    tariffId: opt("tariffId"),
+    startDate: fdStr(fd, "startDate"),
+    firstDueDate: opt("firstDueDate"),
+    cashboxId,
+    managerId: opt("managerId"),
+    investorId: isOwner && investor && investor !== "pool" && investor !== "own" ? investor : undefined,
+    supplierId: finance ? opt("supplierId") : undefined,
+    purchaseFromCash,
+    purchaseCashboxId: purchaseFromCash ? (opt("purchaseCashboxId") ?? cashboxId) : undefined,
+    migratedPaid: fdMoney(fd, "migratedPaid"),
+    note: opt("notes"),
+    markupOverride: manual ? fdMoney(fd, "markupManual") : null,
+    roundTo: Number.isInteger(roundRaw) && roundRaw >= 1 ? roundRaw : undefined,
+    scheduleMode: (fdStr(fd, "mode") === "EQUAL" ? "EQUAL" : "LAST") as "LAST" | "EQUAL",
+  };
 }

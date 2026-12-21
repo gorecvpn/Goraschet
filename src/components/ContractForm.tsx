@@ -1,16 +1,27 @@
 "use client";
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { calcContract, generateSchedule, pickTariff, parseRub, formatRub, formatBp, type MarkupPeriodT, type MarkupBaseT } from "@/lib/money";
 import { parseDate, formatDate, addMonths, toISODate } from "@/lib/dates";
 import { MonthsPicker } from "./MonthsPicker";
+import { ClientPicker } from "./ClientPicker";
 
 type Opt = { id: string; name: string };
 export type TariffOpt = { id: string; name: string; minMonths: number; maxMonths: number; minDownBp: number; isDefault: boolean; active: boolean; markupBp: number; period: MarkupPeriodT; base: MarkupBaseT; allowOverride: boolean };
 type ProductOpt = { id: string; name: string; price: number; purchasePrice: number };
 
 export interface ContractFormProps {
-  action: (fd: FormData) => Promise<{ ok: true; redirect: string } | { ok: false; error: string }>;
+  action?: (fd: FormData) => Promise<{ ok: true; redirect: string } | { ok: false; error: string }>;
+  /**
+   * Офлайн-режим: вместо серверного действия вызывается этот обработчик,
+   * который ставит contract_create в офлайн-очередь. Возвращает id договора
+   * (локальный) либо текст ошибки.
+   */
+  onOfflineSubmit?: (fd: FormData) => Promise<{ ok: true; contractId: string } | { ok: false; error: string }>;
+  /** Офлайн: открыть общую форму «Новый клиент» (кнопка в шапке рисуется родителем). */
+  offlineMode?: boolean;
+  /** Офлайн: вызывается после успешного сохранения договора. */
+  onOfflineDone?: (contractId: string) => void;
   clients: (Opt & { phone: string })[];
   clientId?: string;
   tariffs: TariffOpt[];
@@ -41,9 +52,28 @@ export function ContractForm(p: ContractFormProps) {
     if (pending) return;
     setSubmitError(null);
     const fd = new FormData(e.currentTarget);
+    if (!String(fd.get("clientId") ?? "").trim()) {
+      setSubmitError("Выберите клиента");
+      return;
+    }
+    if (p.onOfflineSubmit) {
+      const offlineSubmit = p.onOfflineSubmit;
+      startTransition(async () => {
+        try {
+          const res = await offlineSubmit(fd);
+          if (!res.ok) { setSubmitError(res.error); return; }
+          p.onOfflineDone?.(res.contractId);
+        } catch (err) {
+          setSubmitError(err instanceof Error && err.message ? "Не удалось оформить договор: " + err.message : "Не удалось оформить договор.");
+        }
+      });
+      return;
+    }
+    if (!p.action) { setSubmitError("Не удалось оформить договор."); return; }
+    const action = p.action;
     startTransition(async () => {
       try {
-        const res = await p.action(fd);
+        const res = await action(fd);
         if (!res.ok) { setSubmitError(res.error); return; }
         router.replace(res.redirect, { scroll: true });
       } catch (err) {
@@ -62,6 +92,10 @@ export function ContractForm(p: ContractFormProps) {
   const [manual, setManual] = useState("");
   const [roundTo, setRoundTo] = useState(p.roundTo);
   const [mode, setMode] = useState<"LAST" | "EQUAL">("LAST");
+  const [clientSel, setClientSel] = useState(p.clientId ?? "");
+  useEffect(() => {
+    if (p.clientId) setClientSel(p.clientId);
+  }, [p.clientId]);
   const [start, setStart] = useState(p.today);
   const [first, setFirst] = useState(toISODate(addMonths(parseDate(p.today), 1)));
 
@@ -99,14 +133,7 @@ export function ContractForm(p: ContractFormProps) {
       <div className="space-y-4 lg:col-span-3">
         <section className="card space-y-3">
           <h2 className="font-semibold">Клиент и товар</h2>
-          {p.clientId ? <input type="hidden" name="clientId" value={p.clientId} /> : (
-            <label className="block"><span className="label">Клиент *</span>
-              <select name="clientId" required className="input" defaultValue="">
-                <option value="" disabled>Выберите клиента</option>
-                {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
-              </select>
-            </label>
-          )}
+          <ClientPicker clients={p.clients} value={clientSel} onChange={setClientSel} />
           {p.products.length > 0 && (
             <label className="block"><span className="label">Из каталога (необязательно)</span>
               <select className="input" defaultValue="" onChange={(e) => {

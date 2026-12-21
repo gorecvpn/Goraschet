@@ -393,6 +393,12 @@ export interface OfflineContractCreatePayload {
   purchaseCashboxId?: string;
   migratedPaid?: number;
   note?: string;
+  /** Наценка суммой (копейки), если задана вручную в форме договора */
+  markupOverride?: number;
+  /** Округление платежа, копейки (если отличается от настройки компании) */
+  roundTo?: number;
+  /** Остаток округления: в последний платёж / ровные платежи */
+  scheduleMode?: "LAST" | "EQUAL";
 }
 
 export interface OfflineCashboxTxPayload {
@@ -742,6 +748,9 @@ export function createOfflineContractCreateOp(input: {
   purchaseCashboxId?: string;
   migratedPaid?: number;
   note?: string;
+  markupOverride?: number | null;
+  roundTo?: number;
+  scheduleMode?: "LAST" | "EQUAL";
   createdAt?: string;
 }): Extract<OfflineQueueItem, { type: "contract_create" }> {
   const clientId = input.clientId.trim();
@@ -799,6 +808,11 @@ export function createOfflineContractCreateOp(input: {
         ? { migratedPaid: input.migratedPaid }
         : {}),
       ...(clean(input.note) ? { note: clean(input.note) } : {}),
+      ...(Number.isInteger(input.markupOverride) && (input.markupOverride ?? -1) >= 0
+        ? { markupOverride: input.markupOverride as number }
+        : {}),
+      ...(Number.isInteger(input.roundTo) && (input.roundTo ?? 0) >= 1 ? { roundTo: input.roundTo } : {}),
+      ...(input.scheduleMode === "EQUAL" ? { scheduleMode: "EQUAL" as const } : {}),
     },
     meta: {
       ...(input.clientName ? { clientName: input.clientName } : {}),
@@ -1306,6 +1320,7 @@ export function applyOfflineQueueToSnapshot(
     } else if (op.type === "contract_create") {
       if (!contracts.some((c) => c.id === op.payload.localId)) {
         const client = clients.find((c) => c.id === op.payload.clientId);
+        const opRoundTo = op.payload.roundTo ?? roundTo;
         const calc = calcContract({
           price: op.payload.price,
           downPayment: op.payload.downPayment,
@@ -1313,12 +1328,14 @@ export function applyOfflineQueueToSnapshot(
           markupBp: op.payload.markupBp,
           period: op.payload.markupPeriod ?? "TERM",
           base: op.payload.markupBase,
-          roundTo,
+          markupOverride: op.payload.markupOverride ?? null,
+          mode: op.payload.scheduleMode,
+          roundTo: opRoundTo,
         });
         const firstDueStr = op.payload.firstDueDate || addOneMonthIso(op.payload.startDate);
         const [fy, fm, fd] = firstDueStr.split("-").map(Number);
         const firstDueDateObj = new Date(Date.UTC(fy, (fm || 1) - 1, fd || 1));
-        const rawSchedule = generateSchedule(calc.financed, op.payload.months, firstDueDateObj, roundTo);
+        const rawSchedule = generateSchedule(calc.financed, op.payload.months, firstDueDateObj, opRoundTo);
         let migRem = Math.max(0, op.payload.migratedPaid ?? 0);
         const schedule: OfflineScheduleItem[] = rawSchedule.map((item) => {
           const d = item.dueDate;

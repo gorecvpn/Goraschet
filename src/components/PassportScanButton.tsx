@@ -60,7 +60,9 @@ function applyParsedToForm(btnEl: HTMLElement | null, parsed: ParsedRussianPassp
   return filled;
 }
 
-export function PassportScanButton() {
+const OFFLINE_HINT = "Распознавание паспорта доступно при подключении к интернету";
+
+export function PassportScanButton({ offline = false }: { offline?: boolean } = {}) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -142,7 +144,13 @@ export function PassportScanButton() {
         <button
           type="button"
           disabled={busy}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => {
+            if (offline) {
+              setStatus({ kind: "info", text: OFFLINE_HINT });
+              return;
+            }
+            inputRef.current?.click();
+          }}
           className="btn-sec btn-sm inline-flex shrink-0 items-center gap-1.5"
         >
           <svg

@@ -27,7 +27,7 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
   }
   const [client, clients, tariffs, cashboxes, investors, managers, products, suppliers, stages] = await Promise.all([
     clientId ? prisma.client.findFirst({ where: { id: clientId, ...clientScope(u) } }) : null,
-    clientId ? [] : prisma.client.findMany({ where: clientScope(u), orderBy: { fullName: "asc" }, select: { id: true, fullName: true, phone: true }, take: 2000 }),
+    prisma.client.findMany({ where: clientScope(u), orderBy: { fullName: "asc" }, select: { id: true, fullName: true, phone: true }, take: 2000 }),
     prisma.tariff.findMany({ where: { orgId: u.orgId, active: true }, orderBy: { minMonths: "asc" } }),
     prisma.cashbox.findMany({ where: cashboxScope(u), select: { id: true, name: true } }),
     finance ? prisma.investor.findMany({ where: { orgId: u.orgId, archived: false }, select: { id: true, name: true } }) : [],
@@ -52,7 +52,11 @@ export default async function NewContract({ searchParams }: { searchParams: Prom
       />
       <ContractForm
         action={createContractResultAction}
-        clients={clients.map((c) => ({ id: c.id, name: c.fullName, phone: c.phone }))}
+        clients={(() => {
+          const list = clients.map((c) => ({ id: c.id, name: c.fullName, phone: c.phone }));
+          if (client && !list.some((c) => c.id === client.id)) list.unshift({ id: client.id, name: client.fullName, phone: client.phone });
+          return list;
+        })()}
         clientId={client?.id}
         tariffs={tariffs}
         cashboxes={cashboxes}

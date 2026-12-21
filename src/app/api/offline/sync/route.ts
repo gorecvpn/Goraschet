@@ -112,6 +112,9 @@ const ContractCreateOpSchema = z.object({
     purchaseCashboxId: z.string().max(128).optional(),
     migratedPaid: z.number().int().min(0).optional(),
     note: z.string().max(1000).optional(),
+    markupOverride: z.number().int().min(0).optional(),
+    roundTo: z.number().int().min(1).max(100000).optional(),
+    scheduleMode: z.enum(["LAST", "EQUAL"]).optional(),
   }),
 });
 
@@ -446,7 +449,7 @@ export async function POST(req: Request) {
           }
         }
 
-        const roundTo = u.org.roundTo ?? 100;
+        const roundTo = op.payload.roundTo ?? u.org.roundTo ?? 100;
         const markupPeriod = op.payload.markupPeriod ?? "TERM";
         const calc = calcContract({
           price: op.payload.price,
@@ -455,6 +458,8 @@ export async function POST(req: Request) {
           markupBp: op.payload.markupBp,
           period: markupPeriod,
           base: op.payload.markupBase,
+          markupOverride: op.payload.markupOverride ?? null,
+          mode: op.payload.scheduleMode,
           roundTo,
         });
         const startDate = parseDate(op.payload.startDate);

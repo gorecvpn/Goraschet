@@ -1,18 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createOfflineClientCreateOp, createOfflineContractCreateOp } from "@/lib/offlineSyncPure";
+import { formatRub, parseRub } from "@/lib/money";
+import { Card } from "@/components/ui";
+import { ClientForm } from "@/components/ClientForm";
+import { ContractForm, type ContractFormProps } from "@/components/ContractForm";
 import {
-  addOneMonthIso,
-  createOfflineContractCreateOp,
-} from "@/lib/offlineSyncPure";
-import {
-  calcContract,
-  formatRub,
-  parsePercentBp,
-  parseRub,
-  type MarkupBaseT,
-  type MarkupPeriodT,
-} from "@/lib/money";
+  buildContractClientsFromSnapshot,
+  buildContractTariffsFromSnapshot,
+  buildManagerOptionsFromSnapshot,
+  offlineClientInputFromForm,
+  offlineContractInputFromForm,
+} from "@/lib/offlineViewAdapters";
 import { AppLink } from "@/components/AppNavigationContext";
 import { Badge, Money, PageHeader } from "@/components/ui";
 import { Avatar, ListCard, ListEmpty } from "@/components/lists/ListKit";
@@ -46,14 +46,12 @@ export function OfflineContractsTab({
   const {
     snapshot,
     enqueueOp,
-    showNotice,
     startPaymentFor,
     printContract,
     openClientDetail,
   } = ctx;
   const canManage = snapshot.permissions?.canManageContracts ?? true;
   const canFinance = snapshot.permissions?.canSeeFinance ?? false;
-  const isOwner = snapshot.permissions?.isOwner ?? false;
   const prefix = snapshot.org?.contractPrefix ?? "№";
   const roundTo = snapshot.org?.roundTo ?? 100;
   const today = todayLocalIso();
@@ -61,68 +59,11 @@ export function OfflineContractsTab({
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialContractId ?? null);
 
-  const [clientId, setClientId] = useState("");
-  const [productId, setProductId] = useState("");
-  const [productName, setProductName] = useState("");
-  const [productDetails, setProductDetails] = useState("");
-  const [priceStr, setPriceStr] = useState("");
-  const [purchasePriceStr, setPurchasePriceStr] = useState("");
-  const [downStr, setDownStr] = useState("0");
-  const [monthsStr, setMonthsStr] = useState("6");
-  const [markupStr, setMarkupStr] = useState(String((snapshot.org?.defaultMarkupBp ?? 1500) / 100));
-  const [markupBase, setMarkupBase] = useState<MarkupBaseT>("REMAINDER");
-  const [markupPeriod, setMarkupPeriod] = useState<MarkupPeriodT>("TERM");
-  const [tariffId, setTariffId] = useState("");
-  const [startDate, setStartDate] = useState(todayLocalIso());
-  const [firstDueDate, setFirstDueDate] = useState(addOneMonthIso(todayLocalIso()));
-  const [cashboxId, setCashboxId] = useState(snapshot.cashboxes[0]?.id ?? "");
-  const [managerId, setManagerId] = useState("");
-  const [investorId, setInvestorId] = useState("");
-  const [supplierId, setSupplierId] = useState("");
-  const [purchaseFromCash, setPurchaseFromCash] = useState(false);
-  const [purchaseCashboxId, setPurchaseCashboxId] = useState(snapshot.cashboxes[0]?.id ?? "");
-  const [migratedPaidStr, setMigratedPaidStr] = useState("");
-  const [note, setNote] = useState("");
-
-
-
-  function onSelectProduct(pid: string) {
-    setProductId(pid);
-    const prod = (snapshot.products ?? []).find((p) => p.id === pid);
-    if (prod) {
-      setProductName(prod.name);
-      setPriceStr(String(prod.price / 100));
-      if (prod.purchasePrice) setPurchasePriceStr(String(prod.purchasePrice / 100));
-      if (prod.description) setProductDetails(prod.description);
-    }
-  }
-
-  function onSelectTariff(tid: string) {
-    setTariffId(tid);
-    const t = (snapshot.tariffs ?? []).find((x) => x.id === tid);
-    if (t) {
-      setMarkupStr(String(t.markupBp / 100));
-      setMarkupBase(t.base);
-      setMarkupPeriod(t.period);
-    }
-  }
-
-  const preview = useMemo(() => {
-    const price = parseRub(priceStr);
-    const down = parseRub(downStr);
-    const months = Number(monthsStr);
-    const bp = parsePercentBp(markupStr);
-    if (!price || price <= 0 || !months || months < 1 || down >= price) return null;
-    return calcContract({
-      price,
-      downPayment: Math.max(0, down),
-      termMonths: months,
-      markupBp: Math.max(0, bp),
-      period: markupPeriod,
-      base: markupBase,
-      roundTo,
-    });
-  }, [priceStr, downStr, monthsStr, markupStr, markupBase, markupPeriod, roundTo]);
+  const [formClientId, setFormClientId] = useState<string | undefined>(undefined);
+  const [formPrefill, setFormPrefill] = useState<ContractFormProps["prefill"]>(undefined);
+  const [formKey, setFormKey] = useState(0);
+  const [creatingClient, setCreatingClient] = useState(false);
+  const [clientFormKey, setClientFormKey] = useState(0);
 
   useEffect(() => {
     setSelectedId(initialContractId ?? null);
@@ -132,75 +73,59 @@ export function OfflineContractsTab({
     if (!prefill) return;
     setSelectedId(null);
     setShowForm(true);
-    if (prefill.clientId) setClientId(prefill.clientId);
-    if (prefill.price) setPriceStr(prefill.price);
-    if (prefill.down) setDownStr(prefill.down);
-    if (prefill.months) setMonthsStr(prefill.months);
-    if (prefill.markup) setMarkupStr(prefill.markup);
-    if (prefill.markupBase) setMarkupBase(prefill.markupBase);
-    if (prefill.markupPeriod) setMarkupPeriod(prefill.markupPeriod);
+    setCreatingClient(false);
+    setFormClientId(prefill.clientId || undefined);
+    const rub = (v?: string) => {
+      if (!v) return undefined;
+      try { return parseRub(v); } catch { return undefined; }
+    };
+    const months = prefill.months ? parseInt(prefill.months, 10) : undefined;
+    const markupBp = prefill.markup ? Math.round((parseFloat(prefill.markup.replace(",", ".")) || 0) * 100) : undefined;
+    setFormPrefill({
+      price: rub(prefill.price),
+      downPayment: rub(prefill.down),
+      termMonths: months && months > 0 ? months : undefined,
+      markupBp: markupBp || undefined,
+    });
+    setFormKey((k) => k + 1);
     onPrefillConsumed();
     onClearInitial?.();
   }, [prefill, onPrefillConsumed, onClearInitial]);
+
+  async function handleOfflineContractCreate(fd: FormData) {
+    try {
+      const input = offlineContractInputFromForm(fd, snapshot);
+      const client = snapshot.clients.find((c) => c.id === input.clientId);
+      const box = input.cashboxId ? snapshot.cashboxes.find((b) => b.id === input.cashboxId) : undefined;
+      const op = createOfflineContractCreateOp({ ...input, clientName: client?.fullName, cashboxName: box?.name });
+      const ok = await enqueueOp(op, "Договор «" + input.productName.trim() + "» оформлен");
+      if (!ok) return { ok: false as const, error: "Не удалось сохранить договор" };
+      return { ok: true as const, contractId: op.payload.localId };
+    } catch (err) {
+      return { ok: false as const, error: err instanceof Error ? err.message : "Ошибка оформления договора" };
+    }
+  }
+
+  async function handleOfflineClientCreate(fd: FormData) {
+    const input = offlineClientInputFromForm(fd);
+    const op = createOfflineClientCreateOp(input);
+    const ok = await enqueueOp(op, "Клиент " + input.fullName.trim() + " добавлен");
+    if (ok) {
+      setFormClientId(op.payload.localId);
+      setCreatingClient(false);
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    return ok;
+  }
+
+  const contractClients = useMemo(() => buildContractClientsFromSnapshot(snapshot), [snapshot]);
+  const contractTariffs = useMemo(() => buildContractTariffsFromSnapshot(snapshot), [snapshot]);
+  const managers = useMemo(() => buildManagerOptionsFromSnapshot(snapshot), [snapshot]);
 
   const detail = useMemo(
     () => snapshot.contracts.find((c) => c.id === selectedId) ?? null,
     [snapshot.contracts, selectedId],
   );
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    try {
-      const price = parseRub(priceStr);
-      const downPayment = parseRub(downStr);
-      const purchasePrice = canFinance && purchasePriceStr.trim() ? parseRub(purchasePriceStr) : 0;
-      const migratedPaid = migratedPaidStr.trim() ? parseRub(migratedPaidStr) : 0;
-      const months = Number(monthsStr);
-      const markupBp = parsePercentBp(markupStr);
-      const client = snapshot.clients.find((c) => c.id === clientId);
-      const box = snapshot.cashboxes.find((b) => b.id === cashboxId);
-
-      const op = createOfflineContractCreateOp({
-        clientId,
-        clientName: client?.fullName,
-        productId: productId || undefined,
-        productName,
-        productDetails: productDetails || undefined,
-        price,
-        purchasePrice,
-        downPayment,
-        markupBp,
-        months,
-        markupBase,
-        markupPeriod,
-        tariffId: tariffId || undefined,
-        startDate,
-        firstDueDate,
-        cashboxId: downPayment > 0 ? cashboxId : undefined,
-        cashboxName: box?.name,
-        managerId: managerId || undefined,
-        investorId: isOwner ? investorId || undefined : undefined,
-        supplierId: canFinance ? supplierId || undefined : undefined,
-        purchaseFromCash: canFinance ? purchaseFromCash : false,
-        purchaseCashboxId: canFinance && purchaseFromCash ? purchaseCashboxId : undefined,
-        migratedPaid,
-        note: note || undefined,
-      });
-      const ok = await enqueueOp(op, `Договор «${productName.trim()}» оформлен`);
-      if (ok) {
-        setShowForm(false);
-        setProductId("");
-        setProductName("");
-        setProductDetails("");
-        setPriceStr("");
-        setPurchasePriceStr("");
-        setDownStr("0");
-        setNote("");
-      }
-    } catch (err) {
-      showNotice("err", err instanceof Error ? err.message : "Ошибка оформления договора");
-    }
-  }
 
   // ==================== CONTRACT DETAIL VIEW (/contracts/[id]) ====================
 
@@ -584,8 +509,90 @@ export function OfflineContractsTab({
       />
     );
   }
-
   // ==================== CONTRACTS LIST VIEW (/contracts) ====================
+  if (showForm && canManage) {
+    const selectedClient = formClientId ? snapshot.clients.find((c) => c.id === formClientId) ?? null : null;
+    return (
+      <div>
+        <div className={creatingClient ? "" : "hidden"}>
+          <div className="max-w-3xl">
+            <PageHeader
+              title="Новый клиент"
+              subtitle="После сохранения проверим клиента по общему чёрному списку."
+              actions={
+                <button type="button" onClick={() => setCreatingClient(false)} className="btn-sec">
+                  ← К договору
+                </button>
+              }
+            />
+            <Card>
+              <ClientForm
+                key={clientFormKey}
+                offlineMode
+                submit="Сохранить и оформить договор"
+                managers={managers}
+                onCancel={() => setCreatingClient(false)}
+                onOfflineSubmit={handleOfflineClientCreate}
+              />
+            </Card>
+          </div>
+        </div>
+        <div className={creatingClient ? "hidden" : ""}>
+          <PageHeader
+            title="Новый договор"
+            subtitle={selectedClient ? "Клиент: " + selectedClient.fullName : "Выберите клиента или создайте нового"}
+            actions={
+              <div className="flex flex-wrap gap-2">
+                {!selectedClient && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientFormKey((k) => k + 1);
+                      setCreatingClient(true);
+                      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="btn-sec"
+                  >
+                    + Новый клиент
+                  </button>
+                )}
+                <button type="button" onClick={() => { setShowForm(false); setCreatingClient(false); }} className="btn-sec">
+                  К списку
+                </button>
+              </div>
+            }
+          />
+          <ContractForm
+            key={formKey}
+            offlineMode
+            onOfflineSubmit={handleOfflineContractCreate}
+            onOfflineDone={(id) => {
+              setShowForm(false);
+              setCreatingClient(false);
+              setSelectedId(id);
+            }}
+            clients={contractClients}
+            clientId={formClientId}
+            tariffs={contractTariffs}
+            cashboxes={snapshot.cashboxes.map((b) => ({ id: b.id, name: b.name }))}
+            investors={canFinance ? (snapshot.investors ?? []).map((i) => ({ id: i.id, name: i.name })) : []}
+            suppliers={canFinance ? (snapshot.suppliers ?? []).map((s) => ({ id: s.id, name: s.name })) : []}
+            investorMode={snapshot.org?.investorMode}
+            managers={managers}
+            products={(snapshot.products ?? [])
+              .filter((x) => x.active)
+              .map((x) => ({ id: x.id, name: x.name, price: x.price, purchasePrice: x.purchasePrice ?? 0 }))}
+            finance={canFinance}
+            roundTo={roundTo}
+            today={today}
+            blacklistWarning={false}
+            prefill={formPrefill}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -595,230 +602,20 @@ export function OfflineContractsTab({
           canManage ? (
             <button
               type="button"
-              onClick={() => setShowForm((v) => !v)}
+              onClick={() => {
+                setFormClientId(undefined);
+                setFormPrefill(undefined);
+                setFormKey((k) => k + 1);
+                setCreatingClient(false);
+                setShowForm(true);
+              }}
               className="btn rounded-full px-4"
             >
-              {showForm ? "Скрыть" : "+ Договор"}
+              + Договор
             </button>
           ) : undefined
         }
       />
-
-      {showForm && (
-        <form onSubmit={onSubmit} className="card space-y-3">
-          <h2 className="text-base font-bold text-[#0d2118] dark:text-white">Новый договор мурабахи</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="label">Клиент *</span>
-              <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="input" required>
-                <option value="">Выберите клиента</option>
-                {snapshot.clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullName} ({formatPhoneRu(c.phone)})
-                  </option>
-                ))}
-              </select>
-            </label>
-            {(snapshot.products ?? []).length > 0 && (
-              <label className="block">
-                <span className="label">Товар со склада</span>
-                <select value={productId} onChange={(e) => onSelectProduct(e.target.value)} className="input">
-                  <option value="">Ввести вручную</option>
-                  {(snapshot.products ?? []).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {formatRub(p.price)}
-                      {p.stock != null ? ` (ост. ${p.stock})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="block">
-              <span className="label">Наименование товара *</span>
-              <input value={productName} onChange={(e) => setProductName(e.target.value)} className="input" placeholder="iPhone 15 Pro Max" required />
-            </label>
-            <label className="block">
-              <span className="label">Описание / IMEI / серийный номер</span>
-              <input value={productDetails} onChange={(e) => setProductDetails(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Цена продажи, ₽ *</span>
-              <input inputMode="decimal" value={priceStr} onChange={(e) => setPriceStr(e.target.value)} className="input" required />
-            </label>
-            {canFinance && (
-              <label className="block">
-                <span className="label">Закупочная цена, ₽</span>
-                <input inputMode="decimal" value={purchasePriceStr} onChange={(e) => setPurchasePriceStr(e.target.value)} className="input" />
-              </label>
-            )}
-            <label className="block">
-              <span className="label">Первый взнос, ₽</span>
-              <input inputMode="decimal" value={downStr} onChange={(e) => setDownStr(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Срок, мес. *</span>
-              <input type="number" min={1} max={120} value={monthsStr} onChange={(e) => setMonthsStr(e.target.value)} className="input" required />
-            </label>
-            {(snapshot.tariffs ?? []).length > 0 && (
-              <label className="block">
-                <span className="label">Тариф</span>
-                <select value={tariffId} onChange={(e) => onSelectTariff(e.target.value)} className="input">
-                  <option value="">Вручную</option>
-                  {(snapshot.tariffs ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.markupBp / 100}%)
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="block">
-              <span className="label">Наценка, %</span>
-              <input inputMode="decimal" value={markupStr} onChange={(e) => setMarkupStr(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">База наценки</span>
-              <select value={markupBase} onChange={(e) => setMarkupBase(e.target.value as MarkupBaseT)} className="input">
-                <option value="REMAINDER">На остаток (цена − взнос)</option>
-                <option value="PRICE">На полную цену</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">Период наценки</span>
-              <select value={markupPeriod} onChange={(e) => setMarkupPeriod(e.target.value as MarkupPeriodT)} className="input">
-                <option value="TERM">За весь срок</option>
-                <option value="MONTH">В месяц</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">Дата договора</span>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  setFirstDueDate(addOneMonthIso(e.target.value));
-                }}
-                className="input"
-              />
-            </label>
-            <label className="block">
-              <span className="label">Дата первого платежа</span>
-              <input type="date" value={firstDueDate} onChange={(e) => setFirstDueDate(e.target.value)} className="input" />
-            </label>
-            {snapshot.cashboxes.length > 0 && (
-              <label className="block">
-                <span className="label">Касса (первый взнос)</span>
-                <select value={cashboxId} onChange={(e) => setCashboxId(e.target.value)} className="input">
-                  {snapshot.cashboxes.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} ({formatRub(b.balance)})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {(snapshot.staff ?? []).length > 0 && (
-              <label className="block">
-                <span className="label">Менеджер</span>
-                <select value={managerId} onChange={(e) => setManagerId(e.target.value)} className="input">
-                  <option value="">По умолчанию</option>
-                  {(snapshot.staff ?? []).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {isOwner && (snapshot.investors ?? []).length > 0 && (
-              <label className="block">
-                <span className="label">Инвестор</span>
-                <select value={investorId} onChange={(e) => setInvestorId(e.target.value)} className="input">
-                  <option value="">Собственные средства</option>
-                  {(snapshot.investors ?? []).map((inv) => (
-                    <option key={inv.id} value={inv.id}>
-                      {inv.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {canFinance && (snapshot.suppliers ?? []).length > 0 && (
-              <label className="block">
-                <span className="label">Поставщик</span>
-                <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="input">
-                  <option value="">Без поставщика</option>
-                  {(snapshot.suppliers ?? []).map((sup) => (
-                    <option key={sup.id} value={sup.id}>
-                      {sup.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {canFinance && (
-              <div className="sm:col-span-2 flex flex-wrap items-center gap-3 rounded-2xl bg-[#f4fbf7] p-3 dark:bg-emerald-950/35">
-                <label className="flex items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={purchaseFromCash}
-                    onChange={(e) => setPurchaseFromCash(e.target.checked)}
-                  />
-                  Списать закупку из кассы
-                </label>
-                {purchaseFromCash && (
-                  <select value={purchaseCashboxId} onChange={(e) => setPurchaseCashboxId(e.target.value)} className="input w-auto text-xs">
-                    {snapshot.cashboxes.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            )}
-            <label className="block">
-              <span className="label">Уже оплачено (перенос из тетради), ₽</span>
-              <input inputMode="decimal" value={migratedPaidStr} onChange={(e) => setMigratedPaidStr(e.target.value)} className="input" placeholder="0" />
-            </label>
-            <label className="block sm:col-span-2">
-              <span className="label">Примечание</span>
-              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} className="input" />
-            </label>
-          </div>
-
-          {preview && (
-            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#ecfdf3] p-3 text-xs sm:grid-cols-4 dark:bg-emerald-950/45">
-              <div>
-                <div className="muted">Итого</div>
-                <div className="font-bold">{formatRub(preview.total)}</div>
-              </div>
-              <div>
-                <div className="muted">Наценка</div>
-                <div className="font-bold text-[#148f47] dark:text-emerald-300">{formatRub(preview.markup)}</div>
-              </div>
-              <div>
-                <div className="muted">К доплате</div>
-                <div className="font-bold">{formatRub(preview.financed)}</div>
-              </div>
-              <div>
-                <div className="muted">В месяц</div>
-                <div className="font-bold">{formatRub(preview.monthly)}</div>
-              </div>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowForm(false)} className="btn-sec rounded-full px-4">
-              Отмена
-            </button>
-            <button type="submit" className="btn rounded-full px-5">
-              Оформить договор
-            </button>
-          </div>
-        </form>
-      )}
 
       <ContractsList
         rows={contractRows}
