@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppNavigationContext";
 import { Money } from "@/components/ui";
 import type { WithdrawBreakdown } from "@/lib/stats";
 
@@ -33,9 +33,9 @@ export function WithdrawCard({
           <p className="muted mt-1 text-xs">{breakdown.summaryLine}</p>
         </div>
         {href && (
-          <Link href={href} className="btn-sec btn-sm rounded-full">
+          <AppLink href={href} className="btn-sec btn-sm rounded-full">
             Подробнее →
-          </Link>
+          </AppLink>
         )}
       </div>
 

@@ -14,21 +14,10 @@ import {
   type MarkupPeriodT,
 } from "@/lib/money";
 import { Badge, Money, PageHeader } from "@/components/ui";
-import {
-  Avatar,
-  FilterButton,
-  ListCard,
-  ListEmpty,
-  ListFooter,
-  Pill,
-  PillRow,
-  RowMenu,
-  SearchBox,
-  SortButton,
-  matchQuery,
-  rub,
-  type SheetItem,
-} from "@/components/lists/ListKit";
+import { Avatar, ListCard, ListEmpty } from "@/components/lists/ListKit";
+import { ContractsList } from "@/components/lists/ContractsList";
+import { ContractDetailView, ContractTabButton } from "@/components/details/ContractDetailView";
+import { buildContractRowsFromSnapshot } from "@/lib/offlineViewAdapters";
 import {
   CONTACT_TYPE_LABELS,
   daysDeltaLabel,
@@ -39,10 +28,6 @@ import {
   type OfflineContractPrefill,
   type OfflineViewCtx,
 } from "./offlineHelpers";
-
-type ContractTab = "ACTIVE" | "OVERDUE" | "CLOSED";
-type ContractSort = "new" | "debt" | "name" | "num";
-type DetailTab = "overview" | "schedule" | "payments" | "work";
 
 export function OfflineContractsTab({
   ctx,
@@ -68,19 +53,13 @@ export function OfflineContractsTab({
   const canManage = snapshot.permissions?.canManageContracts ?? true;
   const canFinance = snapshot.permissions?.canSeeFinance ?? false;
   const isOwner = snapshot.permissions?.isOwner ?? false;
-  const prefix = snapshot.org?.contractPrefix ?? "Д-";
+  const prefix = snapshot.org?.contractPrefix ?? "№";
   const roundTo = snapshot.org?.roundTo ?? 100;
   const today = todayLocalIso();
 
-  const [q, setQ] = useState("");
-  const [listTab, setListTab] = useState<ContractTab>("ACTIVE");
-  const [sort, setSort] = useState<ContractSort>("new");
-  const [onlyOverdueFilter, setOnlyOverdueFilter] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialContractId ?? null);
-  const [detailTab, setDetailTab] = useState<DetailTab>("overview");
 
-  // Full ContractForm.tsx field parity
   const [clientId, setClientId] = useState("");
   const [productId, setProductId] = useState("");
   const [productName, setProductName] = useState("");
@@ -104,28 +83,7 @@ export function OfflineContractsTab({
   const [migratedPaidStr, setMigratedPaidStr] = useState("");
   const [note, setNote] = useState("");
 
-  useEffect(() => {
-    if (initialContractId) {
-      setSelectedId(initialContractId);
-      setDetailTab("overview");
-      setShowForm(false);
-      onClearInitial?.();
-    }
-  }, [initialContractId, onClearInitial]);
 
-  useEffect(() => {
-    if (!prefill) return;
-    if (prefill.clientId) setClientId(prefill.clientId);
-    if (prefill.price !== undefined) setPriceStr(prefill.price);
-    if (prefill.down !== undefined) setDownStr(prefill.down);
-    if (prefill.months !== undefined) setMonthsStr(prefill.months);
-    if (prefill.markup !== undefined) setMarkupStr(prefill.markup);
-    if (prefill.markupBase) setMarkupBase(prefill.markupBase);
-    if (prefill.markupPeriod) setMarkupPeriod(prefill.markupPeriod);
-    setSelectedId(null);
-    setShowForm(true);
-    onPrefillConsumed();
-  }, [prefill, onPrefillConsumed]);
 
   function onSelectProduct(pid: string) {
     setProductId(pid);
@@ -165,40 +123,24 @@ export function OfflineContractsTab({
     });
   }, [priceStr, downStr, monthsStr, markupStr, markupBase, markupPeriod, roundTo]);
 
-  const counts = useMemo(
-    () => ({
-      ACTIVE: snapshot.contracts.filter((c) => c.status === "ACTIVE").length,
-      OVERDUE: snapshot.contracts.filter((c) => c.status === "ACTIVE" && c.isOverdue).length,
-      CLOSED: snapshot.contracts.filter((c) => c.status === "CLOSED").length,
-    }),
-    [snapshot.contracts],
-  );
+  useEffect(() => {
+    setSelectedId(initialContractId ?? null);
+  }, [initialContractId]);
 
-  const filtered = useMemo(() => {
-    return snapshot.contracts
-      .filter((c) => {
-        if (!matchQuery(q, [`${prefix}${c.number}`, String(c.number), c.clientName, c.productName, c.clientPhone])) {
-          return false;
-        }
-        if (listTab === "ACTIVE" && c.status !== "ACTIVE") return false;
-        if (listTab === "OVERDUE" && !(c.status === "ACTIVE" && c.isOverdue)) return false;
-        if (listTab === "CLOSED" && c.status !== "CLOSED") return false;
-        if (onlyOverdueFilter && !c.isOverdue) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        if (sort === "debt") return b.remainingAmount - a.remainingAmount;
-        if (sort === "name") return a.clientName.localeCompare(b.clientName, "ru");
-        if (sort === "num") return b.number - a.number;
-        return (b.startDate ?? "").localeCompare(a.startDate ?? "") || b.number - a.number;
-      });
-  }, [snapshot.contracts, q, prefix, listTab, onlyOverdueFilter, sort]);
-
-  const sumTotal = useMemo(() => filtered.reduce((s, c) => s + c.totalAmount, 0), [filtered]);
-  const sumRemaining = useMemo(
-    () => filtered.reduce((s, c) => s + (c.status === "ACTIVE" ? c.remainingAmount : 0), 0),
-    [filtered],
-  );
+  useEffect(() => {
+    if (!prefill) return;
+    setSelectedId(null);
+    setShowForm(true);
+    if (prefill.clientId) setClientId(prefill.clientId);
+    if (prefill.price) setPriceStr(prefill.price);
+    if (prefill.down) setDownStr(prefill.down);
+    if (prefill.months) setMonthsStr(prefill.months);
+    if (prefill.markup) setMarkupStr(prefill.markup);
+    if (prefill.markupBase) setMarkupBase(prefill.markupBase);
+    if (prefill.markupPeriod) setMarkupPeriod(prefill.markupPeriod);
+    onPrefillConsumed();
+    onClearInitial?.();
+  }, [prefill, onPrefillConsumed, onClearInitial]);
 
   const detail = useMemo(
     () => snapshot.contracts.find((c) => c.id === selectedId) ?? null,
@@ -260,173 +202,143 @@ export function OfflineContractsTab({
   }
 
   // ==================== CONTRACT DETAIL VIEW (/contracts/[id]) ====================
+
+  const contractRows = useMemo(
+    () => buildContractRowsFromSnapshot(snapshot),
+    [snapshot],
+  );
+
+  // ==================== CONTRACT DETAIL VIEW (/contracts/[id]) ====================
   if (detail) {
     const num = prefix + detail.number;
-    const paidPct =
-      detail.totalAmount > 0
-        ? Math.min(100, Math.round((detail.paidAmount * 100) / detail.totalAmount))
-        : 0;
     const schedule = detail.schedule ?? [];
-    const paidInstallments = schedule.filter((s) => s.paidAmount >= s.amount).length;
-    const overdueInstallments = schedule.filter((s) => s.dueDate < today && s.paidAmount < s.amount).length;
     const detailPayments = (snapshot.recentPayments ?? []).filter((p) => p.contractId === detail.id);
-    const detailContacts = (snapshot.contacts ?? []).filter((c) => c.contractId === detail.id);
-    const nextDelta = detail.nextDueDate ? daysDeltaLabel(detail.nextDueDate, today) : null;
+    const detailContacts = (snapshot.contacts ?? []).filter((cnt) => cnt.contractId === detail.id);
+    const paidPct =
+      detail.totalAmount > 0 ? Math.min(100, Math.round((detail.paidAmount * 100) / detail.totalAmount)) : 0;
     const lastEdited = lastEditedLabelFor(snapshot, "Contract", detail.id);
     const phoneDigits = detail.clientPhone.replace(/\D/g, "");
     const statusLabel =
-      detail.status === "ACTIVE" && detail.isOverdue
-        ? `Просрочка ${detail.daysOverdue} дн.`
-        : detail.status === "ACTIVE"
-          ? "Действует"
-          : "Закрыт";
-    const statusTone =
-      detail.status === "ACTIVE" && detail.isOverdue ? "red" : detail.status === "ACTIVE" ? "green" : "blue";
+      detail.status === "CLOSED"
+        ? "Закрыт"
+        : detail.status === "CANCELLED"
+          ? "Отменён"
+          : detail.isOverdue
+            ? "Просрочка"
+            : "Активен";
+    const statusTone: "green" | "red" | "blue" | "slate" =
+      detail.status === "CLOSED"
+        ? "blue"
+        : detail.status === "CANCELLED"
+          ? "slate"
+          : detail.isOverdue
+            ? "red"
+            : "green";
+    const paidInstallments = schedule.filter((s) => s.paidAmount >= s.amount).length;
+    const overdueInstallments = schedule.filter((s) => s.paidAmount < s.amount && s.dueDate < today).length;
+    const nextItem = schedule.find((s) => s.paidAmount < s.amount) ?? null;
+    const nextDelta = nextItem ? daysDeltaLabel(nextItem.dueDate, today) : null;
+    const canPay = snapshot.canTakePayments && detail.status === "ACTIVE";
 
-    const detailMenuItems: SheetItem[] = [
-      { label: "Карточка клиента", icon: "👤", onClick: () => openClientDetail(detail.clientId) },
-      { label: "Печать договора PDF", icon: "🖨", onClick: () => printContract(detail) },
-      { label: "Позвонить клиенту", href: "tel:+" + phoneDigits, external: true, icon: "✆", hint: formatPhoneRu(detail.clientPhone) },
-      { label: "Написать в WhatsApp", href: "https://wa.me/" + phoneDigits, external: true, icon: "💬" },
-    ];
+    const paymentFormNode = canPay ? (
+      <div className="space-y-3">
+        <p className="muted text-sm">
+          Остаток долга: <strong className="text-[#0d2118] dark:text-white">{formatRub(detail.remainingAmount)}</strong>
+        </p>
+        <button
+          type="button"
+          onClick={() =>
+            startPaymentFor(
+              detail.id,
+              detail.overdueAmount > 0 ? detail.overdueAmount : detail.nextDueAmount || detail.remainingAmount,
+            )
+          }
+          className="btn w-full rounded-full py-3"
+        >
+          Перейти к приёму оплаты
+        </button>
+      </div>
+    ) : undefined;
 
-    const tabs: { id: DetailTab; label: string; count?: number; icon: React.ReactNode }[] = [
-      {
-        id: "overview",
-        label: "Обзор",
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2.5 5 2 5 4.5a2.5 2.5 0 0 1-5 0M12 6v12" />
-          </svg>
-        ),
-      },
-      {
-        id: "schedule",
-        label: "График",
-        count: schedule.length,
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="3" y="4" width="18" height="18" rx="2" />
-            <path d="M16 2v4M8 2v4M3 10h18" />
-          </svg>
-        ),
-      },
-      {
-        id: "payments",
-        label: "Платежи",
-        count: detailPayments.length,
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="2" y="5" width="20" height="14" rx="2" />
-            <path d="M2 10h20" />
-          </svg>
-        ),
-      },
-      {
-        id: "work",
-        label: "Работа",
-        count: detailContacts.length > 0 ? detailContacts.length : undefined,
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.35 1.9.68 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.33 1.85.56 2.81.68A2 2 0 0 1 22 16.92Z" />
-          </svg>
-        ),
-      },
-    ];
+    const detailsNode = (
+      <div className="card space-y-2.5 text-sm">
+        <div className="flex justify-between gap-2">
+          <span className="muted">Товар</span>
+          <span className="font-semibold text-right">{detail.productName}</span>
+        </div>
+        {detail.productDetails && (
+          <div className="flex justify-between gap-2">
+            <span className="muted">Описание</span>
+            <span className="text-right">{detail.productDetails}</span>
+          </div>
+        )}
+        <div className="flex justify-between gap-2">
+          <span className="muted">Итого по договору</span>
+          <span className="font-semibold">{formatRub(detail.totalAmount)}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="muted">Оплачено</span>
+          <span className="font-semibold text-[#148f47] dark:text-emerald-400">{formatRub(detail.paidAmount)}</span>
+        </div>
+        {detail.startDate && (
+          <div className="flex justify-between gap-2">
+            <span className="muted">Дата договора</span>
+            <span>{formatIsoDateRu(detail.startDate)}</span>
+          </div>
+        )}
+        {detail.managerName && (
+          <div className="flex justify-between gap-2">
+            <span className="muted">Менеджер</span>
+            <span>{detail.managerName}</span>
+          </div>
+        )}
+        {detail.investorName && (
+          <div className="flex justify-between gap-2">
+            <span className="muted">Инвестор</span>
+            <span>{detail.investorName}</span>
+          </div>
+        )}
+        {detail.supplierName && (
+          <div className="flex justify-between gap-2">
+            <span className="muted">Поставщик</span>
+            <span>{detail.supplierName}</span>
+          </div>
+        )}
+        {detail.note && (
+          <div className="border-t border-[#0f2d1e]/[0.06] pt-2 dark:border-emerald-400/10">
+            <span className="muted block text-xs">Примечание</span>
+            <p className="mt-0.5">{detail.note}</p>
+          </div>
+        )}
+      </div>
+    );
 
     return (
-      <div className="space-y-4">
-        {/* Compact banking header matching ContractDetailView.tsx */}
-        <div className="flex items-start gap-2 sm:items-center sm:gap-3">
-          <button
-            type="button"
-            onClick={() => setSelectedId(null)}
-            aria-label="К списку договоров"
-            className="-ml-1.5 flex size-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-[#e6f3ec] hover:text-[#148f47] dark:text-emerald-200/70 dark:hover:bg-emerald-950/60"
-          >
-            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-bold tracking-tight text-[#0d2118] dark:text-white sm:text-xl">
-                {num}
-              </h1>
-              <Badge tone={statusTone}>{statusLabel}</Badge>
-            </div>
-            <p className="truncate text-xs text-slate-500 dark:text-emerald-100/60 sm:text-sm">
-              {detail.clientName} · {detail.productName}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => printContract(detail)}
-              className="btn-sec btn-sm rounded-full px-3"
-            >
-              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-                <path d="M14 2v6h6M12 18v-6M9 15l3 3 3-3" />
-              </svg>
-              <span>PDF</span>
-            </button>
-            {snapshot.canTakePayments && detail.status === "ACTIVE" && (
-              <button
-                type="button"
-                onClick={() => startPaymentFor(detail.id, detail.nextDueAmount || detail.remainingAmount)}
-                aria-label="Принять оплату"
-                className="flex size-10 items-center justify-center rounded-full bg-[#19b965] text-white shadow-sm transition hover:bg-[#149a53] active:scale-95"
-              >
-                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.9">
-                  <rect x="2" y="6" width="20" height="12" rx="2" />
-                  <circle cx="12" cy="12" r="2.5" />
-                  <path d="M6 12h.01M18 12h.01" />
-                </svg>
-              </button>
-            )}
-            <RowMenu
-              label={"Действия: " + num}
-              title={num + " · " + detail.clientName}
-              subtitle={detail.productName}
-              items={detailMenuItems}
-            />
-          </div>
-        </div>
-
-        {/* Horizontal underline tabs */}
-        <div className="-mx-4 overflow-x-auto border-b border-[#0f2d1e]/[0.08] px-4 sm:mx-0 sm:px-0 dark:border-emerald-400/12">
-          <div className="flex min-w-max gap-1">
-            {tabs.map((t) => {
-              const active = detailTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setDetailTab(t.id)}
-                  className={
-                    "flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition " +
-                    (active
-                      ? "border-[#19b965] text-[#0d2118] dark:text-white"
-                      : "border-transparent text-[#567164] hover:text-[#0d2118] dark:text-emerald-100/60 dark:hover:text-white")
-                  }
-                >
-                  <span className={active ? "text-[#148f47] dark:text-emerald-400" : "opacity-75"}>{t.icon}</span>
-                  <span>{t.label}</span>
-                  {t.count != null && (
-                    <span className="rounded-full bg-[#edf4f0] px-1.5 py-0.5 text-[11px] font-semibold text-[#567164] dark:bg-emerald-950/80 dark:text-emerald-200/75">
-                      {t.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* TAB: OVERVIEW */}
-        {detailTab === "overview" && (
+      <ContractDetailView
+        key={detail.id}
+        syncUrl={false}
+        onPrint={() => printContract(detail)}
+        contractId={detail.id}
+        contractNumber={num}
+        statusLabel={statusLabel}
+        statusTone={statusTone}
+        clientId={detail.clientId}
+        clientName={detail.clientName}
+        clientPhoneFormatted={formatPhoneRu(detail.clientPhone)}
+        clientPhoneRaw={phoneDigits}
+        waUrl={"https://wa.me/" + phoneDigits}
+        productName={detail.productName}
+        canPay={canPay}
+        canPayoff={false}
+        canCancel={false}
+        paymentsCount={detailPayments.length}
+        counts={{
+          schedule: schedule.length,
+          payments: detailPayments.length,
+          work: detailContacts.length,
+        }}
+        paymentForm={paymentFormNode}
+        overview={
           <div className="space-y-3.5">
             <section className="card overflow-hidden !p-0">
               <div className="p-4 sm:p-5">
@@ -524,13 +436,12 @@ export function OfflineContractsTab({
                   >
                     Принять оплату
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab("schedule")}
+                  <ContractTabButton
+                    to="schedule"
                     className="btn-sec rounded-full px-4 py-2.5"
                   >
                     График
-                  </button>
+                  </ContractTabButton>
                 </div>
               </section>
             )}
@@ -570,10 +481,8 @@ export function OfflineContractsTab({
               </div>
             </section>
           </div>
-        )}
-
-        {/* TAB: SCHEDULE */}
-        {detailTab === "schedule" && (
+        }
+        schedule={
           <ListCard>
             {schedule.length === 0 ? (
               <ListEmpty>График платежей отсутствует</ListEmpty>
@@ -610,10 +519,8 @@ export function OfflineContractsTab({
               </div>
             )}
           </ListCard>
-        )}
-
-        {/* TAB: PAYMENTS */}
-        {detailTab === "payments" && (
+        }
+        payments={
           <ListCard>
             {detailPayments.length === 0 ? (
               <ListEmpty>Платежей по этому договору пока нет</ListEmpty>
@@ -640,10 +547,8 @@ export function OfflineContractsTab({
               </div>
             )}
           </ListCard>
-        )}
-
-        {/* TAB: WORK */}
-        {detailTab === "work" && (
+        }
+        work={
           <ListCard>
             {detailContacts.length === 0 ? (
               <ListEmpty>Контактов по договору пока нет</ListEmpty>
@@ -669,8 +574,9 @@ export function OfflineContractsTab({
               </div>
             )}
           </ListCard>
-        )}
-      </div>
+        }
+        details={detailsNode}
+      />
     );
   }
 
@@ -679,7 +585,7 @@ export function OfflineContractsTab({
     <div className="space-y-4">
       <PageHeader
         title="Договоры"
-        subtitle={`${snapshot.contracts.length} в списке`}
+        subtitle={snapshot.contracts.length + " в списке"}
         actions={
           canManage ? (
             <button
@@ -909,119 +815,11 @@ export function OfflineContractsTab({
         </form>
       )}
 
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <SearchBox value={q} onChange={setQ} placeholder="№ договора, клиент, товар" />
-          <FilterButton
-            active={onlyOverdueFilter}
-            onClick={() => setOnlyOverdueFilter((v) => !v)}
-            label="Только с просрочкой"
-          />
-          <SortButton
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "new", label: "Сначала новые" },
-              { value: "debt", label: "По остатку долга" },
-              { value: "num", label: "По номеру" },
-              { value: "name", label: "По клиенту" },
-            ]}
-          />
-        </div>
-
-        <PillRow>
-          <Pill active={listTab === "ACTIVE"} onClick={() => setListTab("ACTIVE")} count={counts.ACTIVE}>
-            Действующие
-          </Pill>
-          <Pill active={listTab === "OVERDUE"} onClick={() => setListTab("OVERDUE")} count={counts.OVERDUE}>
-            С просрочкой
-          </Pill>
-          <Pill active={listTab === "CLOSED"} onClick={() => setListTab("CLOSED")} count={counts.CLOSED}>
-            Закрытые
-          </Pill>
-        </PillRow>
-
-        <ListCard>
-          {filtered.length === 0 ? (
-            <ListEmpty>Договоров не найдено</ListEmpty>
-          ) : (
-            <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
-              {filtered.map((c) => {
-                const late = c.status === "ACTIVE" && c.isOverdue;
-                const pct =
-                  c.totalAmount > 0 ? Math.min(100, Math.round((c.paidAmount * 100) / c.totalAmount)) : 0;
-                const num = prefix + c.number;
-                const items: SheetItem[] = [
-                  { label: "Открыть договор", icon: "📄", onClick: () => { setSelectedId(c.id); setDetailTab("overview"); } },
-                  ...(snapshot.canTakePayments && c.status === "ACTIVE"
-                    ? [{ label: "Принять оплату", icon: "₽", onClick: () => startPaymentFor(c.id, c.nextDueAmount || c.remainingAmount) }]
-                    : []),
-                  { label: "Карточка клиента", icon: "👤", onClick: () => openClientDetail(c.clientId) },
-                  { label: "Печать PDF", icon: "🖨", onClick: () => printContract(c) },
-                ];
-                return (
-                  <div key={c.id} className="flex items-center">
-                    <button
-                      type="button"
-                      onClick={() => { setSelectedId(c.id); setDetailTab("overview"); }}
-                      className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 text-left transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
-                    >
-                      <Avatar name={c.clientName} tone={late ? "red" : "default"} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">
-                          {c.clientName}
-                        </span>
-                        <span className="muted mt-0.5 block truncate text-sm">
-                          <span className="font-medium text-[#148f47] dark:text-emerald-400">{num}</span> · {c.productName}
-                          {c.nextDueDate && c.status === "ACTIVE" ? ` · след. ${formatIsoDateRu(c.nextDueDate)}` : ""}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-right">
-                        <span
-                          className={
-                            "block text-[15px] font-semibold tabular-nums " +
-                            (late ? "text-rose-600 dark:text-rose-400" : "text-[#0d2118] dark:text-white")
-                          }
-                        >
-                          {rub(c.status === "ACTIVE" ? c.remainingAmount : c.totalAmount)}
-                        </span>
-                        <span className="mt-0.5 flex items-center justify-end gap-1.5 text-xs">
-                          {late ? (
-                            <span className="text-rose-500 dark:text-rose-400">просрочка {c.daysOverdue} дн.</span>
-                          ) : c.status === "ACTIVE" ? (
-                            <>
-                              <span className="h-1 w-10 overflow-hidden rounded-full bg-[#e6f3ec] dark:bg-emerald-950/70">
-                                <span className="block h-full rounded-full bg-[#21a038]" style={{ width: pct + "%" }} />
-                              </span>
-                              <span className="muted">{pct}%</span>
-                            </>
-                          ) : (
-                            <span className="muted">закрыт</span>
-                          )}
-                        </span>
-                      </span>
-                    </button>
-                    <RowMenu
-                      label={"Действия: " + num}
-                      title={num + " · " + c.clientName}
-                      subtitle={c.productName}
-                      items={items}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <ListFooter
-            left={
-              <>
-                Всего: {filtered.length} · сумма договоров {rub(sumTotal)}
-              </>
-            }
-            right={<>Остаток: {rub(sumRemaining)}</>}
-          />
-        </ListCard>
-      </div>
+      <ContractsList
+        rows={contractRows}
+        canPay={snapshot.canTakePayments}
+        boardHref="/contracts"
+      />
     </div>
   );
 }

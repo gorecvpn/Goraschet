@@ -6,75 +6,61 @@ import {
   createOfflinePaymentOp,
 } from "@/lib/offlineSyncPure";
 import { formatRub, parseRub } from "@/lib/money";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Card } from "@/components/ui";
+import { ListCard, ListEmpty, SearchBox } from "@/components/lists/ListKit";
+import { PaymentsList } from "@/components/lists/PaymentsList";
+import { PaymentsCalendar } from "@/components/PaymentsCalendar";
 import {
-  Avatar,
-  FilterButton,
-  ListCard,
-  ListEmpty,
-  ListFooter,
-  Pill,
-  PillRow,
-  RowMenu,
-  SearchBox,
-  SortButton,
-  matchQuery,
-  rub,
-  type SheetItem,
-} from "@/components/lists/ListKit";
+  buildCalendarItemsFromSnapshot,
+  buildPaymentRowsFromSnapshot,
+} from "@/lib/offlineViewAdapters";
 import {
   CASH_TX_LABELS,
-  MONTHS_RU_SHORT,
   formatIsoDateRu,
-  lastEditedLabelFor,
   todayLocalIso,
   type OfflineViewCtx,
 } from "./offlineHelpers";
 
-type PayKind = "ALL" | "REGULAR" | "DOWN_PAYMENT" | "EARLY_PAYOFF";
-type PaySort = "new" | "old" | "sum" | "name";
 type PayView = "table" | "calendar";
-
-function kindLabelRu(kind: string): string {
-  if (kind === "DOWN_PAYMENT") return "первый взнос";
-  if (kind === "EARLY_PAYOFF") return "досрочное";
-  return "платёж";
-}
 
 export function OfflinePaymentsTab({
   ctx,
   preselectedContractId,
   preselectedAmount,
   forceOpenForm,
+  initialView,
+  initialCalMonth,
   onPreselectConsumed,
 }: {
   ctx: OfflineViewCtx;
   preselectedContractId: string | null;
   preselectedAmount: number | null;
   forceOpenForm?: boolean;
+  initialView?: PayView;
+  initialCalMonth?: string;
   onPreselectConsumed: () => void;
 }) {
-  const {
-    snapshot,
-    enqueueOp,
-    showNotice,
-    downloadCsv,
-    openContractDetail,
-    openClientDetail,
-  } = ctx;
-  const prefix = snapshot.org?.contractPrefix ?? "Д-";
+  const { snapshot, enqueueOp, showNotice, downloadCsv } = ctx;
+  const prefix = snapshot.org?.contractPrefix ?? "№";
   const today = todayLocalIso();
   const monthStart = today.slice(0, 8) + "01";
 
   const [showForm, setShowForm] = useState(Boolean(forceOpenForm || preselectedContractId));
-  const [view, setView] = useState<PayView>("table");
-  const [q, setQ] = useState("");
-  const [kind, setKind] = useState<PayKind>("ALL");
-  const [sort, setSort] = useState<PaySort>("new");
-  const [showFilters, setShowFilters] = useState(false);
+  const [view, setView] = useState<PayView>(initialView ?? "table");
   const [fromDate, setFromDate] = useState(monthStart);
   const [toDate, setToDate] = useState(today);
   const [cashboxFilter, setCashboxFilter] = useState("");
+  const [calMonth, setCalMonth] = useState(initialCalMonth ?? today.slice(0, 7));
+
+  useEffect(() => {
+    if (initialView) setView(initialView);
+  }, [initialView]);
+
+  useEffect(() => {
+    if (initialCalMonth && /^\d{4}-\d{2}$/.test(initialCalMonth)) {
+      setCalMonth(initialCalMonth);
+    }
+  }, [initialCalMonth]);
 
   // Payment form state
   const [contractId, setContractId] = useState(preselectedContractId ?? "");
@@ -84,9 +70,6 @@ export function OfflinePaymentsTab({
   );
   const [paidAt, setPaidAt] = useState(today);
   const [comment, setComment] = useState("");
-
-  // Calendar month state
-  const [calMonth, setCalMonth] = useState(today.slice(0, 7));
 
   const activeContracts = useMemo(
     () => snapshot.contracts.filter((c) => c.status === "ACTIVE"),
@@ -130,7 +113,7 @@ export function OfflinePaymentsTab({
       });
       const ok = await enqueueOp(
         op,
-        `Оплата ${formatRub(amount)} по договору ${prefix}${selectedContract?.number ?? ""} сохранена`,
+        "Оплата " + formatRub(amount) + " по договору " + prefix + (selectedContract?.number ?? "") + " сохранена",
       );
       if (ok) {
         setAmountStr("");
@@ -142,79 +125,88 @@ export function OfflinePaymentsTab({
     }
   }
 
-  const periodFiltered = useMemo(() => {
-    return (snapshot.recentPayments ?? []).filter((p) => {
-      if (fromDate && p.date < fromDate) return false;
-      if (toDate && p.date > toDate) return false;
-      if (cashboxFilter && p.cashboxId !== cashboxFilter) return false;
-      return matchQuery(q, [p.clientName, `${prefix}${p.contractNumber}`, String(p.contractNumber), p.cashboxName ?? ""]);
-    });
-  }, [snapshot.recentPayments, fromDate, toDate, cashboxFilter, q, prefix]);
-
-  const counts = useMemo(
-    () => ({
-      ALL: periodFiltered.length,
-      REGULAR: periodFiltered.filter((r) => r.kind === "REGULAR").length,
-      DOWN_PAYMENT: periodFiltered.filter((r) => r.kind === "DOWN_PAYMENT").length,
-      EARLY_PAYOFF: periodFiltered.filter((r) => r.kind === "EARLY_PAYOFF").length,
-    }),
-    [periodFiltered],
+  const rows = useMemo(
+    () => buildPaymentRowsFromSnapshot(snapshot, { from: fromDate, to: toDate, cashboxId: cashboxFilter || undefined }),
+    [snapshot, fromDate, toDate, cashboxFilter],
   );
 
-  const rows = useMemo(() => {
-    const f = kind === "ALL" ? periodFiltered : periodFiltered.filter((r) => r.kind === kind);
-    return [...f].sort((a, b) => {
-      if (sort === "old") return a.date.localeCompare(b.date);
-      if (sort === "sum") return b.amount - a.amount;
-      if (sort === "name") return a.clientName.localeCompare(b.clientName, "ru");
-      return b.date.localeCompare(a.date);
-    });
-  }, [periodFiltered, kind, sort]);
+  const [calYear, calMonthNum] = calMonth.split("-").map((x) => parseInt(x, 10));
+  const calItems = useMemo(
+    () => buildCalendarItemsFromSnapshot(snapshot, calMonth),
+    [snapshot, calMonth],
+  );
 
-  const total = useMemo(() => rows.reduce((s, r) => s + r.amount, 0), [rows]);
+  const viewSwitch = (
+    <div className="inline-flex rounded-full bg-[#e6f3ec] p-0.5 text-xs font-medium dark:bg-emerald-950/70">
+      <button
+        type="button"
+        onClick={() => setView("table")}
+        className={
+          "rounded-full px-3 py-1 transition " +
+          (view === "table"
+            ? "bg-white text-[#0d2118] shadow-sm dark:bg-emerald-900 dark:text-white"
+            : "text-[#4a6658] hover:text-[#0d2118] dark:text-emerald-200/70")
+        }
+      >
+        Таблица
+      </button>
+      <button
+        type="button"
+        onClick={() => setView("calendar")}
+        className={
+          "rounded-full px-3 py-1 transition " +
+          (view === "calendar"
+            ? "bg-white text-[#0d2118] shadow-sm dark:bg-emerald-900 dark:text-white"
+            : "text-[#4a6658] hover:text-[#0d2118] dark:text-emerald-200/70")
+        }
+      >
+        Календарь
+      </button>
+    </div>
+  );
 
-  // Calendar data for calMonth
-  const calendarDays = useMemo(() => {
-    const [y, m] = calMonth.split("-").map(Number);
-    const first = new Date(Date.UTC(y, m - 1, 1));
-    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const startOffset = (first.getUTCDay() + 6) % 7; // Mon=0
-    const byDate = new Map<string, { sum: number; count: number }>();
-    for (const p of snapshot.recentPayments ?? []) {
-      if (p.date.slice(0, 7) !== calMonth) continue;
-      const cur = byDate.get(p.date) ?? { sum: 0, count: 0 };
-      cur.sum += p.amount;
-      cur.count += 1;
-      byDate.set(p.date, cur);
-    }
-    const cells: ({ day: number; iso: string; sum: number; count: number } | null)[] = [];
-    for (let i = 0; i < startOffset; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${calMonth}-${String(d).padStart(2, "0")}`;
-      const stat = byDate.get(iso) ?? { sum: 0, count: 0 };
-      cells.push({ day: d, iso, sum: stat.sum, count: stat.count });
-    }
-    return cells;
-  }, [calMonth, snapshot.recentPayments]);
-
-  const shiftCalMonth = (delta: number) => {
-    const [y, m] = calMonth.split("-").map(Number);
-    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-    setCalMonth(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
-  };
-
-  const tabs: [PayKind, string][] = [
-    ["ALL", "Все"],
-    ["REGULAR", "Очередные"],
-    ["DOWN_PAYMENT", "Первый взнос"],
-    ["EARLY_PAYOFF", "Досрочные"],
-  ];
+  const filtersNode = (
+    <div className="grid gap-2 sm:grid-cols-4">
+      <label className="block">
+        <span className="label">С</span>
+        <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="input" />
+      </label>
+      <label className="block">
+        <span className="label">По</span>
+        <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="input" />
+      </label>
+      <label className="block">
+        <span className="label">Касса</span>
+        <select value={cashboxFilter} onChange={(e) => setCashboxFilter(e.target.value)} className="input">
+          <option value="">Все кассы</option>
+          {snapshot.cashboxes.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex items-end">
+        <button
+          type="button"
+          onClick={() => {
+            setFromDate(monthStart);
+            setToDate(today);
+            setCashboxFilter("");
+          }}
+          className="btn-sec w-full"
+        >
+          Сбросить
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Оплаты"
-        subtitle={`${formatIsoDateRu(fromDate)} — ${formatIsoDateRu(toDate)}`}
+        subtitle={formatIsoDateRu(fromDate) + " — " + formatIsoDateRu(toDate)}
         actions={
           <>
             {snapshot.canTakePayments && (
@@ -237,7 +229,6 @@ export function OfflinePaymentsTab({
         }
       />
 
-      {/* Payment submit form */}
       {showForm && snapshot.canTakePayments && (
         <form onSubmit={onSubmit} className="card space-y-3">
           <h2 className="text-base font-bold text-[#0d2118] dark:text-white">Приём оплаты</h2>
@@ -339,204 +330,27 @@ export function OfflinePaymentsTab({
         </form>
       )}
 
-      {/* Search + Filter + Sort */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <SearchBox value={q} onChange={setQ} placeholder="Клиент, № договора, касса" />
-          <FilterButton active={showFilters} onClick={() => setShowFilters((v) => !v)} label="Период и касса" />
-          <SortButton
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "new", label: "Сначала новые" },
-              { value: "old", label: "Сначала старые" },
-              { value: "sum", label: "По сумме" },
-              { value: "name", label: "По клиенту" },
-            ]}
-          />
-        </div>
-
-        {showFilters && (
-          <div className="card grid gap-2 !p-3 sm:grid-cols-3">
-            <label className="block">
-              <span className="label">С даты</span>
-              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">По дату</span>
-              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className="label">Касса</span>
-              <select value={cashboxFilter} onChange={(e) => setCashboxFilter(e.target.value)} className="input">
-                <option value="">Все кассы</option>
-                {snapshot.cashboxes.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-
-        {/* Filter pills + Таблица | Календарь segmented toggle */}
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <PillRow>
-              {tabs.map(([k, l]) => (
-                <Pill key={k} active={kind === k} onClick={() => setKind(k)} count={counts[k]}>
-                  {l}
-                </Pill>
-              ))}
-            </PillRow>
-          </div>
-          <div className="inline-flex shrink-0 rounded-full bg-[#e6f3ec] p-1 text-xs font-semibold dark:bg-emerald-950/70">
-            <button
-              type="button"
-              onClick={() => setView("table")}
-              className={
-                "rounded-full px-3 py-1 transition " +
-                (view === "table"
-                  ? "bg-white text-[#0d2118] shadow-sm dark:bg-[#193026] dark:text-white"
-                  : "text-[#567164] dark:text-emerald-100/65")
-              }
-            >
-              Таблица
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("calendar")}
-              className={
-                "rounded-full px-3 py-1 transition " +
-                (view === "calendar"
-                  ? "bg-white text-[#0d2118] shadow-sm dark:bg-[#193026] dark:text-white"
-                  : "text-[#567164] dark:text-emerald-100/65")
-              }
-            >
-              Календарь
-            </button>
-          </div>
-        </div>
-
-        {/* Table View */}
-        {view === "table" ? (
-          <ListCard>
-            {rows.length === 0 ? (
-              <ListEmpty>Оплат за период нет</ListEmpty>
-            ) : (
-              <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
-                {rows.map((p) => {
-                  const contract = contractById.get(p.contractId);
-                  const lastEdited = lastEditedLabelFor(snapshot, "Payment", p.id);
-                  const num = prefix + p.contractNumber;
-                  const items: SheetItem[] = [
-                    { label: "Открыть договор " + num, icon: "📄", onClick: () => openContractDetail(p.contractId) },
-                    ...(contract
-                      ? [{ label: "Карточка клиента", icon: "👤", onClick: () => openClientDetail(contract.clientId) }]
-                      : []),
-                  ];
-                  return (
-                    <div key={p.id} className="flex items-center">
-                      <button
-                        type="button"
-                        onClick={() => openContractDetail(p.contractId)}
-                        className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 text-left transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
-                      >
-                        <Avatar name={p.clientName} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5">
-                            <span className="truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">
-                              {p.clientName}
-                            </span>
-                            {p.id.startsWith("local-") && (
-                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                В очереди
-                              </span>
-                            )}
-                          </span>
-                          <span className="muted mt-0.5 block truncate text-sm">
-                            <span className="font-medium text-[#148f47] dark:text-emerald-400">{num}</span> ·{" "}
-                            {formatIsoDateRu(p.date)}
-                            {p.cashboxName ? " · " + p.cashboxName : ""}
-                          </span>
-                          {lastEdited && (
-                            <span className="mt-0.5 block truncate text-[11px] text-[#567164] dark:text-emerald-200/55">
-                              {lastEdited}
-                            </span>
-                          )}
-                        </span>
-                        <span className="shrink-0 text-right">
-                          <span className="block text-[15px] font-semibold tabular-nums text-[#148f47] dark:text-emerald-400">
-                            +{rub(p.amount)}
-                          </span>
-                          <span className="muted block text-xs">{kindLabelRu(p.kind)}</span>
-                        </span>
-                      </button>
-                      <RowMenu
-                        label={"Действия: оплата " + p.clientName}
-                        title={p.clientName}
-                        subtitle={`${num} · ${formatIsoDateRu(p.date)} · ${rub(p.amount)}`}
-                        items={items}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            <ListFooter
-              left={<>Всего: {rows.length} оплат</>}
-              right={<span className="text-[#148f47] dark:text-emerald-300">{rub(total)}</span>}
+      {view === "calendar" ? (
+        <div className="space-y-3">
+          <div className="flex justify-end">{viewSwitch}</div>
+          <Card>
+            <PaymentsCalendar
+              year={calYear}
+              month={calMonthNum}
+              todayIso={today}
+              items={calItems}
+              canPay={snapshot.canTakePayments}
             />
-          </ListCard>
-        ) : (
-          /* Calendar View */
-          <div className="card space-y-3">
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={() => shiftCalMonth(-1)} className="btn-sec btn-sm rounded-full px-3">
-                ←
-              </button>
-              <div className="text-sm font-bold capitalize text-[#0d2118] dark:text-white">
-                {MONTHS_RU_SHORT[parseInt(calMonth.slice(5, 7), 10) - 1]} {calMonth.slice(0, 4)}
-              </div>
-              <button type="button" onClick={() => shiftCalMonth(1)} className="btn-sec btn-sm rounded-full px-3">
-                →
-              </button>
-            </div>
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[#567164]">
-              {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => (
-                <div key={d} className="py-1">
-                  {d}
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {calendarDays.map((cell, i) =>
-                cell ? (
-                  <div
-                    key={cell.iso}
-                    className={
-                      "min-h-[52px] rounded-xl border p-1.5 text-left transition " +
-                      (cell.sum > 0
-                        ? "border-emerald-200 bg-[#ecfdf3] dark:border-emerald-800/60 dark:bg-emerald-950/45"
-                        : "border-[#0f2d1e]/[0.06] bg-white/60 dark:border-emerald-400/10 dark:bg-[#0d1914]/40")
-                    }
-                  >
-                    <div className="text-[11px] font-semibold text-[#0d2118] dark:text-white">{cell.day}</div>
-                    {cell.sum > 0 && (
-                      <div className="mt-0.5 truncate text-[10px] font-bold text-[#148f47] dark:text-emerald-300">
-                        +{Math.round(cell.sum / 100).toLocaleString("ru-RU")}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div key={"empty-" + i} />
-                ),
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+          </Card>
+        </div>
+      ) : (
+        <PaymentsList
+          rows={rows}
+          filters={filtersNode}
+          viewSwitch={viewSwitch}
+          periodNote={formatIsoDateRu(fromDate) + " — " + formatIsoDateRu(toDate)}
+        />
+      )}
     </div>
   );
 }
@@ -721,3 +535,4 @@ export function OfflineJournalTab({ ctx }: { ctx: OfflineViewCtx }) {
     </div>
   );
 }
+

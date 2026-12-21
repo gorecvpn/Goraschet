@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/AppNavigationContext";
 import { formatRub } from "@/lib/money";
 
 export interface CalendarScheduleItem {
@@ -74,18 +74,18 @@ export function PaymentsCalendar({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Link href={"/payments?view=calendar&month=" + prevMonth} className="btn-sec btn-sm rounded-xl">
+          <AppLink href={"/payments?view=calendar&month=" + prevMonth} className="btn-sec btn-sm rounded-xl">
             ←
-          </Link>
+          </AppLink>
           <h2 className="min-w-36 text-center text-base font-bold text-[#0d2118] dark:text-white">
             {MONTHS_FULL[month - 1]} {year}
           </h2>
-          <Link href={"/payments?view=calendar&month=" + nextMonth} className="btn-sec btn-sm rounded-xl">
+          <AppLink href={"/payments?view=calendar&month=" + nextMonth} className="btn-sec btn-sm rounded-xl">
             →
-          </Link>
-          <Link href={"/payments?view=calendar&month=" + todayMonth} className="btn-sec btn-sm rounded-xl">
+          </AppLink>
+          <AppLink href={"/payments?view=calendar&month=" + todayMonth} className="btn-sec btn-sm rounded-xl">
             Сегодня
-          </Link>
+          </AppLink>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="flex items-center gap-1.5">
@@ -218,13 +218,13 @@ export function PaymentsCalendar({
                 return (
                   <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
                     <div className="min-w-0">
-                      <Link href={"/clients/" + it.clientId} className="font-semibold hover:text-[#148f47]">
+                      <AppLink href={"/clients/" + it.clientId} className="font-semibold hover:text-[#148f47]">
                         {it.clientName}
-                      </Link>
+                      </AppLink>
                       <div className="muted text-xs">
-                        <Link href={"/contracts/" + it.contractId} className="link">
+                        <AppLink href={"/contracts/" + it.contractId} className="link">
                           {it.contractNumber}
-                        </Link>{" "}
+                        </AppLink>{" "}
                         · {it.productName}
                       </div>
                     </div>
@@ -244,9 +244,9 @@ export function PaymentsCalendar({
                         )}
                       </div>
                       {!paid && canPay && (
-                        <Link href={"/payments/new?contractId=" + it.contractId} className="btn btn-sm rounded-xl">
+                        <AppLink href={"/payments/new?contractId=" + it.contractId} className="btn btn-sm rounded-xl">
                           Принять
-                        </Link>
+                        </AppLink>
                       )}
                     </div>
                   </li>

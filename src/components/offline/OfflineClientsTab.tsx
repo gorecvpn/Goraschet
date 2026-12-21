@@ -1,26 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createOfflineClientCreateOp, createOfflineClientUpdateOp, type OfflineClient } from "@/lib/offlineSyncPure";
+import { createOfflineClientCreateOp, createOfflineClientUpdateOp } from "@/lib/offlineSyncPure";
 import { formatRub } from "@/lib/money";
 import { Badge, Money, PageHeader } from "@/components/ui";
-import {
-  Avatar,
-  FilterButton,
-  ListCard,
-  ListEmpty,
-  ListFooter,
-  Pill,
-  PillRow,
-  PillSelect,
-  RowMenu,
-  SearchBox,
-  SortButton,
-  dealsWord,
-  matchQuery,
-  rub,
-  type SheetItem,
-} from "@/components/lists/ListKit";
+import { ListCard, ListEmpty } from "@/components/lists/ListKit";
+import { ClientsList } from "@/components/lists/ClientsList";
+import { ClientDetailView } from "@/components/details/ClientDetailView";
+import { buildClientRowsFromSnapshot } from "@/lib/offlineViewAdapters";
 import {
   CONTACT_TYPE_LABELS,
   calcAgeYears,
@@ -31,11 +18,6 @@ import {
   todayLocalIso,
   type OfflineViewCtx,
 } from "./offlineHelpers";
-
-type ClientTab = "all" | "active" | "black";
-type ClientSort = "debt" | "name" | "new";
-type ClientRoleFilter = "all" | "buyer" | "guarantor";
-type DetailTab = "overview" | "contracts" | "payments" | "work" | "data";
 
 function pluralContractsDat(n: number): string {
   const m10 = n % 10;
@@ -59,44 +41,29 @@ export function OfflineClientsTab({
     snapshot,
     enqueueOp,
     showNotice,
-    startPaymentFor,
     openContractDetail,
     openContractWithPrefill,
-    downloadCsv,
   } = ctx;
   const canManage = snapshot.permissions?.canManageContracts ?? false;
-  const prefix = snapshot.org?.contractPrefix ?? "Д-";
+  const prefix = snapshot.org?.contractPrefix ?? "№";
   const staff = snapshot.staff ?? [];
   const today = todayLocalIso();
 
-  const [query, setQuery] = useState("");
-  const [listTab, setListTab] = useState<ClientTab>("all");
-  const [roleFilter, setRoleFilter] = useState<ClientRoleFilter>("all");
-  const [sort, setSort] = useState<ClientSort>("debt");
-  const [onlyLate, setOnlyLate] = useState(false);
-
   const [showCreate, setShowCreate] = useState(Boolean(initialCreate));
   const [selectedId, setSelectedId] = useState<string | null>(initialClientId ?? null);
-  const [detailTab, setDetailTab] = useState<DetailTab>("overview");
 
   useEffect(() => {
-    if (initialClientId) {
-      setSelectedId(initialClientId);
-      setDetailTab("overview");
-      setShowCreate(false);
-      onClearInitial?.();
-    }
-  }, [initialClientId, onClearInitial]);
+    setSelectedId(initialClientId ?? null);
+  }, [initialClientId]);
 
   useEffect(() => {
     if (initialCreate) {
-      setSelectedId(null);
       setShowCreate(true);
+      setSelectedId(null);
       onClearInitial?.();
     }
   }, [initialCreate, onClearInitial]);
 
-  // Create form state
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [phone2, setPhone2] = useState("");
@@ -132,7 +99,7 @@ export function OfflineClientsTab({
       if (d) s.add(d);
     }
     return s;
-  }, [snapshot.blacklist]);
+  }, [snapshot]);
 
   const enriched = useMemo(() => {
     const byClient = new Map<string, typeof snapshot.contracts>();
@@ -162,45 +129,14 @@ export function OfflineClientsTab({
     });
   }, [snapshot.clients, snapshot.contracts, blacklistPhones]);
 
-  const counts = useMemo(
-    () => ({
-      all: enriched.length,
-      active: enriched.filter((r) => r.activeCount > 0).length,
-      black: enriched.filter((r) => r.blacklisted).length,
-    }),
-    [enriched],
-  );
-
-  const filtered = useMemo(() => {
-    return enriched
-      .filter((r) => {
-        if (!matchQuery(query, [r.client.fullName, r.client.phone, r.phoneFmt, r.client.address ?? ""])) {
-          return false;
-        }
-        if (listTab === "black") return r.blacklisted;
-        if (listTab === "active" && r.activeCount === 0) return false;
-        if (onlyLate && r.overdue <= 0) return false;
-        if (roleFilter === "buyer" && r.dealsCount === 0) return false;
-        if (roleFilter === "guarantor" && !r.hasGuarantor) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        if (sort === "name") return a.client.fullName.localeCompare(b.client.fullName, "ru");
-        if (sort === "new") return (b.client.createdAt ?? "").localeCompare(a.client.createdAt ?? "");
-        return b.remaining - a.remaining || a.client.fullName.localeCompare(b.client.fullName, "ru");
-      });
-  }, [enriched, query, listTab, onlyLate, roleFilter, sort]);
-
-  const sumRemaining = useMemo(() => filtered.reduce((s, r) => s + r.remaining, 0), [filtered]);
-
   const selectedEntry = useMemo(
     () => enriched.find((r) => r.client.id === selectedId) ?? null,
     [enriched, selectedId],
   );
 
-  const openClient = (cl: OfflineClient) => {
-    setSelectedId(cl.id);
-    setDetailTab("overview");
+  useEffect(() => {
+    if (!selectedEntry) return;
+    const cl = selectedEntry.client;
     setEFullName(cl.fullName);
     setEPhone(cl.phone);
     setEPhone2(cl.phone2 ?? "");
@@ -211,7 +147,7 @@ export function OfflineClientsTab({
     setEGuarantor(cl.guarantor ?? "");
     setEManagerId(cl.managerId ?? "");
     setENote(cl.note ?? "");
-  };
+  }, [selectedEntry]);
 
   useEffect(() => {
     if (selectedEntry) {
@@ -303,6 +239,12 @@ export function OfflineClientsTab({
     }
   };
 
+
+  const clientRows = useMemo(
+    () => buildClientRowsFromSnapshot(snapshot, typeof window !== "undefined" ? window.location.origin : ""),
+    [snapshot],
+  );
+
   // ==================== CLIENT DETAIL VIEW (/clients/[id]) ====================
   if (selectedEntry) {
     const cl = selectedEntry.client;
@@ -316,7 +258,6 @@ export function OfflineClientsTab({
     const phoneDigits = cl.phone.replace(/\D/g, "");
     const lastEdited = lastEditedLabelFor(snapshot, "Client", cl.id);
 
-    // Next payment across active contracts
     let nextDue: { dueDate: string; amount: number; contractId: string } | null = null;
     for (const c of activeContracts) {
       if (c.nextDueDate && c.nextDueAmount > 0) {
@@ -327,7 +268,6 @@ export function OfflineClientsTab({
     }
     const nextDelta = nextDue ? daysDeltaLabel(nextDue.dueDate, today) : null;
 
-    // Payment discipline calculation
     let onTimeCount = 0;
     const lateCount = 0;
     let unpaidCount = 0;
@@ -344,185 +284,44 @@ export function OfflineClientsTab({
     const dueTotal = onTimeCount + lateCount + unpaidCount;
     const onTimePct = dueTotal > 0 ? Math.round((onTimeCount * 100) / dueTotal) : null;
     const gradeLabel =
-      onTimePct == null ? "новый" : onTimePct >= 90 ? "надёжный" : onTimePct >= 70 ? "средний" : "риск";
-    const gradeTone =
-      onTimePct == null ? "slate" : onTimePct >= 90 ? "green" : onTimePct >= 70 ? "amber" : "red";
+      onTimePct === null ? "Новый" : onTimePct >= 90 ? "Отличный" : onTimePct >= 70 ? "Хороший" : "Рисковый";
+    const gradeTone: "green" | "blue" | "amber" | "red" =
+      onTimePct === null ? "blue" : onTimePct >= 90 ? "green" : onTimePct >= 70 ? "amber" : "red";
 
-    const firstPayableContract = activeContracts[0] ?? null;
-
-    const detailMenuItems: SheetItem[] = [
-      ...(canManage
-        ? [
-            {
-              label: "Новый договор",
-              icon: "+",
-              onClick: () => openContractWithPrefill({ clientId: cl.id }),
-            },
-          ]
-        : []),
-      {
-        label: "Позвонить",
-        href: "tel:+" + phoneDigits,
-        external: true,
-        hint: selectedEntry.phoneFmt,
-        icon: "✆",
-      },
-      {
-        label: "Написать в WhatsApp",
-        href: "https://wa.me/" + phoneDigits,
-        external: true,
-        icon: "💬",
-      },
-    ];
-
-    const tabs: { id: DetailTab; label: string; count?: number; icon: React.ReactNode }[] = [
-      {
-        id: "overview",
-        label: "Обзор",
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2.5 5 2 5 4.5a2.5 2.5 0 0 1-5 0M12 6v12" />
-          </svg>
-        ),
-      },
-      {
-        id: "contracts",
-        label: "Договоры",
-        count: contracts.length,
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-            <path d="M14 2v6h6M8 13h8M8 17h5" />
-          </svg>
-        ),
-      },
-      {
-        id: "payments",
-        label: "Платежи",
-        count: payments.length,
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="2" y="5" width="20" height="14" rx="2" />
-            <path d="M2 10h20" />
-          </svg>
-        ),
-      },
-      {
-        id: "work",
-        label: "Работа",
-        count: contacts.length > 0 ? contacts.length : undefined,
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.35 1.9.68 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.33 1.85.56 2.81.68A2 2 0 0 1 22 16.92Z" />
-          </svg>
-        ),
-      },
-      {
-        id: "data",
-        label: "Данные",
-        icon: (
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 20a8 8 0 0 1 16 0" />
-          </svg>
-        ),
-      },
-    ];
+    const cabinetUrl =
+      (typeof window !== "undefined" ? window.location.origin : "https://goraschet.ru") + "/clients/" + cl.id;
+    const waGreetingUrl = "https://wa.me/" + phoneDigits;
+    const firstActiveId = activeContracts[0]?.id ?? null;
+    const payHref =
+      snapshot.canTakePayments && firstActiveId
+        ? "/payments/new?contractId=" + firstActiveId
+        : null;
+    const blacklistHref =
+      "/blacklist?fullName=" + encodeURIComponent(cl.fullName) + "&phone=" + encodeURIComponent(cl.phone);
 
     return (
-      <div className="space-y-4">
-        {/* Compact banking header matching ClientDetailView.tsx */}
-        <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
-          <button
-            type="button"
-            onClick={() => setSelectedId(null)}
-            aria-label="К списку клиентов"
-            className="-ml-1.5 flex size-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-[#e6f3ec] hover:text-[#148f47] dark:text-emerald-200/70 dark:hover:bg-emerald-950/60"
-          >
-            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <Avatar name={cl.fullName} tone={selectedEntry.blacklisted ? "red" : "default"} />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h1 className="truncate text-lg font-bold tracking-tight text-[#0d2118] dark:text-white sm:text-xl">
-                {cl.fullName}
-              </h1>
-              {selectedEntry.blacklisted && (
-                <span className="inline-flex shrink-0 items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300">
-                  В ЧС
-                </span>
-              )}
-            </div>
-            <p className="truncate text-xs text-slate-500 dark:text-emerald-100/60 sm:text-sm">
-              <a href={"tel:+" + phoneDigits} className="hover:text-[#148f47] dark:hover:text-emerald-300">
-                {selectedEntry.phoneFmt}
-              </a>
-              {age != null ? ` · ${age} лет` : ""}
-            </p>
-            <p className="truncate text-xs text-slate-400 dark:text-emerald-100/45">
-              клиент с {formatIsoDateRu(cl.createdAt)}
-              {cl.managerName ? ` · ${cl.managerName}` : ""}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {snapshot.canTakePayments && firstPayableContract && (
-              <button
-                type="button"
-                onClick={() => startPaymentFor(firstPayableContract.id, nextDue?.amount ?? firstPayableContract.nextDueAmount)}
-                aria-label="Принять оплату"
-                className="flex size-10 items-center justify-center rounded-full bg-[#19b965] text-white shadow-sm transition hover:bg-[#149a53] active:scale-95"
-              >
-                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.9">
-                  <rect x="2" y="6" width="20" height="12" rx="2" />
-                  <circle cx="12" cy="12" r="2.5" />
-                  <path d="M6 12h.01M18 12h.01" />
-                </svg>
-              </button>
-            )}
-            <RowMenu
-              label={"Действия: " + cl.fullName}
-              title={cl.fullName}
-              subtitle={selectedEntry.phoneFmt}
-              items={detailMenuItems}
-            />
-          </div>
-        </div>
-
-        {/* Horizontal underline tabs */}
-        <div className="-mx-4 overflow-x-auto border-b border-[#0f2d1e]/[0.08] px-4 sm:mx-0 sm:px-0 dark:border-emerald-400/12">
-          <div className="flex min-w-max gap-1">
-            {tabs.map((t) => {
-              const active = detailTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setDetailTab(t.id)}
-                  className={
-                    "flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition " +
-                    (active
-                      ? "border-[#19b965] text-[#0d2118] dark:text-white"
-                      : "border-transparent text-[#567164] hover:text-[#0d2118] dark:text-emerald-100/60 dark:hover:text-white")
-                  }
-                >
-                  <span className={active ? "text-[#148f47] dark:text-emerald-400" : "opacity-75"}>{t.icon}</span>
-                  <span>{t.label}</span>
-                  {t.count != null && (
-                    <span className="rounded-full bg-[#edf4f0] px-1.5 py-0.5 text-[11px] font-semibold text-[#567164] dark:bg-emerald-950/80 dark:text-emerald-200/75">
-                      {t.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* TAB: OVERVIEW */}
-        {detailTab === "overview" && (
+      <ClientDetailView
+        key={cl.id}
+        syncUrl={false}
+        clientId={cl.id}
+        fullName={cl.fullName}
+        phoneFormatted={formatPhoneRu(cl.phone)}
+        phoneRaw={phoneDigits}
+        age={age}
+        createdLabel={cl.createdAt ? formatIsoDateRu(cl.createdAt) : "—"}
+        managerName={cl.managerName ?? null}
+        blacklisted={selectedEntry.blacklisted}
+        cabinetUrl={cabinetUrl}
+        waGreetingUrl={waGreetingUrl}
+        payHref={payHref}
+        canManage={canManage}
+        blacklistHref={blacklistHref}
+        counts={{
+          contracts: contracts.length,
+          payments: payments.length,
+          work: contacts.length,
+        }}
+        overview={
           <div className="space-y-3.5">
             {/* Unified summary card */}
             <section className="card overflow-hidden !p-0">
@@ -724,10 +523,8 @@ export function OfflineClientsTab({
               </div>
             </section>
           </div>
-        )}
-
-        {/* TAB: CONTRACTS */}
-        {detailTab === "contracts" && (
+        }
+        contracts={
           <ListCard>
             {contracts.length === 0 ? (
               <ListEmpty>Договоров пока нет</ListEmpty>
@@ -759,10 +556,8 @@ export function OfflineClientsTab({
               ))
             )}
           </ListCard>
-        )}
-
-        {/* TAB: PAYMENTS */}
-        {detailTab === "payments" && (
+        }
+        payments={
           <ListCard>
             {payments.length === 0 ? (
               <ListEmpty>Платежей пока нет</ListEmpty>
@@ -790,10 +585,8 @@ export function OfflineClientsTab({
               </div>
             )}
           </ListCard>
-        )}
-
-        {/* TAB: WORK (CONTACT LOGS) */}
-        {detailTab === "work" && (
+        }
+        work={
           <ListCard>
             {contacts.length === 0 ? (
               <ListEmpty>Контактов по этому клиенту пока нет</ListEmpty>
@@ -819,10 +612,8 @@ export function OfflineClientsTab({
               </div>
             )}
           </ListCard>
-        )}
-
-        {/* TAB: DATA (EDIT FORM) */}
-        {detailTab === "data" && (
+        }
+        data={
           <form onSubmit={handleUpdate} className="card space-y-3">
             <h2 className="text-base font-bold text-[#0d2118] dark:text-white">Редактирование клиента</h2>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -882,8 +673,8 @@ export function OfflineClientsTab({
               </button>
             </div>
           </form>
-        )}
-      </div>
+        }
+      />
     );
   }
 
@@ -892,7 +683,7 @@ export function OfflineClientsTab({
     <div className="space-y-4">
       <PageHeader
         title="Клиенты"
-        subtitle={`${snapshot.clients.length} в списке`}
+        subtitle={snapshot.clients.length + " в списке"}
         actions={
           canManage ? (
             <button
@@ -987,115 +778,14 @@ export function OfflineClientsTab({
         </form>
       )}
 
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <SearchBox value={query} onChange={setQuery} placeholder="Имя, телефон, адрес" />
-          <FilterButton active={onlyLate} onClick={() => setOnlyLate((v) => !v)} label="Только с просрочкой" />
-          <SortButton
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "debt", label: "По остатку долга" },
-              { value: "name", label: "По имени" },
-              { value: "new", label: "Сначала новые" },
-            ]}
-          />
-        </div>
-
-        <PillRow>
-          <Pill active={listTab === "all"} onClick={() => setListTab("all")} count={counts.all}>
-            Все
-          </Pill>
-          <Pill active={listTab === "active"} onClick={() => setListTab("active")} count={counts.active}>
-            Активные
-          </Pill>
-          <Pill active={listTab === "black"} onClick={() => setListTab("black")} count={counts.black}>
-            Чёрный список
-          </Pill>
-          <PillSelect
-            value={roleFilter}
-            onChange={setRoleFilter}
-            options={[
-              { value: "all", label: "Все роли" },
-              { value: "buyer", label: "Покупатели" },
-              { value: "guarantor", label: "Поручители" },
-            ]}
-          />
-        </PillRow>
-
-        <ListCard>
-          {filtered.length === 0 ? (
-            <ListEmpty>Клиентов не найдено</ListEmpty>
-          ) : (
-            <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
-              {filtered.map((r) => {
-                const phoneDigits = r.client.phone.replace(/\D/g, "");
-                const items: SheetItem[] = [
-                  { label: "Открыть карточку", icon: "👤", onClick: () => openClient(r.client) },
-                  ...(canManage
-                    ? [{ label: "Новый договор", icon: "📄", onClick: () => openContractWithPrefill({ clientId: r.client.id }) }]
-                    : []),
-                  { label: "Позвонить", href: "tel:+" + phoneDigits, external: true, icon: "✆", hint: r.phoneFmt },
-                  { label: "Написать в WhatsApp", href: "https://wa.me/" + phoneDigits, external: true, icon: "💬" },
-                ];
-                return (
-                  <div key={r.client.id} className="flex items-center">
-                    <button
-                      type="button"
-                      onClick={() => openClient(r.client)}
-                      className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 text-left transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
-                    >
-                      <Avatar name={r.client.fullName} tone={r.blacklisted ? "red" : "default"} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">
-                          {r.client.fullName}
-                        </span>
-                        <span className="muted mt-0.5 block truncate text-sm">
-                          {r.phoneFmt} · {dealsWord(r.dealsCount)}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-right">
-                        <span
-                          className={
-                            "block text-[15px] font-semibold tabular-nums " +
-                            (r.overdue > 0 ? "text-rose-600 dark:text-rose-400" : "text-[#0d2118] dark:text-white")
-                          }
-                        >
-                          {rub(r.remaining)}
-                        </span>
-                        <span className="muted block text-xs">
-                          {r.overdue > 0 ? "просрочка" : "долг"}
-                        </span>
-                      </span>
-                    </button>
-                    <RowMenu
-                      label={"Действия: " + r.client.fullName}
-                      title={r.client.fullName}
-                      subtitle={r.phoneFmt}
-                      items={items}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <ListFooter
-            left={
-              <span className="flex items-center gap-3">
-                <span>Всего: {filtered.length}</span>
-                <button
-                  type="button"
-                  onClick={() => downloadCsv("clients")}
-                  className="font-semibold text-[#148f47] hover:underline dark:text-emerald-300"
-                >
-                  Скачать CSV
-                </button>
-              </span>
-            }
-            right={<>Остаток: {rub(sumRemaining)}</>}
-          />
-        </ListCard>
-      </div>
+      <ClientsList
+        rows={clientRows}
+        canManage={canManage}
+        canBlacklist={Boolean(snapshot.permissions?.blacklistEnabled)}
+        removeFromBlacklist={async () => {
+          showNotice("err", "Удаление из чёрного списка доступно при подключении к серверу");
+        }}
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { isInterceptableHref, useAppNavigate } from "@/components/AppNavigationContext";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import {
@@ -176,6 +177,7 @@ const ROW_TOUCH =
 
 export function ListRowLink({ href, className = "", children, onClick, ...rest }: ComponentProps<typeof Link> & { href: string }) {
   const router = useRouter();
+  const appNav = useAppNavigate();
   const [pending, startTransition] = useTransition();
   return (
     <Link
@@ -189,6 +191,10 @@ export function ListRowLink({ href, className = "", children, onClick, ...rest }
         if (e.defaultPrevented) return;
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
+        if (appNav && isInterceptableHref(href)) {
+          appNav(href);
+          return;
+        }
         if (pending) return;
         startTransition(() => {
           router.push(href);
@@ -247,6 +253,7 @@ export function RowMenu({
   const router = useRouter();
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const appNav = useAppNavigate();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties | null>(null);
 
@@ -402,7 +409,11 @@ export function RowMenu({
                           }
                           e.preventDefault();
                           setOpen(false);
-                          router.push(href);
+                          if (appNav && isInterceptableHref(href)) {
+                            appNav(href);
+                          } else {
+                            router.push(href);
+                          }
                         }}
                       >
                         {inner}

@@ -223,8 +223,8 @@ describe("A-to-Z offline optimistic queue projection", () => {
 describe("service worker v9 offline resilience & immediate activation", () => {
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
   it("uses timeouts, RSC handling and expanded cached cabinet pages", () => {
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v9"');
-    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v9"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v10"');
+    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v10"');
     expect(sw).toContain("AbortController");
     expect(sw).toContain('req.headers.get("RSC")');
     expect(sw).toContain("CLEAR_PAGES_CACHE");
@@ -279,16 +279,20 @@ describe("service worker v9 offline resilience & immediate activation", () => {
     expect(offPageSrc).not.toContain("🔔");
     expect(clientsSrc).toContain('className="input"');
     expect(clientsSrc).toContain('className="label"');
-    expect(offPageSrc).toContain("Поиск клиентов, договоров, разделов и действий");
+    expect(offPageSrc).toContain("<CommandPalette");
+    expect(fs.readFileSync(path.join(ROOT, "src/components/CommandPalette.tsx"), "utf8")).toContain("Поиск клиентов, договоров, разделов и действий");
     expect(offPageSrc).toContain("NavIcon");
     expect(offPageSrc).toContain("M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9");
-    expect(calcSrc).toContain("На остаток (цена − взнос)");
-    expect(calcSrc).toContain("На полную цену");
-    expect(calcSrc).toContain("За весь срок");
+    expect(calcSrc).toContain("<Calculator");
+    const sharedCalcSrc = fs.readFileSync(path.join(ROOT, "src/components/Calculator.tsx"), "utf8");
+    expect(sharedCalcSrc).toContain("sber-banner");
+    expect(sharedCalcSrc).toContain("Оформить договор с этим расчётом");
     const dashSrc = fs.readFileSync(path.join(ROOT, "src/components/offline/OfflineDashboardTab.tsx"), "utf8");
-    expect(dashSrc).toContain("sber-banner");
-    expect(dashSrc).toContain("sber-pastel-");
-    expect(dashSrc).toContain("BarChart");
-    expect(dashSrc).toContain("ForecastChart");
+    expect(dashSrc).toContain("<DashboardView");
+    const sharedDashSrc = fs.readFileSync(path.join(ROOT, "src/components/views/DashboardView.tsx"), "utf8");
+    expect(sharedDashSrc).toContain("sber-banner");
+    expect(sharedDashSrc).toContain("BarChart");
+    expect(sharedDashSrc).toContain("ForecastChart");
+    expect(sharedDashSrc).toContain('accent="mint"');
   });
 });

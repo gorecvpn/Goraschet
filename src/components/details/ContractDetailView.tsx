@@ -49,6 +49,8 @@ const VALID_TABS = new Set<ContractTabId>(["overview", "schedule", "payments", "
 
 export function ContractDetailView({
   initialTab,
+  syncUrl = true,
+  onPrint,
   contractId,
   contractNumber,
   statusLabel,
@@ -72,6 +74,8 @@ export function ContractDetailView({
   details,
 }: {
   initialTab?: string;
+  syncUrl?: boolean;
+  onPrint?: () => void;
   contractId: string;
   contractNumber: string;
   statusLabel: string;
@@ -103,7 +107,7 @@ export function ContractDetailView({
 
   const setTab = (next: ContractTabId) => {
     setTabState(next);
-    if (typeof window !== "undefined") {
+    if (syncUrl && typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (next === "overview") url.searchParams.delete("tab");
       else url.searchParams.set("tab", next);
@@ -165,7 +169,7 @@ export function ContractDetailView({
     },
     {
       label: "Печать договора",
-      href: "/contracts/" + contractId + "/print",
+      ...(onPrint ? { onClick: onPrint } : { href: "/contracts/" + contractId + "/print" }),
       icon: (
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9">
           <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
@@ -315,18 +319,34 @@ export function ContractDetailView({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <a
-              href={"/api/contracts/" + contractId + "/pdf"}
-              aria-label="Скачать PDF договора"
-              title="Скачать PDF договора"
-              className="flex h-11 items-center gap-1.5 rounded-2xl border border-[#0f2d1e]/10 bg-white px-3 text-xs font-semibold text-[#0d2118] shadow-sm touch-manipulation transition hover:bg-[#f4fbf7] hover:text-[#148f47] dark:border-emerald-400/20 dark:bg-emerald-950/40 dark:text-emerald-100 dark:hover:bg-emerald-950/70"
-            >
-              <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-                <path d="M14 2v6h6M12 18v-6M9 15l3 3 3-3" />
-              </svg>
-              <span>PDF</span>
-            </a>
+            {onPrint ? (
+              <button
+                type="button"
+                onClick={onPrint}
+                aria-label="Скачать PDF договора"
+                title="Скачать PDF договора"
+                className="flex h-11 cursor-pointer items-center gap-1.5 rounded-2xl border border-[#0f2d1e]/10 bg-white px-3 text-xs font-semibold text-[#0d2118] shadow-sm touch-manipulation transition hover:bg-[#f4fbf7] hover:text-[#148f47] dark:border-emerald-400/20 dark:bg-emerald-950/40 dark:text-emerald-100 dark:hover:bg-emerald-950/70"
+              >
+                <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                  <path d="M14 2v6h6M12 18v-6M9 15l3 3 3-3" />
+                </svg>
+                <span>PDF</span>
+              </button>
+            ) : (
+              <a
+                href={"/api/contracts/" + contractId + "/pdf"}
+                aria-label="Скачать PDF договора"
+                title="Скачать PDF договора"
+                className="flex h-11 items-center gap-1.5 rounded-2xl border border-[#0f2d1e]/10 bg-white px-3 text-xs font-semibold text-[#0d2118] shadow-sm touch-manipulation transition hover:bg-[#f4fbf7] hover:text-[#148f47] dark:border-emerald-400/20 dark:bg-emerald-950/40 dark:text-emerald-100 dark:hover:bg-emerald-950/70"
+              >
+                <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                  <path d="M14 2v6h6M12 18v-6M9 15l3 3 3-3" />
+                </svg>
+                <span>PDF</span>
+              </a>
+            )}
             {canPay && (
               <button
                 type="button"

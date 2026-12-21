@@ -1,0 +1,459 @@
+// Чистые адаптеры данных OfflineSnapshot -> пропсы единых онлайн/офлайн компонентов.
+import type { OfflineSnapshot, OfflineContract } from "./offlineSyncPure";
+import type { DashboardViewProps, DashboardRiskyDebtor, DashboardDueTodayItem } from "../components/views/DashboardView";
+import type { ClientRow } from "../components/lists/ClientsList";
+import type { ContractRow } from "../components/lists/ContractsList";
+import type { PaymentRow } from "../components/lists/PaymentsList";
+import type { CalendarScheduleItem } from "../components/PaymentsCalendar";
+import type { DebtorRow } from "../components/lists/DebtorsList";
+import { availableToWithdrawBreakdown } from "./stats";
+import { riskScore } from "./debtors";
+import { PAYMENT_KIND_LABEL, CONTRACT_STATUS_LABEL } from "./contracts";
+import { formatPhone, normalizePhone } from "./normalize";
+const MONTHS_RU_SHORT = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+function monthLabelRu(key: string): string {
+  const m = parseInt(key.slice(5, 7), 10);
+  if (!Number.isFinite(m) || m < 1 || m > 12) return key;
+  return MONTHS_RU_SHORT[m - 1] + " " + key.slice(2, 4);
+}
+function formatIsoDateRu(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const parts = iso.slice(0, 10).split("-");
+  if (parts.length !== 3) return iso;
+  return parts[2] + "." + parts[1] + "." + parts[0];
+}
+function formatSyncTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "нет данных";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "нет данных";
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  return dd + "." + mm + "." + yyyy + " " + hh + ":" + mi;
+}
+
+function contractMarginRatio(c: OfflineContract): number {
+  const total = c.totalAmount || 0;
+  if (total <= 0) return 0;
+  const markup = c.markup ?? Math.max(0, total - (c.price ?? total));
+  return Math.max(0, Math.min(1, markup / total));
+}
+
+export function buildDashboardViewPropsFromSnapshot(
+  snapshot: OfflineSnapshot,
+  todayIso: string,
+): DashboardViewProps {
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  const finance = snapshot.permissions?.canSeeFinance ?? true;
+  const curMonth = todayIso.slice(0, 7);
+
+  const active = snapshot.contracts.filter((c) => c.status === "ACTIVE");
+  const portfolio = active.reduce((s, c) => s + Math.max(0, c.remainingAmount), 0);
+  const overdue = active.reduce((s, c) => s + Math.max(0, c.overdueAmount), 0);
+  const cash = snapshot.cashboxes.reduce((s, b) => s + b.balance, 0);
+  const activeClientsCount = new Set(active.map((c) => c.clientId)).size;
+
+  let expectedMonth = 0;
+  let paidOfExpected = 0;
+  for (const c of snapshot.contracts) {
+    if (c.status === "CANCELLED") continue;
+    for (const it of c.schedule ?? []) {
+      if (it.dueDate.slice(0, 7) === curMonth) {
+        expectedMonth += it.amount;
+        paidOfExpected += it.paidAmount;
+      }
+    }
+  }
+  const collectionRate = expectedMonth > 0 ? Math.round((paidOfExpected * 100) / expectedMonth) : 0;
+
+  const contractById = new Map(snapshot.contracts.map((c) => [c.id, c]));
+  const monthPayments = (snapshot.recentPayments ?? []).filter((p) => p.date.slice(0, 7) === curMonth);
+  const monthCollected = monthPayments.reduce((s, p) => s + p.amount, 0);
+  const monthMargin = Math.round(
+    monthPayments.reduce((s, p) => {
+      const c = contractById.get(p.contractId);
+      return s + p.amount * (c ? contractMarginRatio(c) : 0);
+    }, 0),
+  );
+
+  const txs = snapshot.cashboxTransactions ?? [];
+  const expMonth = txs
+    .filter((t) => t.type === "EXPENSE" && t.date.slice(0, 7) === curMonth)
+    .reduce((s, t) => s + Math.abs(t.amount), 0);
+  const netMonth = monthMargin - expMonth;
+
+  const supplierDebt = (snapshot.suppliers ?? []).reduce((s, sup) => s + Math.max(0, sup.debt ?? 0), 0);
+  const investorPayoutsDue = (snapshot.investors ?? []).reduce((s, inv) => {
+    const free = Math.max(0, (inv.invested ?? 0) - (inv.activePortfolio ?? 0));
+    return s + free;
+  }, 0);
+  const withdraw = availableToWithdrawBreakdown({
+    cashboxesTotal: cash,
+    supplierDebt: finance ? supplierDebt : 0,
+    investorPayoutsDue: finance ? investorPayoutsDue : 0,
+  });
+
+  let series: DashboardViewProps["series"];
+  if (snapshot.monthlySeries && snapshot.monthlySeries.length > 0) {
+    series = snapshot.monthlySeries.map((pt) => ({
+      label: pt.label || monthLabelRu(pt.key),
+      collected: pt.collected,
+      net: pt.net,
+    }));
+  } else {
+    const [y0, m0] = todayIso.split("-").map((x) => parseInt(x, 10));
+    series = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(Date.UTC(y0, m0 - 1 - i, 1));
+      const key = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+      const pays = (snapshot.recentPayments ?? []).filter((p) => p.date.slice(0, 7) === key);
+      const col = pays.reduce((s, p) => s + p.amount, 0);
+      const mrg = Math.round(
+        pays.reduce((s, p) => {
+          const c = contractById.get(p.contractId);
+          return s + p.amount * (c ? contractMarginRatio(c) : 0);
+        }, 0),
+      );
+      const exp = txs
+        .filter((t) => t.type === "EXPENSE" && t.date.slice(0, 7) === key)
+        .reduce((s, t) => s + Math.abs(t.amount), 0);
+      series.push({ label: monthLabelRu(key), collected: col, net: mrg - exp });
+    }
+  }
+
+  const [fy, fm] = todayIso.split("-").map((x) => parseInt(x, 10));
+  const forecastMap = new Map<string, number>();
+  const forecastKeys: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(fy, fm - 1 + i, 1));
+    const key = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+    forecastKeys.push(key);
+    forecastMap.set(key, 0);
+  }
+  for (const c of active) {
+    for (const it of c.schedule ?? []) {
+      const key = it.dueDate.slice(0, 7);
+      if (forecastMap.has(key) && it.paidAmount < it.amount) {
+        forecastMap.set(key, (forecastMap.get(key) ?? 0) + (it.amount - it.paidAmount));
+      }
+    }
+  }
+  const forecast = forecastKeys.map((key) => ({
+    key,
+    label: monthLabelRu(key),
+    expected: forecastMap.get(key) ?? 0,
+  }));
+
+  const contactsByContract = new Map<string, NonNullable<OfflineSnapshot["contacts"]>>();
+  for (const log of snapshot.contacts ?? []) {
+    const arr = contactsByContract.get(log.contractId);
+    if (arr) arr.push(log);
+    else contactsByContract.set(log.contractId, [log]);
+  }
+
+  const overdueActive = active.filter((c) => c.overdueAmount > 0);
+  const riskyDebtors: DashboardRiskyDebtor[] = overdueActive
+    .map((c) => {
+      const logs = contactsByContract.get(c.id) ?? [];
+      const latestPromise = logs.find((l) => l.type === "PROMISE" && l.promiseDate);
+      const broken = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate.slice(0, 10) < todayIso);
+      const promised = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate.slice(0, 10) >= todayIso);
+      const badge: DashboardRiskyDebtor["badge"] = broken
+        ? { tone: "red", text: "Нарушил обещание" }
+        : promised && latestPromise?.promiseDate
+          ? { tone: "amber", text: "Обещал " + formatIsoDateRu(latestPromise.promiseDate) }
+          : logs.length === 0
+            ? { tone: "slate", text: "Без контакта" }
+            : { tone: "amber", text: "Связаться сегодня" };
+      return {
+        contractId: c.id,
+        clientId: c.clientId,
+        clientName: c.clientName,
+        contractNumberLabel: prefix + c.number,
+        productName: c.productName,
+        overdueAmount: c.overdueAmount,
+        overdueDays: c.daysOverdue,
+        badge,
+        _risk: riskScore(c.overdueAmount, c.daysOverdue),
+      };
+    })
+    .sort((a, b) => b._risk - a._risk)
+    .slice(0, 5)
+    .map((item) => {
+      const { _risk: _unused, ...rest } = item;
+      void _unused;
+      return rest;
+    });
+
+  const dueTodayItems: DashboardDueTodayItem[] = [];
+  for (const c of active) {
+    const it = (c.schedule ?? []).find((s) => s.dueDate.slice(0, 10) === todayIso && s.paidAmount < s.amount);
+    if (it) {
+      dueTodayItems.push({
+        contractId: c.id,
+        clientName: c.clientName,
+        dueAmount: it.amount - it.paidAmount,
+      });
+    }
+  }
+
+  return {
+    todayLabel: formatIsoDateRu(todayIso),
+    orgName: snapshot.org?.name || snapshot.orgName || "ГораСчёт",
+    firstName: (snapshot.user?.name || "Владелец").split(" ")[0],
+    activeCount: active.length,
+    collectionRate,
+    finance,
+    withdraw,
+    netMonth,
+    monthMargin,
+    monthCollected,
+    cash,
+    overdue,
+    debtorsCount: overdueActive.length,
+    portfolio,
+    activeClientsCount,
+    expectedMonth,
+    dueTodayCount: dueTodayItems.length,
+    expMonth,
+    series,
+    forecast,
+    riskyDebtors,
+    dueTodayItems,
+  };
+}
+
+export function buildClientRowsFromSnapshot(snapshot: OfflineSnapshot, origin = ""): ClientRow[] {
+  const blPhones = new Set(
+    (snapshot.blacklist ?? [])
+      .map((b) => normalizePhone(b.phone ?? ""))
+      .filter((p) => p.length >= 10),
+  );
+  const contractsByClient = new Map<string, OfflineContract[]>();
+  for (const c of snapshot.contracts) {
+    const arr = contractsByClient.get(c.clientId);
+    if (arr) arr.push(c);
+    else contractsByClient.set(c.clientId, [c]);
+  }
+
+  return snapshot.clients.map((cl) => {
+    const list = contractsByClient.get(cl.id) ?? [];
+    const nonCancelled = list.filter((c) => c.status !== "CANCELLED");
+    const active = list.filter((c) => c.status === "ACTIVE");
+    const remaining = active.reduce((s, c) => s + Math.max(0, c.remainingAmount), 0);
+    const overdue = active.reduce((s, c) => s + Math.max(0, c.overdueAmount), 0);
+    const phone = normalizePhone(cl.phone);
+    return {
+      id: cl.id,
+      name: cl.fullName,
+      phone,
+      phoneFmt: formatPhone(cl.phone),
+      address: cl.address ?? "",
+      passport: "",
+      createdAt: cl.createdAt ?? "",
+      cabinet: origin ? origin + "/clients/" + cl.id : "/clients/" + cl.id,
+      deals: nonCancelled.length,
+      active: active.length,
+      remaining,
+      overdue,
+      blacklisted: blPhones.has(phone),
+      guarantor: Boolean(cl.guarantor && cl.guarantor.trim()),
+    };
+  });
+}
+
+export function buildContractRowsFromSnapshot(snapshot: OfflineSnapshot): ContractRow[] {
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  return snapshot.contracts.map((c) => {
+    const status = (c.status === "CLOSED" || c.status === "CANCELLED" ? c.status : "ACTIVE") as ContractRow["status"];
+    return {
+      id: c.id,
+      number: prefix + c.number,
+      clientId: c.clientId,
+      clientName: c.clientName,
+      clientPhone: normalizePhone(c.clientPhone),
+      product: c.productName,
+      status,
+      statusLabel: CONTRACT_STATUS_LABEL[status] ?? status,
+      total: c.totalAmount,
+      collected: c.paidAmount,
+      remaining: c.remainingAmount,
+      overdueAmount: c.overdueAmount,
+      overdueDays: c.daysOverdue,
+      nextDue: c.nextDueDate ? formatIsoDateRu(c.nextDueDate) : null,
+      nextAmount: c.nextDueAmount,
+      createdAt: c.startDate ?? "",
+      stage: null,
+      manager: c.managerName ?? null,
+    };
+  });
+}
+
+export function buildPaymentRowsFromSnapshot(
+  snapshot: OfflineSnapshot,
+  opts?: { from?: string; to?: string; cashboxId?: string },
+): PaymentRow[] {
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  const contractById = new Map(snapshot.contracts.map((c) => [c.id, c]));
+  const auditByPayment = new Map<string, { userName: string | null; createdAt: string }>();
+  for (const a of snapshot.auditLogs ?? []) {
+    if ((a.entity === "Payment" || a.entity === "payment") && a.entityId && !auditByPayment.has(a.entityId)) {
+      auditByPayment.set(a.entityId, { userName: a.userName, createdAt: a.createdAt });
+    }
+  }
+
+  return (snapshot.recentPayments ?? [])
+    .filter((p) => {
+      const iso = p.date.slice(0, 10);
+      if (opts?.from && iso < opts.from) return false;
+      if (opts?.to && iso > opts.to) return false;
+      if (opts?.cashboxId && p.cashboxId !== opts.cashboxId) return false;
+      return true;
+    })
+    .map((p) => {
+      const c = contractById.get(p.contractId);
+      const iso = p.date.slice(0, 10);
+      const audit = auditByPayment.get(p.id);
+      const kindKey = p.kind as keyof typeof PAYMENT_KIND_LABEL;
+      return {
+        id: p.id,
+        date: formatIsoDateRu(iso),
+        dateIso: iso,
+        createdAt: p.date,
+        clientId: c?.clientId ?? "",
+        clientName: p.clientName,
+        contractId: p.contractId,
+        contractNumber: prefix + p.contractNumber,
+        amount: p.amount,
+        kind: p.kind,
+        kindLabel: PAYMENT_KIND_LABEL[kindKey] ?? p.kind,
+        cashbox: p.cashboxName ?? "Касса",
+        user: snapshot.user?.name ?? "",
+        lastEdited: audit
+          ? "Последнее изменение: " + (audit.userName || snapshot.user?.name || "Система") + " · " + formatSyncTimestamp(audit.createdAt)
+          : undefined,
+      };
+    });
+}
+
+export function buildCalendarItemsFromSnapshot(
+  snapshot: OfflineSnapshot,
+  yearMonth: string,
+): CalendarScheduleItem[] {
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  const items: CalendarScheduleItem[] = [];
+  for (const c of snapshot.contracts) {
+    if (c.status === "CANCELLED") continue;
+    (c.schedule ?? []).forEach((it, idx) => {
+      const due = it.dueDate.slice(0, 10);
+      if (due.slice(0, 7) !== yearMonth) return;
+      items.push({
+        id: c.id + "-" + idx + "-" + due,
+        dueDate: due,
+        amount: it.amount,
+        paidAmount: it.paidAmount,
+        contractId: c.id,
+        contractNumber: prefix + c.number,
+        clientId: c.clientId,
+        clientName: c.clientName,
+        productName: c.productName,
+      });
+    });
+  }
+  items.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.contractNumber.localeCompare(b.contractNumber));
+  return items;
+}
+
+export function buildDebtorDataFromSnapshot(snapshot: OfflineSnapshot, todayIso: string): {
+  rows: DebtorRow[];
+  buckets: { label: string; sum: number }[];
+  totalOverdue: number;
+} {
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  const active = snapshot.contracts.filter((c) => c.status === "ACTIVE");
+  const contactsByContract = new Map<string, NonNullable<OfflineSnapshot["contacts"]>>();
+  for (const log of snapshot.contacts ?? []) {
+    const arr = contactsByContract.get(log.contractId);
+    if (arr) arr.push(log);
+    else contactsByContract.set(log.contractId, [log]);
+  }
+
+  let b1 = 0;
+  let b2 = 0;
+  let b3 = 0;
+  let b4 = 0;
+  let totalOverdue = 0;
+  const rows: DebtorRow[] = [];
+
+  for (const c of active) {
+    const dueTodayItem = (c.schedule ?? []).find(
+      (s) => s.dueDate.slice(0, 10) === todayIso && s.paidAmount < s.amount,
+    );
+    const dueTodayAmount = dueTodayItem ? dueTodayItem.amount - dueTodayItem.paidAmount : 0;
+    const isOverdue = c.overdueAmount > 0;
+
+    if (!isOverdue && dueTodayAmount <= 0) continue;
+
+    if (isOverdue) {
+      totalOverdue += c.overdueAmount;
+      if (c.daysOverdue <= 7) b1 += c.overdueAmount;
+      else if (c.daysOverdue <= 30) b2 += c.overdueAmount;
+      else if (c.daysOverdue <= 90) b3 += c.overdueAmount;
+      else b4 += c.overdueAmount;
+    }
+
+    const logs = contactsByContract.get(c.id) ?? [];
+    const latest = logs[0] ?? null;
+    const latestPromise = logs.find((l) => l.type === "PROMISE" && l.promiseDate) ?? null;
+    const broken = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate.slice(0, 10) < todayIso && isOverdue);
+    const promised = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate.slice(0, 10) >= todayIso);
+    const inNoContact = isOverdue && logs.length === 0;
+    const inCall = isOverdue && (broken || inNoContact || !promised);
+
+    rows.push({
+      id: c.id,
+      clientId: c.clientId,
+      name: c.clientName,
+      phone: normalizePhone(c.clientPhone),
+      phoneFmt: formatPhone(c.clientPhone),
+      number: prefix + c.number,
+      product: c.productName,
+      overdueAmount: c.overdueAmount,
+      dueTodayAmount,
+      overdueDays: c.daysOverdue,
+      risk: riskScore(c.overdueAmount, c.daysOverdue),
+      lastContact: latest ? formatIsoDateRu(latest.createdAt) : null,
+      lastContactText: latest?.text ?? null,
+      promise: latestPromise?.promiseDate ? formatIsoDateRu(latestPromise.promiseDate) : null,
+      promiseAmount: latestPromise?.promiseAmount ? String(Math.round(latestPromise.promiseAmount / 100)) : null,
+      broken,
+      reason: broken
+        ? "Нарушил обещание"
+        : inNoContact
+          ? "Не было контакта"
+          : inCall
+            ? "Связаться сегодня"
+            : null,
+      manager: c.managerName ?? null,
+      inCall,
+      inNoContact,
+      inPromises: promised,
+      inBroken: broken,
+      inToday: dueTodayAmount > 0,
+      inOverdue: isOverdue,
+    });
+  }
+
+  return {
+    rows,
+    buckets: [
+      { label: "1–7 дн.", sum: b1 },
+      { label: "8–30 дн.", sum: b2 },
+      { label: "31–90 дн.", sum: b3 },
+      { label: "90+ дн.", sum: b4 },
+    ],
+    totalOverdue,
+  };
+}

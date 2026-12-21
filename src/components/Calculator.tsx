@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/AppNavigationContext";
 import { calcContract, formatRub, formatBp, pickTariff } from "@/lib/money";
 import { AnimatedRub } from "./Motion";
 import type { TariffOpt } from "./ContractForm";
@@ -146,7 +146,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
               <p className="muted text-xs">Наценка известна в день сделки и не растёт: ни процентов, ни штрафов.</p>
 
               {allowCreate && !clientView && (
-                <Link
+                <AppLink
                   href={
                     "/contracts/new?price=" + num(price) + "&down=" + num(down) + "&term=" + term +
                     (tariff
@@ -156,7 +156,7 @@ export function Calculator({ tariffs = [], allowCreate = false }: { tariffs?: Ta
                   className="btn w-full py-3"
                 >
                   Оформить договор с этим расчётом
-                </Link>
+                </AppLink>
               )}
             </div>
           )}

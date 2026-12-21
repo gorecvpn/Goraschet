@@ -1,6 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Role } from "@prisma/client";
+import { AppNavigationProvider } from "@/components/AppNavigationContext";
+import { CommandPalette, SearchTriggerButton, type SearchHit } from "@/components/CommandPalette";
+import type { NavItem } from "@/components/Nav";
 import Link from "next/link";
 import { playSuccessSound, triggerHaptic } from "@/lib/pwaFeedback";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
@@ -115,22 +119,6 @@ const OFFLINE_NAV: MenuGroupItem[] = [
   { id: "about", label: "О приложении", icon: "ℹ", group: "Настройки" },
 ];
 
-type PaletteItem = {
-  id: string;
-  title: string;
-  subtitle?: string;
-  kind: "action" | "page" | "client" | "contract";
-  icon: string;
-  run: () => void;
-};
-
-const KIND_LABEL: Record<PaletteItem["kind"], string> = {
-  action: "Действия",
-  page: "Разделы",
-  client: "Клиенты",
-  contract: "Договоры",
-};
-
 export default function OfflinePage() {
   const [pwaChecked, setPwaChecked] = useState(false);
   const [isPwa, setIsPwa] = useState(false);
@@ -139,20 +127,18 @@ export default function OfflinePage() {
   const [queue, setQueue] = useState<OfflineQueueItem[]>([]);
   const [tab, setTab] = useState<OfflineTabId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
-  const [globalQuery, setGlobalQuery] = useState("");
-  const [activeIdx, setActiveIdx] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Cross-tab navigation & presets
   const [presetPayContractId, setPresetPayContractId] = useState<string | null>(null);
   const [presetPayAmount, setPresetPayAmount] = useState<number | null>(null);
   const [forceOpenPayForm, setForceOpenPayForm] = useState(false);
+  const [paymentsView, setPaymentsView] = useState<"table" | "calendar">("table");
+  const [paymentsCalMonth, setPaymentsCalMonth] = useState<string | undefined>(undefined);
+  const [debtorsInitialTab, setDebtorsInitialTab] = useState<string>("all");
   const [contractPrefill, setContractPrefill] = useState<OfflineContractPrefill | null>(null);
   const [targetClientId, setTargetClientId] = useState<string | null>(null);
   const [forceNewClient, setForceNewClient] = useState(false);
@@ -261,13 +247,7 @@ export default function OfflinePage() {
     const onOffline = () => setOnline(false);
     const onQueue = () => void reloadLocal();
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setSearchOpen((v) => !v);
-        setMenuOpen(false);
-        setBellOpen(false);
-      } else if (e.key === "Escape") {
-        setSearchOpen(false);
+      if (e.key === "Escape") {
         setMenuOpen(false);
         setBellOpen(false);
       }
@@ -284,15 +264,6 @@ export default function OfflinePage() {
     };
   }, [reloadLocal, refreshSnapshotFromServer, syncQueueNow]);
 
-  useEffect(() => {
-    if (searchOpen) {
-      setActiveIdx(0);
-      setTimeout(() => searchInputRef.current?.focus(), 30);
-    } else {
-      setGlobalQuery("");
-    }
-  }, [searchOpen]);
-
   const effectiveSnapshot = useMemo(
     () => (snapshot ? applyOfflineQueueToSnapshot(snapshot, queue) : null),
     [snapshot, queue],
@@ -301,7 +272,6 @@ export default function OfflinePage() {
   const navigateTab = useCallback((next: OfflineTabId) => {
     setTab(next === "more" ? "settings" : next);
     setMenuOpen(false);
-    setSearchOpen(false);
     setBellOpen(false);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -334,7 +304,6 @@ export default function OfflinePage() {
     setForceOpenPayForm(true);
     setTab("payment");
     setMenuOpen(false);
-    setSearchOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -344,7 +313,6 @@ export default function OfflinePage() {
     setForceOpenPayForm(true);
     setTab("payment");
     setMenuOpen(false);
-    setSearchOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -353,7 +321,6 @@ export default function OfflinePage() {
     setTargetContractId(null);
     setTab("contracts");
     setMenuOpen(false);
-    setSearchOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -362,7 +329,6 @@ export default function OfflinePage() {
     setForceNewClient(false);
     setTab("clients");
     setMenuOpen(false);
-    setSearchOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -371,7 +337,6 @@ export default function OfflinePage() {
     setForceNewClient(true);
     setTab("clients");
     setMenuOpen(false);
-    setSearchOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -379,7 +344,6 @@ export default function OfflinePage() {
     setTargetContractId(contractId);
     setTab("contracts");
     setMenuOpen(false);
-    setSearchOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -489,101 +453,176 @@ export default function OfflinePage() {
   const bellCount = queue.length + overdueCount + dueTodayCount;
 
   // Command Palette items matching CommandPalette.tsx
-  const paletteItems = useMemo<PaletteItem[]>(() => {
-    if (!effectiveSnapshot) return [];
-    const prefix = effectiveSnapshot.org?.contractPrefix ?? "Д-";
-    const actions: PaletteItem[] = [
-      {
-        id: "act-contract",
-        title: "+ Новый договор",
-        subtitle: "Оформить рассрочку Мурабаха",
-        kind: "action",
-        icon: "▤",
-        run: () => openContractWithPrefill({}),
-      },
-      {
-        id: "act-client",
-        title: "+ Новый клиент",
-        subtitle: "Добавить карточку клиента",
-        kind: "action",
-        icon: "☺",
-        run: () => openNewClientForm(),
-      },
-      {
-        id: "act-payment",
-        title: "+ Принять оплату",
-        subtitle: "Внести платёж по договору",
-        kind: "action",
-        icon: "₽",
-        run: () => openNewPaymentForm(),
-      },
-      {
-        id: "act-calc",
-        title: "Калькулятор рассрочки",
-        subtitle: "Быстрый расчёт графика",
-        kind: "action",
-        icon: "∑",
-        run: () => navigateTab("calculator"),
-      },
-    ];
+  const offlineSearch = useCallback(
+    (rawQuery: string): SearchHit[] => {
+      if (!effectiveSnapshot) return [];
+      const q = rawQuery.trim().toLowerCase();
+      if (!q) return [];
+      const prefix = effectiveSnapshot.org?.contractPrefix ?? "№";
+      const matchedClients: SearchHit[] = effectiveSnapshot.clients
+        .filter((c) => c.fullName.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q))
+        .slice(0, 6)
+        .map((c) => ({
+          id: "cl-" + c.id,
+          title: c.fullName,
+          subtitle: formatPhoneRu(c.phone),
+          href: "/clients/" + c.id,
+          kind: "client",
+          icon: "☺",
+        }));
+      const matchedContracts: SearchHit[] = effectiveSnapshot.contracts
+        .filter(
+          (c) =>
+            c.clientName.toLowerCase().includes(q) ||
+            c.productName.toLowerCase().includes(q) ||
+            (prefix + c.number).toLowerCase().includes(q) ||
+            String(c.number).includes(q),
+        )
+        .slice(0, 6)
+        .map((c) => ({
+          id: "co-" + c.id,
+          title: prefix + c.number + " · " + c.clientName,
+          subtitle: c.productName + " · ост. " + formatRub(c.remainingAmount),
+          href: "/contracts/" + c.id,
+          kind: "contract",
+          icon: "▤",
+        }));
+      const matchedInvestors: SearchHit[] = (effectiveSnapshot.investors ?? [])
+        .filter((inv) => inv.name.toLowerCase().includes(q))
+        .slice(0, 4)
+        .map((inv) => ({
+          id: "inv-" + inv.id,
+          title: inv.name,
+          subtitle: "Инвестор",
+          href: "/investors",
+          kind: "investor",
+          icon: "◇",
+        }));
+      return [...matchedClients, ...matchedContracts, ...matchedInvestors];
+    },
+    [effectiveSnapshot],
+  );
 
-    const pages: PaletteItem[] = visibleNav.map((n) => ({
-      id: "page-" + n.id,
-      title: n.label,
-      subtitle: n.group,
-      kind: "page",
-      icon: n.icon,
-      run: () => navigateTab(n.id),
-    }));
+  const navItemsForPalette = useMemo<NavItem[]>(
+    () =>
+      visibleNav.map((n) => ({
+        href: n.id === "payment" ? "/payments" : "/" + n.id,
+        label: n.label,
+        icon: n.icon,
+        group: n.group,
+      })),
+    [visibleNav],
+  );
 
-    const q = globalQuery.trim().toLowerCase();
-    if (!q) return [...actions, ...pages.slice(0, 6)];
+  const handleAppNavigate = useCallback(
+    (rawHref: string) => {
+      try {
+        const url = new URL(rawHref, "https://goraschet.local");
+        const path = url.pathname.replace(/\/+$/, "") || "/dashboard";
+        const sp = url.searchParams;
 
-    const matchedClients: PaletteItem[] = effectiveSnapshot.clients
-      .filter((c) => c.fullName.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q))
-      .slice(0, 6)
-      .map((c) => ({
-        id: "cl-" + c.id,
-        title: c.fullName,
-        subtitle: formatPhoneRu(c.phone),
-        kind: "client",
-        icon: "☺",
-        run: () => openClientDetail(c.id),
-      }));
+        setMenuOpen(false);
+        setBellOpen(false);
 
-    const matchedContracts: PaletteItem[] = effectiveSnapshot.contracts
-      .filter(
-        (c) =>
-          c.clientName.toLowerCase().includes(q) ||
-          c.productName.toLowerCase().includes(q) ||
-          (`${prefix}${c.number}`).toLowerCase().includes(q) ||
-          String(c.number).includes(q),
-      )
-      .slice(0, 6)
-      .map((c) => ({
-        id: "co-" + c.id,
-        title: `${prefix}${c.number} · ${c.clientName}`,
-        subtitle: `${c.productName} · ост. ${formatRub(c.remainingAmount)}`,
-        kind: "contract",
-        icon: "▤",
-        run: () => openContractDetail(c.id),
-      }));
+        if (path === "/" || path === "/dashboard") {
+          setTargetClientId(null);
+          setTargetContractId(null);
+          navigateTab("dashboard");
+          return;
+        }
+        if (path === "/clients") {
+          setTargetClientId(null);
+          setForceNewClient(false);
+          navigateTab("clients");
+          return;
+        }
+        if (path === "/clients/new") {
+          openNewClientForm();
+          return;
+        }
+        if (path.startsWith("/clients/")) {
+          const id = decodeURIComponent(path.slice("/clients/".length).split("/")[0]);
+          if (id) openClientDetail(id);
+          return;
+        }
+        if (path === "/contracts") {
+          setTargetContractId(null);
+          setContractPrefill(null);
+          navigateTab("contracts");
+          return;
+        }
+        if (path === "/contracts/new") {
+          const baseParam = sp.get("base");
+          const periodParam = sp.get("period");
+          openContractWithPrefill({
+            clientId: sp.get("clientId") ?? undefined,
+            price: sp.get("price") ?? undefined,
+            down: sp.get("down") ?? undefined,
+            months: sp.get("term") ?? sp.get("months") ?? undefined,
+            markup: sp.get("markup") ?? undefined,
+            markupBase: baseParam === "PRICE" || baseParam === "REMAINDER" ? baseParam : undefined,
+            markupPeriod: periodParam === "MONTH" || periodParam === "TERM" ? periodParam : undefined,
+          });
+          return;
+        }
+        if (path.startsWith("/contracts/")) {
+          const parts = path.slice("/contracts/".length).split("/");
+          const id = decodeURIComponent(parts[0]);
+          if (parts[1] === "print" && effectiveSnapshot) {
+            const c = effectiveSnapshot.contracts.find((x) => x.id === id);
+            if (c) printContract(c);
+            return;
+          }
+          if (id) openContractDetail(id);
+          return;
+        }
+        if (path === "/payments/new") {
+          const cid = sp.get("contractId");
+          if (cid && effectiveSnapshot) {
+            const c = effectiveSnapshot.contracts.find((x) => x.id === cid);
+            startPaymentFor(cid, c ? (c.overdueAmount > 0 ? c.overdueAmount : c.nextDueAmount || c.remainingAmount) : undefined);
+          } else {
+            openNewPaymentForm();
+          }
+          return;
+        }
+        if (path === "/payments" || path.startsWith("/payments/")) {
+          const v = sp.get("view");
+          const m = sp.get("month");
+          setPaymentsView(v === "calendar" ? "calendar" : "table");
+          if (m && /^\d{4}-\d{2}$/.test(m)) setPaymentsCalMonth(m);
+          navigateTab("payment");
+          return;
+        }
+        if (path === "/debtors") {
+          setDebtorsInitialTab(sp.get("tab") ?? "all");
+          navigateTab("debtors");
+          return;
+        }
 
-    const matchedLocal = [...actions, ...pages].filter(
-      (it) => it.title.toLowerCase().includes(q) || (it.subtitle ?? "").toLowerCase().includes(q),
-    );
-    return [...matchedClients, ...matchedContracts, ...matchedLocal];
-  }, [
-    effectiveSnapshot,
-    visibleNav,
-    globalQuery,
-    navigateTab,
-    openClientDetail,
-    openContractDetail,
-    openContractWithPrefill,
-    openNewClientForm,
-    openNewPaymentForm,
-  ]);
+        const seg = path.slice(1).split("/")[0];
+        const parsed = parseOfflineTabParam(seg);
+        if (parsed) {
+          navigateTab(parsed);
+          return;
+        }
+        navigateTab("dashboard");
+      } catch {
+        navigateTab("dashboard");
+      }
+    },
+    [
+      effectiveSnapshot,
+      navigateTab,
+      openClientDetail,
+      openContractDetail,
+      openContractWithPrefill,
+      openNewClientForm,
+      openNewPaymentForm,
+      printContract,
+      startPaymentFor,
+    ],
+  );
 
   if (!pwaChecked) {
     return (
@@ -812,98 +851,12 @@ export default function OfflinePage() {
     <>
       <PwaLockGate />
 
-      {/* Command Palette Modal matching CommandPalette.tsx */}
-      {searchOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-[#06160f]/45 px-3 pt-[10vh] backdrop-blur-[2px] dark:bg-black/65"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSearchOpen(false);
-          }}
-        >
-          <div className="w-full max-w-xl overflow-hidden rounded-[24px] border border-[#0f2d1e]/[0.1] bg-white shadow-2xl dark:border-emerald-400/20 dark:bg-[#121f1a]">
-            <div className="flex items-center gap-2.5 border-b border-[#0f2d1e]/[0.08] px-4 py-3 dark:border-emerald-400/12">
-              <span className="text-base text-[#148f47] dark:text-emerald-300" aria-hidden>
-                ⌕
-              </span>
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={globalQuery}
-                onChange={(e) => {
-                  setGlobalQuery(e.target.value);
-                  setActiveIdx(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setActiveIdx((i) => (paletteItems.length ? (i + 1) % paletteItems.length : 0));
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setActiveIdx((i) => (paletteItems.length ? (i - 1 + paletteItems.length) % paletteItems.length : 0));
-                  } else if (e.key === "Enter" && paletteItems[activeIdx]) {
-                    e.preventDefault();
-                    paletteItems[activeIdx].run();
-                  }
-                }}
-                placeholder="Поиск клиентов, договоров, разделов и действий…"
-                className="w-full bg-transparent text-sm text-[#0d2118] placeholder-[#6b8577] focus:outline-none dark:text-white dark:placeholder-emerald-200/45"
-              />
-              <button
-                type="button"
-                onClick={() => setSearchOpen(false)}
-                className="rounded-lg border border-[#0f2d1e]/[0.1] px-2 py-0.5 text-[11px] font-medium text-[#5a7568] hover:bg-slate-100 dark:border-emerald-400/15 dark:text-emerald-200/70 dark:hover:bg-emerald-950/50"
-              >
-                Esc
-              </button>
-            </div>
-
-            <div className="max-h-[60vh] overflow-y-auto p-2">
-              {paletteItems.length === 0 ? (
-                <div className="muted px-3 py-6 text-center text-sm">Ничего не найдено</div>
-              ) : (
-                <ul className="space-y-0.5">
-                  {paletteItems.map((it, idx) => {
-                    const active = idx === activeIdx;
-                    return (
-                      <li key={it.id}>
-                        <button
-                          type="button"
-                          onClick={it.run}
-                          onMouseEnter={() => setActiveIdx(idx)}
-                          className={
-                            "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm transition " +
-                            (active
-                              ? "bg-[#ecfdf3] text-[#0d2118] dark:bg-emerald-900/45 dark:text-white"
-                              : "text-[#0d2118] hover:bg-[#f5fbf7] dark:text-emerald-50 dark:hover:bg-emerald-950/40")
-                          }
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-xs text-[#148f47] dark:bg-emerald-400/15 dark:text-emerald-300">
-                              <NavIcon icon={it.icon} className="h-[18px] w-[18px]" />
-                            </span>
-                            <div className="min-w-0">
-                              <div className="truncate font-semibold">{it.title}</div>
-                              {it.subtitle && <div className="muted truncate text-xs">{it.subtitle}</div>}
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded-full bg-[#0f2d1e]/[0.05] px-2 py-0.5 text-[10px] font-semibold text-[#5a7568] dark:bg-emerald-400/10 dark:text-emerald-200/70">
-                            {KIND_LABEL[it.kind]}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between border-t border-[#0f2d1e]/[0.06] px-4 py-2 text-[11px] text-[#6b8577] dark:border-emerald-400/10 dark:text-emerald-200/45">
-              <span>↑↓ выбор · Enter открыть · Esc закрыть</span>
-              <span>Ctrl+K / ⌘K</span>
-            </div>
-          </div>
-        </div>
-      )}
+      <AppNavigationProvider onNavigate={handleAppNavigate} activeHref={tab === "payment" ? "/payments" : "/" + tab}>
+      <CommandPalette
+        role={(effectiveSnapshot.user?.role as Role) || "OWNER"}
+        navItems={navItemsForPalette}
+        offlineSearch={offlineSearch}
+      />
 
       <div className="min-h-screen flex flex-col">
         <div className="flex-1 md:flex">
@@ -926,19 +879,7 @@ export default function OfflinePage() {
                 {renderBellButton()}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f4fbf7] px-3.5 py-2 text-xs font-medium text-[#4a6658] transition hover:border-emerald-300 hover:bg-[#ecfdf3] dark:border-emerald-400/15 dark:bg-emerald-950/35 dark:text-emerald-200/75 dark:hover:bg-emerald-950/60"
-              >
-                <span className="flex items-center gap-2 truncate">
-                  <span aria-hidden>⌕</span>
-                  <span>Поиск…</span>
-                </span>
-                <kbd className="rounded-md border border-[#0f2d1e]/[0.1] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#5a7568] dark:border-emerald-400/15 dark:bg-[#0d1914] dark:text-emerald-200/60">
-                  ⌘K
-                </kbd>
-              </button>
+              <SearchTriggerButton />
 
               <div className="flex-1 overflow-y-auto px-2.5 pb-4">{renderNavLinks()}</div>
               {userBox}
@@ -972,18 +913,7 @@ export default function OfflinePage() {
                     </button>
                     <div className="flex items-center gap-1.5">
                       {renderBellButton()}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchOpen(true);
-                          setMenuOpen(false);
-                          setBellOpen(false);
-                        }}
-                        aria-label="Быстрый поиск"
-                        className="btn-sec btn-sm rounded-full px-3 text-xs"
-                      >
-                        ⌕ Поиск
-                      </button>
+                      <SearchTriggerButton compact />
                       <button
                         type="button"
                         aria-expanded={menuOpen}
@@ -1071,6 +1001,8 @@ export default function OfflinePage() {
                   preselectedContractId={presetPayContractId}
                   preselectedAmount={presetPayAmount}
                   forceOpenForm={forceOpenPayForm}
+                  initialView={paymentsView}
+                  initialCalMonth={paymentsCalMonth}
                   onPreselectConsumed={() => {
                     setPresetPayContractId(null);
                     setPresetPayAmount(null);
@@ -1078,7 +1010,7 @@ export default function OfflinePage() {
                   }}
                 />
               )}
-              {tab === "debtors" && <OfflineDebtorsTab ctx={ctx} />}
+              {tab === "debtors" && <OfflineDebtorsTab ctx={ctx} initialTab={debtorsInitialTab} />}
               {tab === "calculator" && <OfflineCalculatorTab ctx={ctx} />}
               {tab === "reports" && <OfflineReportsTab ctx={ctx} />}
               {tab === "profit" && <OfflineProfitTab ctx={ctx} />}
@@ -1174,6 +1106,7 @@ export default function OfflinePage() {
           </div>
         </div>
       </div>
+      </AppNavigationProvider>
     </>
   );
 }

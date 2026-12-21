@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import type { Role } from "@prisma/client";
 import type { NavItem } from "./Nav";
 import { NavIcon } from "@/components/NavIcon";
+import { isInterceptableHref, useAppNavigate } from "@/components/AppNavigationContext";
 
-interface SearchHit {
+export interface SearchHit {
   id: string;
   title: string;
   subtitle?: string;
@@ -35,8 +36,9 @@ const KIND_LABEL: Record<SearchHit["kind"], string> = {
   investor: "Инвесторы",
 };
 
-export function CommandPalette({ role, navItems }: { role: Role; navItems: NavItem[] }) {
+export function CommandPalette({ role, navItems, offlineSearch }: { role: Role; navItems: NavItem[]; offlineSearch?: (query: string) => SearchHit[] }) {
   const router = useRouter();
+  const appNav = useAppNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
@@ -86,6 +88,12 @@ export function CommandPalette({ role, navItems }: { role: Role; navItems: NavIt
       setLoading(false);
       return;
     }
+    if (offlineSearch) {
+      setRemote(offlineSearch(q));
+      setActiveIdx(0);
+      setLoading(false);
+      return;
+    }
     const ctrl = new AbortController();
     setLoading(true);
     const timer = setTimeout(async () => {
@@ -105,7 +113,7 @@ export function CommandPalette({ role, navItems }: { role: Role; navItems: NavIt
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, open]);
+  }, [query, open, offlineSearch]);
 
   const localItems = useMemo(() => {
     const actions = quickActionsFor(role);
@@ -124,9 +132,13 @@ export function CommandPalette({ role, navItems }: { role: Role; navItems: NavIt
   const go = useCallback(
     (item: SearchHit) => {
       setOpen(false);
-      router.push(item.href);
+      if (appNav && isInterceptableHref(item.href)) {
+        appNav(item.href);
+      } else {
+        router.push(item.href);
+      }
     },
-    [router]
+    [router, appNav]
   );
 
   const onInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {

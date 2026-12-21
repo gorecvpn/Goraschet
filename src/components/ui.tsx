@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppNavigationContext";
 import type { ReactNode } from "react";
 import { formatRub } from "@/lib/money";
 
@@ -65,7 +65,7 @@ export function Stat({
       {hint && <div className="muted mt-1.5 text-xs leading-snug">{hint}</div>}
     </div>
   );
-  return href ? <Link href={href} className="block">{inner}</Link> : inner;
+  return href ? <AppLink href={href} className="block">{inner}</AppLink> : inner;
 }
 
 export function Money({ v, className = "" }: { v: number | null | undefined; className?: string }) {

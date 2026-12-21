@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { AppLink } from "@/components/AppNavigationContext";
 import { useMemo, useState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ControlledModal } from "@/components/Modal";
@@ -174,9 +174,9 @@ export function DebtorsList({
                     Контакт
                   </button>
                   {canPay && (
-                    <Link href={"/payments/new?contractId=" + r.id} className="btn btn-sm !h-9 !rounded-full">
+                    <AppLink href={"/payments/new?contractId=" + r.id} className="btn btn-sm !h-9 !rounded-full">
                       Оплата
-                    </Link>
+                    </AppLink>
                   )}
                   {r.reason && <span className="ml-auto hidden truncate text-xs text-amber-700 dark:text-amber-400 sm:inline">{r.reason}</span>}
                 </div>
@@ -190,7 +190,7 @@ export function DebtorsList({
 
       <ControlledModal open={!!contact} title={contact ? "Контакт: " + contact.name : ""} subtitle={contact?.number} onClose={() => setContactId(null)}>
         {contact && (
-          <form action={addContact.bind(null, contact.id)} className="space-y-3">
+          <form action={async (fd) => { await addContact(contact.id, fd); setContactId(null); }} className="space-y-3">
             <input type="hidden" name="back" value={backBase + "?tab=" + tab} />
             <label className="block">
               <span className="label">Тип контакта</span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/AppNavigationContext";
 import { Avatar, ListRowLink, RowMenu, type SheetItem } from "@/components/lists/ListKit";
 
 export type ClientTabId = "overview" | "contracts" | "payments" | "work" | "data";
@@ -36,6 +36,7 @@ const VALID_TABS = new Set<ClientTabId>(["overview", "contracts", "payments", "w
 
 export function ClientDetailView({
   initialTab,
+  syncUrl = true,
   clientId,
   fullName,
   phoneFormatted,
@@ -57,6 +58,7 @@ export function ClientDetailView({
   data,
 }: {
   initialTab?: string;
+  syncUrl?: boolean;
   clientId: string;
   fullName: string;
   phoneFormatted: string;
@@ -86,7 +88,7 @@ export function ClientDetailView({
 
   const setTab = (next: ClientTabId) => {
     setTabState(next);
-    if (typeof window !== "undefined") {
+    if (syncUrl && typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (next === "overview") url.searchParams.delete("tab");
       else url.searchParams.set("tab", next);
@@ -279,7 +281,7 @@ export function ClientDetailView({
               Акт сверки PDF
             </a>
             {payHref ? (
-              <Link
+              <AppLink
                 href={payHref}
                 aria-label="Принять оплату"
                 title="Принять оплату"
@@ -290,9 +292,9 @@ export function ClientDetailView({
                   <circle cx="12" cy="12" r="2.5" />
                   <path d="M6 12h.01M18 12h.01" />
                 </svg>
-              </Link>
+              </AppLink>
             ) : canManage ? (
-              <Link
+              <AppLink
                 href={"/contracts/new?clientId=" + clientId}
                 aria-label="Новый договор"
                 title="Новый договор"
@@ -301,7 +303,7 @@ export function ClientDetailView({
                 <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
-              </Link>
+              </AppLink>
             ) : null}
             <RowMenu
               label="Действия с клиентом"
