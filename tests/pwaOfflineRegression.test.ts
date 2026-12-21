@@ -83,11 +83,11 @@ describe("offline route mapping", () => {
   });
 });
 
-describe("service worker v6 offline resilience & immediate activation", () => {
+describe("service worker v7 offline resilience & immediate activation", () => {
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
   it("uses timeouts, RSC handling and cached cabinet pages", () => {
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v6"');
-    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v6"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v7"');
+    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v7"');
     expect(sw).toContain("AbortController");
     expect(sw).toContain('req.headers.get("RSC")');
     expect(sw).toContain("CLEAR_PAGES_CACHE");
@@ -125,5 +125,20 @@ describe("service worker v6 offline resilience & immediate activation", () => {
     expect(fs.existsSync(path.join(ROOT, "src/app/(app)/loading.tsx"))).toBe(false);
     const layout = fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8");
     expect(layout).not.toContain("page-enter");
+  });
+
+  it("uses real Sberbank .input/.label classes, SVG bell, calculator pills, and smooth tab transition in /offline", () => {
+    const offSrc = fs.readFileSync(path.join(ROOT, "src/app/offline/page.tsx"), "utf8");
+    expect(offSrc).not.toMatch(/className="inp\b/);
+    expect(offSrc).not.toMatch(/className="lbl\b/);
+    expect(offSrc).not.toContain("🔔");
+    expect(offSrc).toContain('className="input');
+    expect(offSrc).toContain('className="label"');
+    expect(offSrc).toContain("SearchBox");
+    expect(offSrc).toContain("от остатка");
+    expect(offSrc).toContain("от цены");
+    expect(offSrc).toContain("за весь срок");
+    expect(offSrc).toContain("offline-tab-enter");
+    expect(offSrc).toContain("M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9");
   });
 });

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
 import { UsersIcon } from "@/components/NavIcon";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { SearchBox } from "@/components/lists/ListKit";
 import {
   clearOfflineData,
   enqueueOfflineOp,
@@ -692,12 +693,17 @@ export default function OfflinePage() {
     [cashboxesView],
   );
 
-  const openTab = useCallback((next: TabId) => {
+  const openTab = useCallback((next: TabId, sectionId?: string) => {
     setTab(next);
     setMenuOpen(false);
     setBellOpen(false);
     setNotice(null);
     triggerHaptic();
+    if (sectionId) {
+      setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
   }, []);
 
 
@@ -733,25 +739,43 @@ export default function OfflinePage() {
   const orgName = effectiveSnapshot?.orgName || "ГораСчёт";
   const alertCount = debtors.length + errorOps.length;
 
-  const navGroups: { title: string; items: { id: TabId; label: string; icon: ReactNode; badge?: number }[] }[] = [
+  const navGroups: { title: string; items: { key: string; id: TabId; sectionId?: string; label: string; icon: ReactNode; badge?: number }[] }[] = [
     {
       title: "РАБОТА",
       items: [
-        { id: "dashboard", label: "Главная", icon: <span className="text-sm leading-none">◎︎</span> },
-        { id: "clients", label: "Клиенты", icon: <UsersIcon className="h-[18px] w-[18px]" />, badge: clientsView.length || undefined },
-        { id: "contracts", label: "Договоры", icon: <span className="text-sm leading-none">▤︎</span>, badge: activeContracts.length || undefined },
-        { id: "payment", label: "Оплаты и кассы", icon: <span className="text-sm leading-none">₽</span> },
-        { id: "debtors", label: "Должники", icon: <span className="text-sm leading-none">⚑︎</span>, badge: debtors.length || undefined },
+        { key: "dashboard", id: "dashboard", label: "Главная", icon: <span className="text-sm leading-none">◎︎</span> },
+        { key: "clients", id: "clients", label: "Клиенты", icon: <UsersIcon className="h-[18px] w-[18px]" />, badge: clientsView.length || undefined },
+        { key: "contracts", id: "contracts", label: "Договоры", icon: <span className="text-sm leading-none">▤︎</span>, badge: activeContracts.length || undefined },
+        { key: "payment", id: "payment", label: "Оплаты и кассы", icon: <span className="text-sm leading-none">₽</span> },
+        { key: "debtors", id: "debtors", label: "Должники", icon: <span className="text-sm leading-none">⚑︎</span>, badge: debtors.length || undefined },
       ],
     },
     {
       title: "ИНСТРУМЕНТЫ",
       items: [
-        { id: "calculator", label: "Калькулятор", icon: <span className="text-sm leading-none">⊞</span> },
-        { id: "more", label: "ЧС, экспорт и синхронизация", icon: <span className="text-sm leading-none">⚙</span>, badge: pendingOps.length + errorOps.length || undefined },
+        { key: "calculator", id: "calculator", label: "Калькулятор", icon: <span className="text-sm leading-none">⊞</span> },
+        { key: "blacklist", id: "more", sectionId: "offline-blacklist", label: "Чёрный список", icon: <span className="text-sm leading-none">⊘</span>, badge: blacklistView.length || undefined },
+        { key: "export", id: "more", sectionId: "offline-export", label: "Экспорт и отчёты", icon: <span className="text-sm leading-none">⇩</span> },
+        { key: "sync", id: "more", sectionId: "offline-sync", label: "Синхронизация", icon: <span className="text-sm leading-none">⚙</span>, badge: pendingOps.length + errorOps.length || undefined },
       ],
     },
   ];
+
+  const bellIconSvg = (cls: string) => (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cls}
+      aria-hidden
+    >
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+  );
 
   const renderSidebarNav = () => (
     <nav className="flex flex-col gap-3.5">
@@ -762,13 +786,13 @@ export default function OfflinePage() {
           </div>
           <div className="flex flex-col gap-0.5">
             {g.items.map((item) => {
-              const active = tab === item.id;
+              const active = tab === item.id && !item.sectionId;
               return (
                 <button
-                  key={item.id}
+                  key={item.key}
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() => openTab(item.id)}
+                  onClick={() => openTab(item.id, item.sectionId)}
                   className="nav-link w-full text-left"
                 >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/[0.08] text-sm text-[#148f47] transition-colors dark:bg-emerald-400/10 dark:text-emerald-300" aria-hidden>
@@ -845,9 +869,9 @@ export default function OfflinePage() {
                   type="button"
                   aria-label="Уведомления"
                   onClick={() => setBellOpen((v) => !v)}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#0f2d1e]/[0.08] bg-white/80 text-[#0f241b] transition hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-[#162821] dark:text-emerald-100"
+                  className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f4fbf7] text-[#2c473a] transition hover:border-emerald-300 hover:bg-[#ecfdf3] dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
                 >
-                  <span className="text-base leading-none">🔔</span>
+                  {bellIconSvg("h-[18px] w-[18px]")}
                   {alertCount > 0 && (
                     <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
                       {alertCount > 9 ? "9+" : alertCount}
@@ -902,9 +926,9 @@ export default function OfflinePage() {
                           setBellOpen((v) => !v);
                           setMenuOpen(false);
                         }}
-                        className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[#0f2d1e]/[0.08] bg-white/70 text-sm text-[#0f241b] transition active:scale-95 dark:border-emerald-400/15 dark:bg-[#13261f] dark:text-emerald-100"
+                        className="btn-sec btn-sm relative flex h-8 w-8 items-center justify-center rounded-full p-0"
                       >
-                        <span className="leading-none">🔔</span>
+                        {bellIconSvg("h-4 w-4")}
                         {alertCount > 0 && (
                           <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
                             {alertCount > 9 ? "9+" : alertCount}
@@ -936,7 +960,7 @@ export default function OfflinePage() {
                   </div>
 
                   {menuOpen && (
-                    <div className="max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain border-t border-[#0f2d1e]/[0.06] bg-white/40 px-2.5 pb-2 pt-2.5 backdrop-blur-2xl backdrop-saturate-150 dark:border-emerald-400/10 dark:bg-[#0d1f17]/30">
+                    <div className="offline-tab-enter max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain border-t border-[#0f2d1e]/[0.06] bg-white/40 px-2.5 pb-2 pt-2.5 backdrop-blur-2xl backdrop-saturate-150 dark:border-emerald-400/10 dark:bg-[#0d1f17]/30">
                       {renderSidebarNav()}
                       <div className="mt-2">{userBox}</div>
                     </div>
@@ -947,7 +971,7 @@ export default function OfflinePage() {
 
             {/* Поповер уведомлений */}
             {bellOpen && (
-              <div className="no-print fixed inset-x-3 top-20 z-50 mx-auto max-w-md rounded-3xl border border-[#0f2d1e]/[0.08] bg-white/95 p-4 shadow-2xl backdrop-blur-xl dark:border-emerald-400/15 dark:bg-[#10231b]/95 md:left-76 md:right-auto md:top-16 md:w-88">
+              <div className="offline-tab-enter no-print fixed inset-x-3 top-20 z-50 mx-auto max-w-md rounded-3xl border border-[#0f2d1e]/[0.08] bg-white/95 p-4 shadow-2xl backdrop-blur-xl dark:border-emerald-400/15 dark:bg-[#10231b]/95 md:left-76 md:right-auto md:top-16 md:w-88">
                 <div className="mb-3 flex items-center justify-between">
                   <div className="text-sm font-bold text-[#0f241b] dark:text-white">Уведомления</div>
                   <button type="button" onClick={() => setBellOpen(false)} className="muted text-xs">
@@ -990,22 +1014,14 @@ export default function OfflinePage() {
             <main className="mx-auto max-w-6xl space-y-5 p-4 pb-28 sm:p-6 md:pb-10">
               {/* Панель быстрого поиска */}
               {searchOpen && (
-                <div className="card !p-3">
+                <div className="offline-tab-enter card !p-3">
                   <div className="flex items-center gap-2">
-                    <input
-                      type="search"
-                      autoFocus
+                    <SearchBox
                       value={search}
-                      onChange={(e) => setSearch(e.target.value)}
+                      onChange={setSearch}
                       placeholder="Поиск по ФИО, телефону, товару или № договора…"
-                      className="inp flex-1"
                     />
-                    {search && (
-                      <button type="button" onClick={() => setSearch("")} className="btn-sec btn-sm rounded-full px-3">
-                        Очистить
-                      </button>
-                    )}
-                    <button type="button" onClick={() => setSearchOpen(false)} className="btn-sec btn-sm rounded-full px-3">
+                    <button type="button" onClick={() => setSearchOpen(false)} className="btn-sec btn-sm shrink-0 rounded-full px-3">
                       ✕
                     </button>
                   </div>
@@ -1025,6 +1041,7 @@ export default function OfflinePage() {
                 </div>
               )}
 
+              <div key={tab} className="offline-tab-enter">
               {/* Вкладка: Главная (Dashboard) */}
               {tab === "dashboard" && (
                 <div className="space-y-5">
@@ -1160,12 +1177,10 @@ export default function OfflinePage() {
                       </p>
                     </div>
                   </div>
-                  <input
-                    type="search"
+                  <SearchBox
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={setSearch}
                     placeholder="Поиск по ФИО, телефону, товару или № договора…"
-                    className="inp w-full"
                   />
                   {filteredDebtors.length === 0 ? (
                     <div className="card py-8 text-center text-sm text-[#567164] dark:text-emerald-200/70">
@@ -1238,12 +1253,10 @@ export default function OfflinePage() {
                     </button>
                   </div>
 
-                  <input
-                    type="search"
+                  <SearchBox
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={setSearch}
                     placeholder="Поиск по ФИО, телефону, товару или № договора…"
-                    className="inp w-full"
                   />
 
                   {showContractForm && (
@@ -1251,9 +1264,9 @@ export default function OfflinePage() {
                       <h2 className="text-base font-bold text-[#0f241b] dark:text-white">Новый договор</h2>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="lbl">Клиент *</label>
+                          <label className="label">Клиент *</label>
                           <select
-                            className="inp"
+                            className="input"
                             value={ctClientId}
                             onChange={(e) => setCtClientId(e.target.value)}
                             required
@@ -1267,9 +1280,9 @@ export default function OfflinePage() {
                           </select>
                         </div>
                         <div>
-                          <label className="lbl">Товар *</label>
+                          <label className="label">Товар *</label>
                           <input
-                            className="inp"
+                            className="input"
                             value={ctProduct}
                             onChange={(e) => setCtProduct(e.target.value)}
                             placeholder="Например, iPhone 16 Pro 256 ГБ"
@@ -1279,37 +1292,37 @@ export default function OfflinePage() {
                       </div>
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                         <div>
-                          <label className="lbl">Цена, ₽ *</label>
-                          <input className="inp" inputMode="decimal" value={ctPrice} onChange={(e) => setCtPrice(e.target.value)} required />
+                          <label className="label">Цена, ₽ *</label>
+                          <input className="input" inputMode="decimal" value={ctPrice} onChange={(e) => setCtPrice(e.target.value)} required />
                         </div>
                         <div>
-                          <label className="lbl">Первый взнос, ₽</label>
-                          <input className="inp" inputMode="decimal" value={ctDown} onChange={(e) => setCtDown(e.target.value)} />
+                          <label className="label">Первый взнос, ₽</label>
+                          <input className="input" inputMode="decimal" value={ctDown} onChange={(e) => setCtDown(e.target.value)} />
                         </div>
                         <div>
-                          <label className="lbl">Наценка, %</label>
-                          <input className="inp" inputMode="decimal" value={ctMarkupPct} onChange={(e) => setCtMarkupPct(e.target.value)} />
+                          <label className="label">Наценка, %</label>
+                          <input className="input" inputMode="decimal" value={ctMarkupPct} onChange={(e) => setCtMarkupPct(e.target.value)} />
                         </div>
                         <div>
-                          <label className="lbl">Срок, мес.</label>
-                          <input className="inp" inputMode="numeric" value={ctMonths} onChange={(e) => setCtMonths(e.target.value)} required />
+                          <label className="label">Срок, мес.</label>
+                          <input className="input" inputMode="numeric" value={ctMonths} onChange={(e) => setCtMonths(e.target.value)} required />
                         </div>
                       </div>
                       <div className="grid gap-3 sm:grid-cols-3">
                         <div>
-                          <label className="lbl">База наценки</label>
-                          <select className="inp" value={ctBase} onChange={(e) => setCtBase(e.target.value as MarkupBaseT)}>
+                          <label className="label">База наценки</label>
+                          <select className="input" value={ctBase} onChange={(e) => setCtBase(e.target.value as MarkupBaseT)}>
                             <option value="REMAINDER">На остаток</option>
                             <option value="PRICE">На полную цену</option>
                           </select>
                         </div>
                         <div>
-                          <label className="lbl">Дата оформления</label>
-                          <input type="date" className="inp" value={ctStartDate} onChange={(e) => setCtStartDate(e.target.value)} />
+                          <label className="label">Дата оформления</label>
+                          <input type="date" className="input" value={ctStartDate} onChange={(e) => setCtStartDate(e.target.value)} />
                         </div>
                         <div>
-                          <label className="lbl">Касса для взноса</label>
-                          <select className="inp" value={ctCashboxId} onChange={(e) => setCtCashboxId(e.target.value)}>
+                          <label className="label">Касса для взноса</label>
+                          <select className="input" value={ctCashboxId} onChange={(e) => setCtCashboxId(e.target.value)}>
                             <option value="">Без взноса</option>
                             {cashboxesView.map((b) => (
                               <option key={b.id} value={b.id}>
@@ -1320,8 +1333,8 @@ export default function OfflinePage() {
                         </div>
                       </div>
                       <div>
-                        <label className="lbl">Примечание</label>
-                        <input className="inp" value={ctNote} onChange={(e) => setCtNote(e.target.value)} placeholder="Серийный номер / комментарий" />
+                        <label className="label">Примечание</label>
+                        <input className="input" value={ctNote} onChange={(e) => setCtNote(e.target.value)} placeholder="Серийный номер / комментарий" />
                       </div>
                       {"res" in contractPreview && contractPreview.res && (
                         <div className="rounded-2xl bg-emerald-50/80 p-3 text-xs text-emerald-950 dark:bg-emerald-950/50 dark:text-emerald-100">
@@ -1414,12 +1427,10 @@ export default function OfflinePage() {
                     </button>
                   </div>
 
-                  <input
-                    type="search"
+                  <SearchBox
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={setSearch}
                     placeholder="Поиск по ФИО, телефону или адресу…"
-                    className="inp w-full"
                   />
 
                   {showClientForm && (
@@ -1427,20 +1438,20 @@ export default function OfflinePage() {
                       <h2 className="text-base font-bold text-[#0f241b] dark:text-white">Новый клиент</h2>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="lbl">ФИО *</label>
-                          <input className="inp" value={clFullName} onChange={(e) => setClFullName(e.target.value)} required />
+                          <label className="label">ФИО *</label>
+                          <input className="input" value={clFullName} onChange={(e) => setClFullName(e.target.value)} required />
                         </div>
                         <div>
-                          <label className="lbl">Телефон *</label>
-                          <input className="inp" value={clPhone} onChange={(e) => setClPhone(e.target.value)} placeholder="+7..." required />
+                          <label className="label">Телефон *</label>
+                          <input className="input" value={clPhone} onChange={(e) => setClPhone(e.target.value)} placeholder="+7..." required />
                         </div>
                         <div>
-                          <label className="lbl">Адрес</label>
-                          <input className="inp" value={clAddress} onChange={(e) => setClAddress(e.target.value)} />
+                          <label className="label">Адрес</label>
+                          <input className="input" value={clAddress} onChange={(e) => setClAddress(e.target.value)} />
                         </div>
                         <div>
-                          <label className="lbl">Заметка</label>
-                          <input className="inp" value={clNote} onChange={(e) => setClNote(e.target.value)} />
+                          <label className="label">Заметка</label>
+                          <input className="input" value={clNote} onChange={(e) => setClNote(e.target.value)} />
                         </div>
                       </div>
                       <button type="submit" className="btn w-full justify-center">
@@ -1459,12 +1470,12 @@ export default function OfflinePage() {
                       return (
                         <div key={cl.id} className="card space-y-2.5">
                           {isEditing ? (
-                            <form onSubmit={handleSubmitEditClient} className="space-y-2.5">
+                            <form onSubmit={handleSubmitEditClient} className="offline-tab-enter space-y-2.5">
                               <div className="grid gap-2.5 sm:grid-cols-2">
-                                <input className="inp" value={editClName} onChange={(e) => setEditClName(e.target.value)} required />
-                                <input className="inp" value={editClPhone} onChange={(e) => setEditClPhone(e.target.value)} required />
-                                <input className="inp" value={editClAddress} onChange={(e) => setEditClAddress(e.target.value)} placeholder="Адрес" />
-                                <input className="inp" value={editClNote} onChange={(e) => setEditClNote(e.target.value)} placeholder="Заметка" />
+                                <input className="input" value={editClName} onChange={(e) => setEditClName(e.target.value)} required />
+                                <input className="input" value={editClPhone} onChange={(e) => setEditClPhone(e.target.value)} required />
+                                <input className="input" value={editClAddress} onChange={(e) => setEditClAddress(e.target.value)} placeholder="Адрес" />
+                                <input className="input" value={editClNote} onChange={(e) => setEditClNote(e.target.value)} placeholder="Заметка" />
                               </div>
                               <div className="flex gap-2">
                                 <button type="submit" className="btn btn-sm">Сохранить</button>
@@ -1532,11 +1543,11 @@ export default function OfflinePage() {
                     </div>
 
                     {showCashTxForm && (
-                      <form onSubmit={handleSubmitCashboxTx} className="space-y-3 border-t border-emerald-900/10 pt-3 dark:border-emerald-300/10">
+                      <form onSubmit={handleSubmitCashboxTx} className="offline-tab-enter space-y-3 border-t border-emerald-900/10 pt-3 dark:border-emerald-300/10">
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div>
-                            <label className="lbl">Касса</label>
-                            <select className="inp" value={txCashboxId} onChange={(e) => setTxCashboxId(e.target.value)} required>
+                            <label className="label">Касса</label>
+                            <select className="input" value={txCashboxId} onChange={(e) => setTxCashboxId(e.target.value)} required>
                               {cashboxesView.map((b) => (
                                 <option key={b.id} value={b.id}>
                                   {b.name}
@@ -1545,24 +1556,24 @@ export default function OfflinePage() {
                             </select>
                           </div>
                           <div>
-                            <label className="lbl">Тип</label>
-                            <select className="inp" value={txDirection} onChange={(e) => setTxDirection(e.target.value as "IN" | "OUT")}>
+                            <label className="label">Тип</label>
+                            <select className="input" value={txDirection} onChange={(e) => setTxDirection(e.target.value as "IN" | "OUT")}>
                               <option value="OUT">Расход</option>
                               <option value="IN">Приход</option>
                             </select>
                           </div>
                           <div>
-                            <label className="lbl">Сумма, ₽</label>
-                            <input className="inp" inputMode="decimal" value={txAmountRub} onChange={(e) => setTxAmountRub(e.target.value)} required />
+                            <label className="label">Сумма, ₽</label>
+                            <input className="input" inputMode="decimal" value={txAmountRub} onChange={(e) => setTxAmountRub(e.target.value)} required />
                           </div>
                           <div>
-                            <label className="lbl">Дата</label>
-                            <input type="date" className="inp" value={txDate} onChange={(e) => setTxDate(e.target.value)} required />
+                            <label className="label">Дата</label>
+                            <input type="date" className="input" value={txDate} onChange={(e) => setTxDate(e.target.value)} required />
                           </div>
                         </div>
                         <div>
-                          <label className="lbl">Комментарий</label>
-                          <input className="inp" value={txNote} onChange={(e) => setTxNote(e.target.value)} placeholder="Аренда / инкассация / закупка" />
+                          <label className="label">Комментарий</label>
+                          <input className="input" value={txNote} onChange={(e) => setTxNote(e.target.value)} placeholder="Аренда / инкассация / закупка" />
                         </div>
                         <button type="submit" className="btn w-full justify-center">
                           Сохранить операцию
@@ -1579,9 +1590,9 @@ export default function OfflinePage() {
                     ) : (
                       <form onSubmit={handleSubmitOfflinePayment} className="space-y-3">
                         <div>
-                          <label className="lbl">Договор *</label>
+                          <label className="label">Договор *</label>
                           <select
-                            className="inp"
+                            className="input"
                             value={payContractId}
                             onChange={(e) => {
                               const id = e.target.value;
@@ -1604,12 +1615,12 @@ export default function OfflinePage() {
                         </div>
                         <div className="grid gap-3 sm:grid-cols-3">
                           <div>
-                            <label className="lbl">Сумма, ₽ *</label>
-                            <input className="inp" inputMode="decimal" value={payAmountRub} onChange={(e) => setPayAmountRub(e.target.value)} required />
+                            <label className="label">Сумма, ₽ *</label>
+                            <input className="input" inputMode="decimal" value={payAmountRub} onChange={(e) => setPayAmountRub(e.target.value)} required />
                           </div>
                           <div>
-                            <label className="lbl">Касса *</label>
-                            <select className="inp" value={payCashboxId} onChange={(e) => setPayCashboxId(e.target.value)} required>
+                            <label className="label">Касса *</label>
+                            <select className="input" value={payCashboxId} onChange={(e) => setPayCashboxId(e.target.value)} required>
                               {cashboxesView.map((b) => (
                                 <option key={b.id} value={b.id}>
                                   {b.name}
@@ -1618,13 +1629,13 @@ export default function OfflinePage() {
                             </select>
                           </div>
                           <div>
-                            <label className="lbl">Дата</label>
-                            <input type="date" className="inp" value={payDate} onChange={(e) => setPayDate(e.target.value)} required />
+                            <label className="label">Дата</label>
+                            <input type="date" className="input" value={payDate} onChange={(e) => setPayDate(e.target.value)} required />
                           </div>
                         </div>
                         <div>
-                          <label className="lbl">Комментарий</label>
-                          <input className="inp" value={payComment} onChange={(e) => setPayComment(e.target.value)} placeholder="Необязательно" />
+                          <label className="label">Комментарий</label>
+                          <input className="input" value={payComment} onChange={(e) => setPayComment(e.target.value)} placeholder="Необязательно" />
                         </div>
                         <button type="submit" className="btn w-full justify-center">
                           Принять оплату
@@ -1690,54 +1701,116 @@ export default function OfflinePage() {
                     <h1 className="text-2xl font-extrabold tracking-tight text-[#0f241b] dark:text-white">Калькулятор рассрочки</h1>
                     <p className="muted mt-0.5 text-sm">Расчёт по договору мурабахи без процентов и штрафов</p>
                   </div>
-                  <div className="card space-y-4">
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <div>
-                        <label className="lbl">Цена товара, ₽</label>
-                        <input className="inp" inputMode="decimal" value={calcPrice} onChange={(e) => setCalcPrice(e.target.value)} />
+                  <div className="grid gap-5 lg:grid-cols-2">
+                    <div className="card space-y-4">
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="block">
+                          <span className="label">Цена товара, ₽</span>
+                          <input className="input text-lg font-bold tabular-nums" inputMode="decimal" value={calcPrice} onChange={(e) => setCalcPrice(e.target.value)} />
+                        </label>
+                        <label className="block">
+                          <span className="label">Первый взнос, ₽</span>
+                          <input className="input text-lg font-bold tabular-nums" inputMode="decimal" value={calcDown} onChange={(e) => setCalcDown(e.target.value)} />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="block">
+                          <span className="label">Наценка, %</span>
+                          <input className="input font-semibold tabular-nums" inputMode="decimal" value={calcMarkupPct} onChange={(e) => setCalcMarkupPct(e.target.value)} />
+                        </label>
+                        <label className="block">
+                          <span className="label">Срок, мес.</span>
+                          <input className="input font-semibold tabular-nums" inputMode="numeric" value={calcMonths} onChange={(e) => setCalcMonths(e.target.value)} />
+                        </label>
                       </div>
                       <div>
-                        <label className="lbl">Первый взнос, ₽</label>
-                        <input className="inp" inputMode="decimal" value={calcDown} onChange={(e) => setCalcDown(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className="lbl">Наценка, %</label>
-                        <input className="inp" inputMode="decimal" value={calcMarkupPct} onChange={(e) => setCalcMarkupPct(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className="lbl">Срок, мес.</label>
-                        <input className="inp" inputMode="numeric" value={calcMonths} onChange={(e) => setCalcMonths(e.target.value)} />
+                        <span className="label">Расчёт наценки</span>
+                        <div className="flex flex-wrap gap-1 rounded-full bg-[#e4f3eb] p-1 dark:bg-[#13221c]" role="group" aria-label="База наценки">
+                          <button
+                            type="button"
+                            onClick={() => setCalcBase("REMAINDER")}
+                            className={
+                              "flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold leading-4 transition cursor-pointer " +
+                              (calcBase === "REMAINDER"
+                                ? "bg-white text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"
+                                : "text-[#567164] hover:text-[#0d2118] dark:text-emerald-100/65 dark:hover:text-white")
+                            }
+                          >
+                            {calcBase === "REMAINDER" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
+                            от остатка
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCalcBase("PRICE")}
+                            className={
+                              "flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold leading-4 transition cursor-pointer " +
+                              (calcBase === "PRICE"
+                                ? "bg-white text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white"
+                                : "text-[#567164] hover:text-[#0d2118] dark:text-emerald-100/65 dark:hover:text-white")
+                            }
+                          >
+                            {calcBase === "PRICE" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
+                            от цены
+                          </button>
+                          <span className="flex min-w-0 flex-1 cursor-default select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-xs font-semibold leading-4 text-[#0d2118] shadow-sm ring-1 ring-emerald-500/30 dark:bg-[#193026] dark:text-white">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+                            за весь срок
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <label className="lbl">База наценки</label>
-                      <select className="inp" value={calcBase} onChange={(e) => setCalcBase(e.target.value as MarkupBaseT)}>
-                        <option value="REMAINDER">На остаток (цена − взнос)</option>
-                        <option value="PRICE">На полную цену товара</option>
-                      </select>
+
+                    <div className="card">
+                      {"res" in calcResult && calcResult.res ? (
+                        <div className="space-y-4">
+                          <div className="sber-banner rounded-[24px] p-5">
+                            <div className="relative z-10 text-xs font-semibold uppercase tracking-wider text-emerald-200/80">
+                              Платёж в месяц
+                            </div>
+                            <div className="relative z-10 mt-1 text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
+                              {formatRub(calcResult.res.monthly)}
+                            </div>
+                            <div className="relative z-10 mt-2 text-xs text-emerald-100/80">
+                              {calcResult.res.lastPayment !== calcResult.res.monthly
+                                ? `последний — ${formatRub(calcResult.res.lastPayment)}`
+                                : `${calcMonths} платежей поровну`}
+                              {" · без процентов и штрафов"}
+                            </div>
+                          </div>
+
+                          <dl className="grid grid-cols-2 gap-3 text-sm">
+                            <div className="rounded-2xl bg-[#f1fcf5] p-3.5 dark:bg-emerald-950/35">
+                              <dt className="muted text-xs">Итого</dt>
+                              <dd className="mt-0.5 text-base font-bold tabular-nums text-[#0f241b] dark:text-white">
+                                {formatRub(calcResult.res.total)}
+                              </dd>
+                            </div>
+                            <div className="rounded-2xl bg-[#f1fcf5] p-3.5 dark:bg-emerald-950/35">
+                              <dt className="muted text-xs">Наценка</dt>
+                              <dd className="mt-0.5 text-base font-bold tabular-nums text-[#148f47] dark:text-emerald-300">
+                                {formatRub(calcResult.res.markup)}
+                              </dd>
+                            </div>
+                            <div className="rounded-2xl bg-[#f1fcf5] p-3.5 dark:bg-emerald-950/35">
+                              <dt className="muted text-xs">В месяц</dt>
+                              <dd className="mt-0.5 text-base font-bold tabular-nums text-[#0f241b] dark:text-white">
+                                {formatRub(calcResult.res.monthly)}
+                              </dd>
+                            </div>
+                            <div className="rounded-2xl bg-[#f1fcf5] p-3.5 dark:bg-emerald-950/35">
+                              <dt className="muted text-xs">К доплате</dt>
+                              <dd className="mt-0.5 text-base font-bold tabular-nums text-[#0f241b] dark:text-white">
+                                {formatRub(calcResult.res.financed)}
+                              </dd>
+                            </div>
+                          </dl>
+
+                          <p className="muted text-xs">Наценка известна в день сделки и не растёт: ни процентов, ни штрафов.</p>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-rose-600">{calcResult.error}</p>
+                      )}
                     </div>
-                    {"res" in calcResult && calcResult.res ? (
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        <div className="rounded-2xl bg-emerald-50/80 p-3 dark:bg-emerald-950/50">
-                          <div className="muted text-[11px]">Итого</div>
-                          <div className="mt-0.5 text-base font-extrabold text-[#0f241b] dark:text-white">{formatRub(calcResult.res.total)}</div>
-                        </div>
-                        <div className="rounded-2xl bg-emerald-50/80 p-3 dark:bg-emerald-950/50">
-                          <div className="muted text-[11px]">Наценка</div>
-                          <div className="mt-0.5 text-base font-extrabold text-[#148f47] dark:text-emerald-300">{formatRub(calcResult.res.markup)}</div>
-                        </div>
-                        <div className="rounded-2xl bg-emerald-50/80 p-3 dark:bg-emerald-950/50">
-                          <div className="muted text-[11px]">В месяц</div>
-                          <div className="mt-0.5 text-base font-extrabold text-[#0f241b] dark:text-white">{formatRub(calcResult.res.monthly)}</div>
-                        </div>
-                        <div className="rounded-2xl bg-emerald-50/80 p-3 dark:bg-emerald-950/50">
-                          <div className="muted text-[11px]">К доплате</div>
-                          <div className="mt-0.5 text-base font-extrabold text-[#0f241b] dark:text-white">{formatRub(calcResult.res.financed)}</div>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-rose-600">{calcResult.error}</p>
-                    )}
                   </div>
                 </div>
               )}
@@ -1751,7 +1824,7 @@ export default function OfflinePage() {
                   </div>
 
                   {/* Экспорт и бэкап */}
-                  <div className="card space-y-3">
+                  <div id="offline-export" className="card scroll-mt-24 space-y-3">
                     <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Экспорт и резервное копирование</h2>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={handleExportCsv} disabled={!effectiveSnapshot} className="btn btn-sm">
@@ -1764,12 +1837,12 @@ export default function OfflinePage() {
                   </div>
 
                   {/* Чёрный список */}
-                  <div className="card space-y-3">
+                  <div id="offline-blacklist" className="card scroll-mt-24 space-y-3">
                     <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Чёрный список ({blacklistView.length})</h2>
                     <form onSubmit={handleSubmitBlacklist} className="grid gap-2.5 sm:grid-cols-3">
-                      <input className="inp" value={blName} onChange={(e) => setBlName(e.target.value)} placeholder="ФИО *" required />
-                      <input className="inp" value={blPhone} onChange={(e) => setBlPhone(e.target.value)} placeholder="Телефон *" required />
-                      <input className="inp" value={blReason} onChange={(e) => setBlReason(e.target.value)} placeholder="Причина" />
+                      <input className="input" value={blName} onChange={(e) => setBlName(e.target.value)} placeholder="ФИО *" required />
+                      <input className="input" value={blPhone} onChange={(e) => setBlPhone(e.target.value)} placeholder="Телефон *" required />
+                      <input className="input" value={blReason} onChange={(e) => setBlReason(e.target.value)} placeholder="Причина" />
                       <button type="submit" className="btn btn-sm sm:col-span-3 sm:justify-self-start">
                         Добавить в ЧС
                       </button>
@@ -1789,7 +1862,7 @@ export default function OfflinePage() {
                   </div>
 
                   {/* Очередь синхронизации */}
-                  <div className="card space-y-3">
+                  <div id="offline-sync" className="card scroll-mt-24 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Очередь синхронизации ({queue.length})</h2>
                       {online && pendingOps.length > 0 && (
@@ -1833,6 +1906,7 @@ export default function OfflinePage() {
                   </div>
                 </div>
               )}
+              </div>
             </main>
 
             {/* Нижнее меню — 100% точная копия онлайн-кабинета ГораСчёт */}
