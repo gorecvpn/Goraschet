@@ -1,18 +1,19 @@
-// ГораСчёт PWA Service Worker v7:
+// ГораСчёт PWA Service Worker v8:
 // 1) При установке прекэширует /offline, /offline.html И все /_next/static/* JS/CSS чанки.
 // 2) Немедленная активация (self.skipWaiting + clients.claim) — исправления и обновления приходят сразу.
 // 3) AbortController-таймауты (10 с) для навигаций и RSC-запросов: не ложно обрывают мобильную сеть и не зависают в офлайне.
 // 4) Network-first кэш HTML всех основных страниц кабинета (PAGES_CACHE) — без интернета показывается полная страница кабинета.
 // 5) Background Sync ("goraschet-offline-sync") и Web Push.
 // 6) Никогда не кэширует /api/* и не-GET запросы. При выходе кэш страниц очищается (CLEAR_PAGES_CACHE).
-const CACHE = "goraschet-pwa-v7";
-const PAGES_CACHE = "goraschet-pages-v7";
+const CACHE = "goraschet-pwa-v8";
+const PAGES_CACHE = "goraschet-pages-v8";
 const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg", "/offline.html"];
 const NAVIGATE_TIMEOUT_MS = 10000;
 const RSC_TIMEOUT_MS = 10000;
 const PRECACHE_TIMEOUT_MS = 10000;
 const CACHEABLE_PAGES = [
   "/dashboard",
+  "/today",
   "/clients",
   "/clients/new",
   "/payments",
@@ -21,9 +22,22 @@ const CACHEABLE_PAGES = [
   "/contracts/new",
   "/debtors",
   "/calculator",
+  "/reports",
+  "/profit",
+  "/investors",
+  "/products",
+  "/suppliers",
+  "/showcase",
   "/cashboxes",
+  "/journal",
+  "/staff",
+  "/salary",
+  "/applications",
+  "/reminders",
   "/blacklist",
   "/settings",
+  "/audit",
+  "/export",
   "/about",
 ];
 

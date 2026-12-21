@@ -2,10 +2,20 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  applyOfflineQueueToSnapshot,
+  createOfflineApplicationCreateOp,
+  createOfflineClientCreateOp,
+  createOfflineContractCreateOp,
+  createOfflineDebtorContactOp,
+  createOfflineInvestorCreateOp,
+  createOfflineProductCreateOp,
+  createOfflineSupplierCreateOp,
   fetchWithTimeout,
+  findForbiddenSnapshotKeys,
   isNetworkLikeError,
   mapRouteToOfflineUrl,
   parseOfflineTabParam,
+  type OfflineSnapshot,
 } from "../src/lib/offlineSyncPure";
 
 const ROOT = path.join(__dirname, "..");
@@ -55,23 +65,41 @@ describe("fetchWithTimeout", () => {
   });
 });
 
-describe("offline route mapping", () => {
-  it("maps cabinet routes to /offline tabs", () => {
+describe("offline route mapping (A-to-Z parity)", () => {
+  it("maps every cabinet route to its matching /offline tab", () => {
+    expect(mapRouteToOfflineUrl("/dashboard")).toBe("/offline");
+    expect(mapRouteToOfflineUrl("/today")).toBe("/offline?tab=today");
     expect(mapRouteToOfflineUrl("/debtors")).toBe("/offline?tab=debtors");
     expect(mapRouteToOfflineUrl("/debtors?tab=call")).toBe("/offline?tab=debtors");
     expect(mapRouteToOfflineUrl("/clients/abc")).toBe("/offline?tab=clients");
     expect(mapRouteToOfflineUrl("/contracts")).toBe("/offline?tab=contracts");
     expect(mapRouteToOfflineUrl("/payments")).toBe("/offline?tab=payment");
     expect(mapRouteToOfflineUrl("/calculator")).toBe("/offline?tab=calculator");
-    expect(mapRouteToOfflineUrl("/cashboxes")).toBe("/offline?tab=more");
-    expect(mapRouteToOfflineUrl("/blacklist")).toBe("/offline?tab=more");
-    expect(mapRouteToOfflineUrl("/dashboard")).toBe("/offline");
-    expect(mapRouteToOfflineUrl("/settings")).toBe("/offline");
+    expect(mapRouteToOfflineUrl("/reports")).toBe("/offline?tab=reports");
+    expect(mapRouteToOfflineUrl("/profit")).toBe("/offline?tab=profit");
+    expect(mapRouteToOfflineUrl("/investors")).toBe("/offline?tab=investors");
+    expect(mapRouteToOfflineUrl("/products")).toBe("/offline?tab=products");
+    expect(mapRouteToOfflineUrl("/suppliers")).toBe("/offline?tab=suppliers");
+    expect(mapRouteToOfflineUrl("/showcase")).toBe("/offline?tab=showcase");
+    expect(mapRouteToOfflineUrl("/cashboxes")).toBe("/offline?tab=cashboxes");
+    expect(mapRouteToOfflineUrl("/journal")).toBe("/offline?tab=journal");
+    expect(mapRouteToOfflineUrl("/staff")).toBe("/offline?tab=staff");
+    expect(mapRouteToOfflineUrl("/salary")).toBe("/offline?tab=salary");
+    expect(mapRouteToOfflineUrl("/applications")).toBe("/offline?tab=applications");
+    expect(mapRouteToOfflineUrl("/reminders")).toBe("/offline?tab=reminders");
+    expect(mapRouteToOfflineUrl("/blacklist")).toBe("/offline?tab=blacklist");
+    expect(mapRouteToOfflineUrl("/settings")).toBe("/offline?tab=settings");
+    expect(mapRouteToOfflineUrl("/developer")).toBe("/offline?tab=developer");
+    expect(mapRouteToOfflineUrl("/audit")).toBe("/offline?tab=audit");
+    expect(mapRouteToOfflineUrl("/export")).toBe("/offline?tab=export");
+    expect(mapRouteToOfflineUrl("/about")).toBe("/offline?tab=about");
   });
 
-  it("parses ?tab= safely", () => {
+  it("parses ?tab= safely for all A-to-Z tabs", () => {
     expect(parseOfflineTabParam("?tab=clients")).toBe("clients");
     expect(parseOfflineTabParam("tab=payment")).toBe("payment");
+    expect(parseOfflineTabParam("?tab=investors")).toBe("investors");
+    expect(parseOfflineTabParam("?tab=products")).toBe("products");
     expect(parseOfflineTabParam("?tab=unknown")).toBeNull();
     expect(parseOfflineTabParam("")).toBeNull();
   });
@@ -83,11 +111,120 @@ describe("offline route mapping", () => {
   });
 });
 
-describe("service worker v7 offline resilience & immediate activation", () => {
+describe("A-to-Z offline optimistic queue projection", () => {
+  const baseSnapshot: OfflineSnapshot = {
+    orgId: "org1",
+    orgName: "Аманат",
+    canTakePayments: true,
+    syncedAt: "2026-12-21T00:00:00.000Z",
+    org: {
+      id: "org1",
+      name: "Аманат",
+      contractPrefix: "Д-",
+      defaultMarkupBp: 1500,
+      roundTo: 100,
+      city: "Грозный",
+      phone: null,
+      legalName: null,
+    },
+    clients: [],
+    contracts: [],
+    cashboxes: [{ id: "b1", name: "Основная", balance: 1000000 }],
+    contacts: [],
+    products: [],
+    suppliers: [],
+    applications: [],
+    investors: [],
+  };
+
+  it("optimistically applies client, contract, debtor contact, product, supplier, application, and investor ops without forbidden snapshot keys", () => {
+    const clientOp = createOfflineClientCreateOp({
+      fullName: "Ахмед Исаев",
+      phone: "+79280001122",
+      phone2: "+79280003344",
+      workplace: "Стройка",
+      guarantor: "Брат +79281112233",
+      passport: "9600 123456",
+      address: "Грозный",
+    });
+    const productOp = createOfflineProductCreateOp({
+      name: "iPhone 16",
+      price: 9000000,
+      purchasePrice: 7500000,
+      stock: 3,
+    });
+    const supplierOp = createOfflineSupplierCreateOp({
+      name: "ОптТехника",
+      phone: "+79285554433",
+    });
+    const investorOp = createOfflineInvestorCreateOp({
+      name: "Руслан Инвестор",
+      profitShareBp: 7000,
+    });
+    const contractOp = createOfflineContractCreateOp({
+      clientId: clientOp.payload.localId,
+      productId: productOp.payload.localId,
+      productName: "iPhone 16",
+      price: 9000000,
+      purchasePrice: 7500000,
+      downPayment: 1000000,
+      markupBp: 1500,
+      months: 6,
+      markupBase: "REMAINDER",
+      startDate: "2026-12-21",
+      cashboxId: "b1",
+      investorId: investorOp.payload.localId,
+      supplierId: supplierOp.payload.localId,
+    });
+    const contactOp = createOfflineDebtorContactOp({
+      contractId: contractOp.payload.localId,
+      type: "PROMISE",
+      text: "Оплатит в пятницу",
+      promiseDate: "2026-12-25",
+      promiseAmount: 1500000,
+    });
+    const appOp = createOfflineApplicationCreateOp({
+      fullName: "Магомед",
+      phone: "+79287778899",
+      productName: "MacBook Air",
+      price: 11000000,
+      downPayment: 2000000,
+      termMonths: 10,
+    });
+
+    const next = applyOfflineQueueToSnapshot(baseSnapshot, [
+      clientOp,
+      productOp,
+      supplierOp,
+      investorOp,
+      contractOp,
+      contactOp,
+      appOp,
+    ]);
+
+    expect(next.clients).toHaveLength(1);
+    expect(next.clients[0].workplace).toBe("Стройка");
+    expect(next.products).toHaveLength(1);
+    expect(next.products![0].stock).toBe(2); // decremented by contract_create
+    expect(next.suppliers).toHaveLength(1);
+    expect(next.investors).toHaveLength(1);
+    expect(next.contracts).toHaveLength(1);
+    expect(next.contracts[0].investorName).toBe("Руслан Инвестор");
+    expect(next.contracts[0].supplierName).toBe("ОптТехника");
+    expect(next.contacts).toHaveLength(1);
+    expect(next.contacts![0].promiseDate).toBe("2026-12-25");
+    expect(next.applications).toHaveLength(1);
+    expect(next.cashboxes[0].balance).toBe(2000000); // +10,000₽ downPayment
+    // Verify passport from client_create op is NEVER leaked into snapshot
+    expect(findForbiddenSnapshotKeys(next)).toEqual([]);
+  });
+});
+
+describe("service worker v8 offline resilience & immediate activation", () => {
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
-  it("uses timeouts, RSC handling and cached cabinet pages", () => {
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v7"');
-    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v7"');
+  it("uses timeouts, RSC handling and expanded cached cabinet pages", () => {
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v8"');
+    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v8"');
     expect(sw).toContain("AbortController");
     expect(sw).toContain('req.headers.get("RSC")');
     expect(sw).toContain("CLEAR_PAGES_CACHE");
@@ -96,6 +233,9 @@ describe("service worker v7 offline resilience & immediate activation", () => {
     expect(sw).not.toContain("if (!self.registration.active)");
     expect(sw).toContain('"/clients/new"');
     expect(sw).toContain('"/contracts/new"');
+    expect(sw).toContain('"/investors"');
+    expect(sw).toContain('"/products"');
+    expect(sw).toContain('"/reports"');
   });
 
   it("never redirects online users to /offline in error boundary", () => {
@@ -111,6 +251,8 @@ describe("service worker v7 offline resilience & immediate activation", () => {
     expect(offSrc).not.toContain("(офлайн)");
     expect(offSrc).toContain('tab === "dashboard"');
     expect(offSrc).toContain('tab === "debtors"');
+    expect(offSrc).toContain('tab === "investors"');
+    expect(offSrc).toContain('tab === "products"');
     expect(offSrc).toContain("ГораСчёт");
   });
 
@@ -127,18 +269,21 @@ describe("service worker v7 offline resilience & immediate activation", () => {
     expect(layout).not.toContain("page-enter");
   });
 
-  it("uses real Sberbank .input/.label classes, SVG bell, calculator pills, and smooth tab transition in /offline", () => {
-    const offSrc = fs.readFileSync(path.join(ROOT, "src/app/offline/page.tsx"), "utf8");
-    expect(offSrc).not.toMatch(/className="inp\b/);
-    expect(offSrc).not.toMatch(/className="lbl\b/);
-    expect(offSrc).not.toContain("🔔");
-    expect(offSrc).toContain('className="input');
-    expect(offSrc).toContain('className="label"');
-    expect(offSrc).toContain("SearchBox");
-    expect(offSrc).toContain("от остатка");
-    expect(offSrc).toContain("от цены");
-    expect(offSrc).toContain("за весь срок");
-    expect(offSrc).toContain("offline-tab-enter");
-    expect(offSrc).toContain("M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9");
+  it("uses real Sberbank .input/.label classes, SVG bell, calculator pills, and smooth tab transition across /offline", () => {
+    const offPageSrc = fs.readFileSync(path.join(ROOT, "src/app/offline/page.tsx"), "utf8");
+    const clientsSrc = fs.readFileSync(path.join(ROOT, "src/components/offline/OfflineClientsTab.tsx"), "utf8");
+    const calcSrc = fs.readFileSync(path.join(ROOT, "src/components/offline/OfflineCalculatorTab.tsx"), "utf8");
+    const combined = offPageSrc + "\n" + clientsSrc + "\n" + calcSrc;
+    expect(combined).not.toMatch(/className="inp\b/);
+    expect(combined).not.toMatch(/className="lbl\b/);
+    expect(offPageSrc).not.toContain("🔔");
+    expect(clientsSrc).toContain('className="input"');
+    expect(clientsSrc).toContain('className="label"');
+    expect(offPageSrc).toContain("SearchBox");
+    expect(calcSrc).toContain("от остатка");
+    expect(calcSrc).toContain("от цены");
+    expect(calcSrc).toContain("за весь срок");
+    expect(offPageSrc).toContain("offline-tab-enter");
+    expect(offPageSrc).toContain("M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9");
   });
 });
