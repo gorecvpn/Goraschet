@@ -571,6 +571,10 @@ export function OfflineContractsTab({
               setCreatingClient(false);
               setSelectedId(id);
             }}
+            onCancel={() => {
+              setShowForm(false);
+              setCreatingClient(false);
+            }}
             clients={contractClients}
             clientId={formClientId}
             tariffs={contractTariffs}

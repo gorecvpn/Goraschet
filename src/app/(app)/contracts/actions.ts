@@ -81,8 +81,8 @@ async function createContractCore(u: Awaited<ReturnType<typeof requireUser>>, fd
     }
     const roundTo = int(fd, "roundTo", u.org.roundTo);
     const mode = opt(fd, "mode") === "EQUAL" ? "EQUAL" : "LAST";
-    // Платежи всегда ежемесячные: шаг в днях больше не выбирается
-    const intervalDays = null;
+    const rawInterval = parseInt(opt(fd, "intervalDays") ?? "", 10);
+    const intervalDays = Number.isInteger(rawInterval) && rawInterval >= 1 && rawInterval <= 365 ? rawInterval : null;
     const calc = calcContract({ price, downPayment, termMonths, markupBp, period, base, markupOverride, roundTo, mode, intervalDays });
     const startDate = date(fd, "startDate");
     const firstDueDate = date(fd, "firstDueDate");

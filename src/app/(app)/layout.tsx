@@ -128,7 +128,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 >
                   +
                 </span>
-                <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">Оплаты</span>
+                <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">Платежи</span>
               </Link>
             )}
             <NavLink href="/contracts" className={tab}><span className="text-[18px] leading-none">▤︎</span>Договоры</NavLink>

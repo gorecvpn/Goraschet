@@ -1175,7 +1175,7 @@ export default function OfflinePage() {
                   +
                 </span>
                 <span className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-[#567164] dark:text-emerald-100/65">
-                  Оплаты
+                  Платежи
                 </span>
               </button>
 

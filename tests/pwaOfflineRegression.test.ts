@@ -223,8 +223,8 @@ describe("A-to-Z offline optimistic queue projection", () => {
 describe("service worker v9 offline resilience & immediate activation", () => {
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
   it("uses timeouts, RSC handling and expanded cached cabinet pages", () => {
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v16"');
-    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v16"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v17"');
+    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v17"');
     expect(sw).toContain("AbortController");
     expect(sw).toContain('req.headers.get("RSC")');
     expect(sw).toContain("CLEAR_PAGES_CACHE");

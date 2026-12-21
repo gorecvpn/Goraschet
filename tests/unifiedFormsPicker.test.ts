@@ -63,8 +63,8 @@ describe("shared ClientForm / ContractForm online and offline", () => {
   it("passport scan offline shows the internet hint", () => {
     expect(src("src/components/PassportScanButton.tsx")).toContain("Распознавание паспорта доступно при подключении к интернету");
   });
-  it("bumps service worker cache to v16", () => {
-    expect(src("public/sw.js")).toContain('const CACHE = "goraschet-pwa-v16"');
+  it("bumps service worker cache to v17", () => {
+    expect(src("public/sw.js")).toContain('const CACHE = "goraschet-pwa-v17"');
   });
 });
 

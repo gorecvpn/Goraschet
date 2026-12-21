@@ -2,7 +2,7 @@
 import { prisma } from "@/lib/db";
 import { act } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { str, opt, optDate } from "@/lib/form";
+import { str, opt, optDate, optMoney } from "@/lib/form";
 import { normalizePhone, normalizePassport } from "@/lib/normalize";
 import { clientScope, canDelete } from "@/lib/access";
 
@@ -13,12 +13,17 @@ function clientData(fd: FormData) {
     fullName: str(fd, "fullName"),
     phone,
     phone2: opt(fd, "phone2") ? normalizePhone(opt(fd, "phone2")) : null,
+    email: opt(fd, "email"),
     telegramChatId: opt(fd, "telegramChatId"),
+    telegramUsername: opt(fd, "telegramUsername"),
+    whatsappPhone: opt(fd, "whatsappPhone") ? normalizePhone(opt(fd, "whatsappPhone")) : null,
     passport: opt(fd, "passport") ? normalizePassport(opt(fd, "passport")) : null,
     passportIssued: opt(fd, "passportIssued"),
+    passportIssuedAt: optDate(fd, "passportIssuedAt"),
     birthDate: optDate(fd, "birthDate"),
     address: opt(fd, "address"),
     workplace: opt(fd, "workplace"),
+    monthlyIncome: optMoney(fd, "monthlyIncome"),
     guarantor: opt(fd, "guarantor"),
     notes: opt(fd, "notes"),
   };

@@ -62,7 +62,15 @@ function applyParsedToForm(btnEl: HTMLElement | null, parsed: ParsedRussianPassp
 
 const OFFLINE_HINT = "Распознавание паспорта доступно при подключении к интернету";
 
-export function PassportScanButton({ offline = false }: { offline?: boolean } = {}) {
+export function PassportScanButton({
+  offline = false,
+  compact = false,
+  onParsed,
+}: {
+  offline?: boolean;
+  compact?: boolean;
+  onParsed?: (parsed: ParsedRussianPassport) => number | void;
+} = {}) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,7 +116,14 @@ export function PassportScanButton({ offline = false }: { offline?: boolean } = 
         parsed = parseRussianPassportText(ocrRes?.data?.text ?? "");
       }
 
-      const filled = applyParsedToForm(rootRef.current, parsed);
+      let filled = 0;
+      if (onParsed && parsed) {
+        const resCount = onParsed(parsed);
+        filled = typeof resCount === "number" ? resCount : [parsed.fullName, parsed.passport, parsed.birthDate, parsed.address].filter(Boolean).length;
+      } else {
+        filled = applyParsedToForm(rootRef.current, parsed);
+      }
+
       if (filled > 0) {
         setStatus({
           kind: "ok",
@@ -130,6 +145,72 @@ export function PassportScanButton({ offline = false }: { offline?: boolean } = 
     }
   }
 
+  function triggerScan() {
+    if (offline) {
+      setStatus({ kind: "info", text: OFFLINE_HINT });
+      return;
+    }
+    inputRef.current?.click();
+  }
+
+  const statusBox = status ? (
+    <div
+      role="status"
+      className={
+        "mt-2 rounded-xl px-3 py-2 text-xs " +
+        (status.kind === "ok"
+          ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+          : status.kind === "err"
+            ? "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200")
+      }
+    >
+      {status.text}
+    </div>
+  ) : null;
+
+  if (compact) {
+    return (
+      <div ref={rootRef} className="flex flex-col items-end">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={triggerScan}
+            title="Сфотографировать паспорт"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-200/80 bg-[#edf7f1] text-[#148f47] transition hover:bg-[#e0f2e7] active:scale-95 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+          >
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={triggerScan}
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[#0f2d1e]/[0.12] bg-white px-2.5 text-xs font-medium text-[#0d2118] transition hover:bg-[#f3f7f4] active:scale-95 dark:border-emerald-400/20 dark:bg-[#142c21] dark:text-emerald-100"
+          >
+            <svg viewBox="0 0 24 24" className="size-3.5 text-[#148f47] dark:text-emerald-300" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+              <path d="M7 12h10" />
+            </svg>
+            {busy ? "Распознаём…" : "Сканировать"}
+          </button>
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+        {statusBox}
+      </div>
+    );
+  }
+
   return (
     <div ref={rootRef} className="sm:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200/80 bg-[#f1f7f4] px-3.5 py-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
@@ -144,13 +225,7 @@ export function PassportScanButton({ offline = false }: { offline?: boolean } = 
         <button
           type="button"
           disabled={busy}
-          onClick={() => {
-            if (offline) {
-              setStatus({ kind: "info", text: OFFLINE_HINT });
-              return;
-            }
-            inputRef.current?.click();
-          }}
+          onClick={triggerScan}
           className="btn-sec btn-sm inline-flex shrink-0 items-center gap-1.5"
         >
           <svg
@@ -176,20 +251,7 @@ export function PassportScanButton({ offline = false }: { offline?: boolean } = 
           className="hidden"
         />
       </div>
-      {status && (
-        <p
-          className={
-            "mt-1.5 text-xs " +
-            (status.kind === "ok"
-              ? "text-emerald-700 dark:text-emerald-300"
-              : status.kind === "err"
-              ? "text-rose-600 dark:text-rose-400"
-              : "muted")
-          }
-        >
-          {status.text}
-        </p>
-      )}
+      {statusBox}
     </div>
   );
 }

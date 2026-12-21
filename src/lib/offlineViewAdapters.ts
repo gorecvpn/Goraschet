@@ -594,15 +594,21 @@ const fdMoney = (fd: FormData, k: string) => {
 /** Данные общей ClientForm -> вход createOfflineClientCreateOp. */
 export function offlineClientInputFromForm(fd: FormData) {
   const opt = (k: string) => fdStr(fd, k) || undefined;
+  const income = fdMoney(fd, "monthlyIncome");
   return {
     fullName: fdStr(fd, "fullName"),
     phone: fdStr(fd, "phone"),
     phone2: opt("phone2"),
+    email: opt("email"),
     telegramChatId: opt("telegramChatId"),
+    telegramUsername: opt("telegramUsername"),
+    whatsappPhone: opt("whatsappPhone"),
     passport: opt("passport"),
     passportIssued: opt("passportIssued"),
+    passportIssuedAt: opt("passportIssuedAt"),
     birthDate: opt("birthDate"),
     workplace: opt("workplace"),
+    monthlyIncome: income > 0 ? income : undefined,
     address: opt("address"),
     guarantor: opt("guarantor"),
     note: opt("notes"),
@@ -649,5 +655,23 @@ export function offlineContractInputFromForm(fd: FormData, snapshot: OfflineSnap
     markupOverride: manual ? fdMoney(fd, "markupManual") : null,
     roundTo: Number.isInteger(roundRaw) && roundRaw >= 1 ? roundRaw : undefined,
     scheduleMode: (fdStr(fd, "mode") === "EQUAL" ? "EQUAL" : "LAST") as "LAST" | "EQUAL",
+    intervalDays: (() => {
+      const iv = parseInt(fdStr(fd, "intervalDays"), 10);
+      return Number.isInteger(iv) && iv >= 1 && iv <= 365 ? iv : undefined;
+    })(),
+    items: (() => {
+      try {
+        const arr = JSON.parse(fdStr(fd, "items") || "[]");
+        return Array.isArray(arr) && arr.length > 0 ? arr : undefined;
+      } catch {
+        return undefined;
+      }
+    })(),
+    guarantors: (() => {
+      const name = opt("g1_name");
+      const phone = opt("g1_phone");
+      if (!name || !phone) return undefined;
+      return [{ fullName: name, phone, relation: opt("g1_relation") ?? null }];
+    })(),
   };
 }

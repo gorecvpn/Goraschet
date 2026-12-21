@@ -57,9 +57,14 @@ const ClientCreateOpSchema = z.object({
     workplace: z.string().max(300).optional(),
     guarantor: z.string().max(300).optional(),
     managerId: z.string().max(128).optional(),
+    email: z.string().max(200).optional(),
+    monthlyIncome: z.number().int().min(0).optional(),
     telegramChatId: z.string().max(64).optional(),
+    telegramUsername: z.string().max(100).optional(),
+    whatsappPhone: z.string().max(40).optional(),
     passport: z.string().max(64).optional(),
     passportIssued: z.string().max(300).optional(),
+    passportIssuedAt: z.string().max(16).optional(),
     note: z.string().max(1000).optional(),
     address: z.string().max(500).optional(),
   }),
@@ -115,6 +120,9 @@ const ContractCreateOpSchema = z.object({
     markupOverride: z.number().int().min(0).optional(),
     roundTo: z.number().int().min(1).max(100000).optional(),
     scheduleMode: z.enum(["LAST", "EQUAL"]).optional(),
+    intervalDays: z.number().int().min(1).max(365).optional(),
+    items: z.array(z.object({ name: z.string().max(250), quantity: z.number().int().min(1), price: z.number().int().min(0) })).max(50).optional(),
+    guarantors: z.array(z.object({ fullName: z.string().max(200), phone: z.string().max(40), relation: z.string().max(100).nullable().optional() })).max(5).optional(),
   }),
 });
 
@@ -342,12 +350,17 @@ export async function POST(req: Request) {
             fullName: op.payload.fullName,
             phone: normalizePhone(op.payload.phone) || op.payload.phone,
             phone2: op.payload.phone2?.trim() ? normalizePhone(op.payload.phone2) || op.payload.phone2.trim() : null,
+            email: op.payload.email?.trim() || null,
             birthDate: op.payload.birthDate ? parseDate(op.payload.birthDate) : null,
             workplace: op.payload.workplace?.trim() || null,
+            monthlyIncome: op.payload.monthlyIncome ?? null,
             guarantor: op.payload.guarantor?.trim() || null,
             telegramChatId: op.payload.telegramChatId?.trim() || null,
+            telegramUsername: op.payload.telegramUsername?.trim() || null,
+            whatsappPhone: op.payload.whatsappPhone?.trim() ? normalizePhone(op.payload.whatsappPhone) || op.payload.whatsappPhone.trim() : null,
             passport: op.payload.passport?.trim() || null,
             passportIssued: op.payload.passportIssued?.trim() || null,
+            passportIssuedAt: op.payload.passportIssuedAt?.trim() ? parseDate(op.payload.passportIssuedAt.trim()) : null,
             notes: op.payload.note?.trim() || null,
             address: op.payload.address?.trim() || null,
             managerId: assignedManager,
@@ -461,11 +474,12 @@ export async function POST(req: Request) {
           markupOverride: op.payload.markupOverride ?? null,
           mode: op.payload.scheduleMode,
           roundTo,
+          intervalDays: op.payload.intervalDays ?? null,
         });
         const startDate = parseDate(op.payload.startDate);
         const firstDueIso = op.payload.firstDueDate || addOneMonthIso(op.payload.startDate);
         const firstDueDate = parseDate(firstDueIso);
-        const schedule = generateSchedule(calc.financed, op.payload.months, firstDueDate, roundTo);
+        const schedule = generateSchedule(calc.financed, op.payload.months, firstDueDate, roundTo, op.payload.intervalDays ?? null);
         const purchasePrice = canSeeFinance(u) ? (op.payload.purchasePrice ?? 0) : 0;
         const resolvedInvestorId =
           u.role === "OWNER" && op.payload.investorId?.trim()
@@ -505,11 +519,19 @@ export async function POST(req: Request) {
               managerId: assignedManager,
               investorId: resolvedInvestorId,
               supplierId: resolvedSupplierId,
+              intervalDays: op.payload.intervalDays ?? null,
               tariffId: op.payload.tariffId?.trim() || null,
               markupPeriod,
               markupBase: op.payload.markupBase,
               productName: op.payload.productName,
               productDetails: op.payload.productDetails?.trim() || null,
+              items: op.payload.items ?? [],
+              guarantors: (op.payload.guarantors ?? []).map((g) => ({
+                fullName: g.fullName,
+                phone: normalizePhone(g.phone) || g.phone,
+                relation: g.relation ?? null,
+                passport: null,
+              })),
               purchasePrice,
               price: op.payload.price,
               downPayment: op.payload.downPayment,

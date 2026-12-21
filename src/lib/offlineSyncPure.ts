@@ -50,8 +50,12 @@ export interface OfflineClient {
   fullName: string;
   phone: string;
   phone2?: string | null;
+  email?: string | null;
   birthDate?: string | null;
   workplace?: string | null;
+  monthlyIncome?: number | null;
+  telegramUsername?: string | null;
+  whatsappPhone?: string | null;
   guarantor?: string | null;
   note?: string | null;
   address?: string | null;
@@ -342,13 +346,18 @@ export interface OfflineClientCreatePayload {
   fullName: string;
   phone: string;
   phone2?: string;
+  email?: string;
   birthDate?: string;
   workplace?: string;
+  monthlyIncome?: number;
   guarantor?: string;
   managerId?: string;
   telegramChatId?: string;
+  telegramUsername?: string;
+  whatsappPhone?: string;
   passport?: string;
   passportIssued?: string;
+  passportIssuedAt?: string;
   note?: string;
   address?: string;
 }
@@ -607,13 +616,18 @@ export function createOfflineClientCreateOp(input: {
   fullName: string;
   phone: string;
   phone2?: string;
+  email?: string;
   birthDate?: string;
   workplace?: string;
+  monthlyIncome?: number;
   guarantor?: string;
   managerId?: string;
   telegramChatId?: string;
+  telegramUsername?: string;
+  whatsappPhone?: string;
   passport?: string;
   passportIssued?: string;
+  passportIssuedAt?: string;
   note?: string;
   address?: string;
   createdAt?: string;
@@ -639,13 +653,18 @@ export function createOfflineClientCreateOp(input: {
       fullName,
       phone,
       ...(clean(input.phone2) ? { phone2: clean(input.phone2) } : {}),
+      ...(clean(input.email) ? { email: clean(input.email) } : {}),
       ...(clean(input.birthDate) ? { birthDate: clean(input.birthDate) } : {}),
       ...(clean(input.workplace) ? { workplace: clean(input.workplace) } : {}),
+      ...(Number.isInteger(input.monthlyIncome) && (input.monthlyIncome ?? 0) > 0 ? { monthlyIncome: input.monthlyIncome } : {}),
       ...(clean(input.guarantor) ? { guarantor: clean(input.guarantor) } : {}),
       ...(clean(input.managerId) ? { managerId: clean(input.managerId) } : {}),
       ...(clean(input.telegramChatId) ? { telegramChatId: clean(input.telegramChatId) } : {}),
+      ...(clean(input.telegramUsername) ? { telegramUsername: clean(input.telegramUsername) } : {}),
+      ...(clean(input.whatsappPhone) ? { whatsappPhone: clean(input.whatsappPhone) } : {}),
       ...(clean(input.passport) ? { passport: clean(input.passport) } : {}),
       ...(clean(input.passportIssued) ? { passportIssued: clean(input.passportIssued) } : {}),
+      ...(clean(input.passportIssuedAt) ? { passportIssuedAt: clean(input.passportIssuedAt) } : {}),
       ...(clean(input.note) ? { note: clean(input.note) } : {}),
       ...(clean(input.address) ? { address: clean(input.address) } : {}),
     },
@@ -751,6 +770,9 @@ export function createOfflineContractCreateOp(input: {
   markupOverride?: number | null;
   roundTo?: number;
   scheduleMode?: "LAST" | "EQUAL";
+  intervalDays?: number;
+  items?: { name: string; quantity: number; price: number }[];
+  guarantors?: { fullName: string; phone: string; relation?: string | null }[];
   createdAt?: string;
 }): Extract<OfflineQueueItem, { type: "contract_create" }> {
   const clientId = input.clientId.trim();

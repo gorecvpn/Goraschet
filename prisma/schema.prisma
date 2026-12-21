@@ -320,18 +320,26 @@ model Client {
   org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   fullName       String
   phone          String
-  phone2         String?
-  passport       String?
-  passportIssued String?
-  birthDate      DateTime?    @db.Date
-  address        String?
-  workplace      String?
-  guarantor      String?
-  notes          String?
-  managerId      String?
-  manager        User?        @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
+  phone2           String?
+  email            String?
+  passport         String?
+  passportIssued   String?
+  passportIssuedAt DateTime?    @db.Date
+  birthDate        DateTime?    @db.Date
+  address          String?
+  workplace        String?
+  /// Ежемесячный доход клиента, копейки
+  monthlyIncome    Int?
+  guarantor        String?
+  notes            String?
+  managerId        String?
+  manager          User?        @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
+  /// Telegram @username клиента
+  telegramUsername String?
+  /// WhatsApp телефон клиента (нормализованный)
+  whatsappPhone    String?
   /// Telegram Chat ID клиента для автоматических напоминаний ботом компании
-  telegramChatId String?
+  telegramChatId   String?
   publicToken    String       @unique @default(uuid())
   clientOpId     String?
   createdAt      DateTime     @default(now())
