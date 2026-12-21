@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { SearchBox } from "@/components/lists/ListKit";
 import {
   createOfflineDebtorContactOp,
   createOfflineWhatsappReminderOp,
@@ -9,144 +8,183 @@ import {
   type OfflineContract,
 } from "@/lib/offlineSyncPure";
 import { formatRub, parseRub } from "@/lib/money";
+import { Money, PageHeader } from "@/components/ui";
 import {
-  CONTACT_TYPE_LABELS,
+  Avatar,
+  FilterButton,
+  ListCard,
+  ListEmpty,
+  ListFooter,
+  Pill,
+  PillRow,
+  RowMenu,
+  SearchBox,
+  SortButton,
+  matchQuery,
+  rub,
+} from "@/components/lists/ListKit";
+import {
   formatIsoDateRu,
+  formatPhoneRu,
   todayLocalIso,
   type OfflineViewCtx,
 } from "./offlineHelpers";
 
-type DebtorTab = "all" | "call" | "nocontact" | "promises" | "broken" | "today";
+type DebtorSubTab = "all" | "call" | "nocontact" | "promised" | "broken" | "today";
 type DebtorSort = "risk" | "sum" | "days" | "name";
-type BucketFilter = "all" | "1-7" | "8-30" | "31-90" | "90+";
+
+const iconBtn =
+  "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e6f3ec] text-sm text-[#148f47] transition hover:bg-[#d5ecdf] active:scale-95 dark:bg-emerald-950/70 dark:text-emerald-300";
 
 export function OfflineDebtorsTab({ ctx }: { ctx: OfflineViewCtx }) {
-  const { snapshot, enqueueOp, showNotice, startPaymentFor } = ctx;
-  const prefix = snapshot.org?.contractPrefix ?? "Д-";
+  const {
+    snapshot,
+    enqueueOp,
+    showNotice,
+    startPaymentFor,
+    downloadCsv,
+    openContractDetail,
+    openClientDetail,
+  } = ctx;
   const today = todayLocalIso();
+  const prefix = snapshot.org?.contractPrefix ?? "Д-";
 
+  const [subTab, setSubTab] = useState<DebtorSubTab>("all");
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<DebtorTab>("all");
   const [sort, setSort] = useState<DebtorSort>("risk");
-  const [bucket, setBucket] = useState<BucketFilter>("all");
+  const [minDays, setMinDays] = useState(0);
+  const [showMin, setShowMin] = useState(false);
 
-  // Contact / Promise Modal State
   const [contactContract, setContactContract] = useState<OfflineContract | null>(null);
-  const [contactType, setContactType] = useState<OfflineContactType>("CALL");
+  const [contactType, setContactType] = useState<OfflineContactType>("PROMISE");
   const [contactText, setContactText] = useState("");
-  const [promiseDate, setPromiseDate] = useState("");
+  const [promiseDate, setPromiseDate] = useState(today);
   const [promiseAmountStr, setPromiseAmountStr] = useState("");
 
   const contactsByContract = useMemo(() => {
-    const map = new Map<string, NonNullable<OfflineViewCtx["snapshot"]["contacts"]>>();
+    const map = new Map<string, NonNullable<typeof snapshot.contacts>>();
     for (const c of snapshot.contacts ?? []) {
-      const arr = map.get(c.contractId) ?? [];
-      arr.push(c);
-      map.set(c.contractId, arr);
+      const list = map.get(c.contractId) ?? [];
+      list.push(c);
+      map.set(c.contractId, list);
     }
     return map;
   }, [snapshot.contacts]);
 
   const enriched = useMemo(() => {
-    return snapshot.contracts
-      .filter((c) => c.status === "ACTIVE" && (c.isOverdue || c.nextDueDate === today))
+    const active = snapshot.contracts.filter((c) => c.status === "ACTIVE");
+    return active
+      .filter(
+        (c) =>
+          c.isOverdue ||
+          c.nextDueDate === today ||
+          (c.schedule ?? []).some((s) => s.dueDate === today && s.paidAmount < s.amount),
+      )
       .map((c) => {
         const logs = contactsByContract.get(c.id) ?? [];
-        const latest = logs[0] ?? null;
-        const latestPromise = logs.find((l) => l.promiseDate) ?? null;
-        const hasActivePromise = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate >= today);
-        const broken = Boolean(c.isOverdue && latestPromise?.promiseDate && latestPromise.promiseDate < today);
+        const latestPromise = logs.find((l) => l.type === "PROMISE" && l.promiseDate);
+        const lastLog = logs[0] ?? null;
+        const hasPromise = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate >= today);
+        const brokenPromise = Boolean(latestPromise?.promiseDate && latestPromise.promiseDate < today && c.isOverdue);
+        const dueToday =
+          c.nextDueDate === today ||
+          (c.schedule ?? []).some((s) => s.dueDate === today && s.paidAmount < s.amount);
         const noContact = c.isOverdue && logs.length === 0;
-        const inCall = c.isOverdue && (!latest || latest.createdAt.slice(0, 10) < today);
-        const inToday = c.nextDueDate === today;
-        const risk = c.daysOverdue * 10 + Math.round(c.overdueAmount / 100000) + (broken ? 100 : 0);
+        const callToday = c.isOverdue && (brokenPromise || noContact || latestPromise?.promiseDate === today);
         return {
-          contract: c,
-          latest,
+          c,
+          logs,
+          lastLog,
           latestPromise,
-          hasActivePromise,
-          broken,
+          hasPromise,
+          brokenPromise,
+          dueToday,
           noContact,
-          inCall,
-          inToday,
-          risk,
+          callToday,
+          phoneDigits: c.clientPhone.replace(/\D/g, ""),
+          phoneFmt: formatPhoneRu(c.clientPhone),
         };
       });
   }, [snapshot.contracts, contactsByContract, today]);
 
-  const buckets = useMemo(() => {
-    const overdueOnly = enriched.filter((r) => r.contract.isOverdue);
-    return {
-      b1: overdueOnly.filter((r) => r.contract.daysOverdue >= 1 && r.contract.daysOverdue <= 7),
-      b2: overdueOnly.filter((r) => r.contract.daysOverdue >= 8 && r.contract.daysOverdue <= 30),
-      b3: overdueOnly.filter((r) => r.contract.daysOverdue >= 31 && r.contract.daysOverdue <= 90),
-      b4: overdueOnly.filter((r) => r.contract.daysOverdue > 90),
-    };
-  }, [enriched]);
+  const overdueOnly = useMemo(() => enriched.filter((e) => e.c.isOverdue), [enriched]);
+  const totalOverdue = useMemo(
+    () => overdueOnly.reduce((s, e) => s + e.c.overdueAmount, 0),
+    [overdueOnly],
+  );
 
-  const tabCounts = useMemo(
+  const buckets = useMemo(() => {
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    for (const { c } of overdueOnly) {
+      if (c.daysOverdue <= 7) b1 += c.overdueAmount;
+      else if (c.daysOverdue <= 30) b2 += c.overdueAmount;
+      else if (c.daysOverdue <= 90) b3 += c.overdueAmount;
+      else b4 += c.overdueAmount;
+    }
+    return { b1, b2, b3, b4 };
+  }, [overdueOnly]);
+
+  const counts = useMemo(
     () => ({
-      all: enriched.filter((r) => r.contract.isOverdue).length,
-      call: enriched.filter((r) => r.inCall).length,
-      nocontact: enriched.filter((r) => r.noContact).length,
-      promises: enriched.filter((r) => r.hasActivePromise).length,
-      broken: enriched.filter((r) => r.broken).length,
-      today: enriched.filter((r) => r.inToday).length,
+      all: overdueOnly.length,
+      call: enriched.filter((e) => e.callToday).length,
+      nocontact: enriched.filter((e) => e.noContact).length,
+      promised: enriched.filter((e) => e.hasPromise).length,
+      broken: enriched.filter((e) => e.brokenPromise).length,
+      today: enriched.filter((e) => e.dueToday).length,
     }),
-    [enriched],
+    [enriched, overdueOnly],
   );
 
   const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
     return enriched
-      .filter((r) => {
-        if (tab === "all" && !r.contract.isOverdue) return false;
-        if (tab === "call" && !r.inCall) return false;
-        if (tab === "nocontact" && !r.noContact) return false;
-        if (tab === "promises" && !r.hasActivePromise) return false;
-        if (tab === "broken" && !r.broken) return false;
-        if (tab === "today" && !r.inToday) return false;
-
-        if (bucket === "1-7" && (r.contract.daysOverdue < 1 || r.contract.daysOverdue > 7)) return false;
-        if (bucket === "8-30" && (r.contract.daysOverdue < 8 || r.contract.daysOverdue > 30)) return false;
-        if (bucket === "31-90" && (r.contract.daysOverdue < 31 || r.contract.daysOverdue > 90)) return false;
-        if (bucket === "90+" && r.contract.daysOverdue <= 90) return false;
-
-        if (!s) return true;
-        return (
-          r.contract.clientName.toLowerCase().includes(s) ||
-          r.contract.clientPhone.toLowerCase().includes(s) ||
-          r.contract.productName.toLowerCase().includes(s) ||
-          String(r.contract.number).includes(s)
-        );
+      .filter((e) => {
+        if (subTab === "all" && !e.c.isOverdue) return false;
+        if (subTab === "call" && !e.callToday) return false;
+        if (subTab === "nocontact" && !e.noContact) return false;
+        if (subTab === "promised" && !e.hasPromise) return false;
+        if (subTab === "broken" && !e.brokenPromise) return false;
+        if (subTab === "today" && !e.dueToday) return false;
+        if (minDays > 0 && e.c.daysOverdue < minDays) return false;
+        return matchQuery(q, [e.c.clientName, e.c.clientPhone, e.phoneFmt, `${prefix}${e.c.number}`, String(e.c.number)]);
       })
       .sort((a, b) => {
-        if (sort === "sum") return b.contract.overdueAmount - a.contract.overdueAmount;
-        if (sort === "days") return b.contract.daysOverdue - a.contract.daysOverdue;
-        if (sort === "name") return a.contract.clientName.localeCompare(b.contract.clientName, "ru");
-        return b.risk - a.risk;
+        if (sort === "sum") return b.c.overdueAmount - a.c.overdueAmount;
+        if (sort === "days") return b.c.daysOverdue - a.c.daysOverdue;
+        if (sort === "name") return a.c.clientName.localeCompare(b.c.clientName, "ru");
+        return (
+          (b.brokenPromise ? 1 : 0) - (a.brokenPromise ? 1 : 0) ||
+          b.c.daysOverdue - a.c.daysOverdue ||
+          b.c.overdueAmount - a.c.overdueAmount
+        );
       });
-  }, [enriched, tab, bucket, q, sort]);
+  }, [enriched, subTab, minDays, q, prefix, sort]);
 
-  async function onSubmitContact(e: FormEvent) {
+  const sumShown = useMemo(
+    () => rows.reduce((s, r) => s + (subTab === "today" ? r.c.nextDueAmount : r.c.overdueAmount), 0),
+    [rows, subTab],
+  );
+
+  async function onSaveContact(e: FormEvent) {
     e.preventDefault();
     if (!contactContract) return;
     try {
       const pAmt = promiseAmountStr.trim() ? parseRub(promiseAmountStr) : undefined;
       const op = createOfflineDebtorContactOp({
         contractId: contactContract.id,
-        contractNumber: contactContract.number,
         clientName: contactContract.clientName,
         type: contactType,
         text: contactText,
-        promiseDate: promiseDate || undefined,
-        promiseAmount: pAmt && pAmt > 0 ? pAmt : undefined,
+        promiseDate: contactType === "PROMISE" && promiseDate ? promiseDate : undefined,
+        promiseAmount: pAmt,
       });
-      const ok = await enqueueOp(op, `Контакт по договору ${prefix}${contactContract.number} сохранён`);
+      const ok = await enqueueOp(op, `Контакт по ${contactContract.clientName} записан`);
       if (ok) {
         setContactContract(null);
         setContactText("");
-        setPromiseDate("");
         setPromiseAmountStr("");
       }
     } catch (err) {
@@ -154,209 +192,300 @@ export function OfflineDebtorsTab({ ctx }: { ctx: OfflineViewCtx }) {
     }
   }
 
-  async function queueWhatsapp(c: OfflineContract) {
+  async function onQueueWhatsApp(c: OfflineContract) {
     try {
-      const text = `Здравствуйте, ${c.clientName}! По договору №${c.number} есть неоплаченная сумма ${formatRub(c.overdueAmount || c.nextDueAmount)}. Пожалуйста, свяжитесь с нами. ${snapshot.orgName}`;
       const op = createOfflineWhatsappReminderOp({
         contractId: c.id,
-        contractNumber: c.number,
-        clientPhone: c.clientPhone,
         clientName: c.clientName,
-        text,
+        clientPhone: c.clientPhone,
+        text: `Ассаляму алейкум, ${c.clientName}! Напоминаем об оплате по договору ${prefix}${c.number} (${formatRub(c.overdueAmount || c.nextDueAmount)}).`,
       });
-      await enqueueOp(op, `Напоминание WhatsApp для ${c.clientName} поставлено в очередь`);
+      await enqueueOp(op, `WhatsApp-напоминание для ${c.clientName} поставлено в очередь`);
     } catch (err) {
-      showNotice("err", err instanceof Error ? err.message : "Ошибка");
+      showNotice("err", err instanceof Error ? err.message : "Ошибка постановки напоминания");
     }
   }
 
-  const totalOverdue = enriched.filter((r) => r.contract.isOverdue).reduce((s, r) => s + r.contract.overdueAmount, 0);
+  const tabs: [DebtorSubTab, string][] = [
+    ["all", "Все"],
+    ["call", "Связаться сегодня"],
+    ["nocontact", "Без контакта"],
+    ["promised", "Обещали"],
+    ["broken", "Нарушили"],
+    ["today", "Сегодня"],
+  ];
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-emerald-50">Должники</h1>
-        <p className="text-xs text-slate-500">
-          Всего просрочено: <strong className="text-rose-600">{formatRub(totalOverdue)}</strong> · {tabCounts.all} дог.
-        </p>
-      </div>
-
-      {/* 4 Overdue Buckets */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {(
-          [
-            ["1-7", "1–7 дн.", buckets.b1],
-            ["8-30", "8–30 дн.", buckets.b2],
-            ["31-90", "31–90 дн.", buckets.b3],
-            ["90+", "90+ дн.", buckets.b4],
-          ] as const
-        ).map(([key, label, list]) => {
-          const sum = list.reduce((s, r) => s + r.contract.overdueAmount, 0);
-          const active = bucket === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setBucket(active ? "all" : key)}
-              className={`card p-3 text-left transition ${active ? "ring-2 ring-emerald-500" : ""}`}
-            >
-              <div className="text-[11px] text-slate-500">{label} ({list.length})</div>
-              <div className="mt-0.5 text-sm font-bold text-rose-600">{formatRub(sum)}</div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 6 Tabs matching DebtorsList.tsx */}
-      <div className="flex flex-wrap gap-1.5">
-        {(
-          [
-            ["all", "Все", tabCounts.all],
-            ["call", "Обзвон", tabCounts.call],
-            ["nocontact", "Без контакта", tabCounts.nocontact],
-            ["promises", "Обещания", tabCounts.promises],
-            ["broken", "Сорванные", tabCounts.broken],
-            ["today", "Сегодня", tabCounts.today],
-          ] as const
-        ).map(([id, label, cnt]) => (
+      <PageHeader
+        title="Должники"
+        subtitle={
+          <>
+            Всего просрочено: <Money v={totalOverdue} /> · без штрафов и пеней
+          </>
+        }
+        actions={
           <button
-            key={id}
             type="button"
-            onClick={() => setTab(id)}
-            className={
-              tab === id
-                ? "rounded-full bg-emerald-600 px-3 py-1 text-xs font-medium text-white"
-                : "rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs text-slate-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100"
-            }
+            onClick={() => downloadCsv("debtors")}
+            className="btn-sec rounded-full px-4"
           >
-            {label} ({cnt})
+            Excel
           </button>
-        ))}
-      </div>
+        }
+      />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex-1 min-w-[200px]">
-          <SearchBox value={q} onChange={setQ} placeholder="Поиск должника по ФИО, телефону, договору..." />
+      {/* 4 white aging bucket cards (2x2 on mobile, 4-col on desktop) */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div className="card">
+          <div className="muted text-xs font-medium">Просрочка 1–7 дн.</div>
+          <div className="mt-1.5 text-lg font-bold tracking-tight text-[#0f241b] dark:text-white sm:text-2xl">
+            <Money v={buckets.b1} />
+          </div>
         </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value as DebtorSort)} className="input w-auto">
-          <option value="risk">По риску</option>
-          <option value="sum">По сумме</option>
-          <option value="days">По дням</option>
-          <option value="name">По имени</option>
-        </select>
+        <div className="card">
+          <div className="muted text-xs font-medium">Просрочка 8–30 дн.</div>
+          <div className="mt-1.5 text-lg font-bold tracking-tight text-[#0f241b] dark:text-white sm:text-2xl">
+            <Money v={buckets.b2} />
+          </div>
+        </div>
+        <div className="card">
+          <div className="muted text-xs font-medium">Просрочка 31–90 дн.</div>
+          <div className="mt-1.5 text-lg font-bold tracking-tight text-[#0f241b] dark:text-white sm:text-2xl">
+            <Money v={buckets.b3} />
+          </div>
+        </div>
+        <div className="card">
+          <div className="muted text-xs font-medium">Просрочка 90+ дн.</div>
+          <div className="mt-1.5 text-lg font-bold tracking-tight text-[#0f241b] dark:text-white sm:text-2xl">
+            <Money v={buckets.b4} />
+          </div>
+        </div>
       </div>
 
-      {/* Contact / Promise Form */}
-      {contactContract && (
-        <form onSubmit={onSubmitContact} className="card grid gap-3 p-4 sm:grid-cols-2">
-          <div className="sm:col-span-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-emerald-50">
-              Контакт: {contactContract.clientName} ({prefix}{contactContract.number})
-            </h2>
-            <button type="button" onClick={() => setContactContract(null)} className="text-xs text-slate-500">
-              Закрыть
-            </button>
-          </div>
-          <label className="block">
-            <span className="label">Тип контакта</span>
-            <select value={contactType} onChange={(e) => setContactType(e.target.value as OfflineContactType)} className="input">
-              <option value="CALL">Звонок</option>
-              <option value="MESSAGE">Сообщение</option>
-              <option value="VISIT">Визит</option>
-              <option value="PROMISE">Обещание оплаты</option>
-              <option value="NOTE">Заметка</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">Дата обещания (если есть)</span>
-            <input type="date" value={promiseDate} onChange={(e) => setPromiseDate(e.target.value)} className="input" />
-          </label>
-          <label className="block">
-            <span className="label">Обещанная сумма, ₽</span>
-            <input inputMode="decimal" value={promiseAmountStr} onChange={(e) => setPromiseAmountStr(e.target.value)} className="input" placeholder="0" />
-          </label>
-          <label className="block sm:col-span-2">
-            <span className="label">Комментарий</span>
-            <textarea rows={2} value={contactText} onChange={(e) => setContactText(e.target.value)} className="input" placeholder="Итог разговора..." />
-          </label>
-          <div className="sm:col-span-2 flex gap-2">
-            <button type="submit" className="btn px-4 py-2 text-xs">Сохранить контакт</button>
-            <button type="button" onClick={() => setContactContract(null)} className="btn-sec px-4 py-2 text-xs">Отмена</button>
-          </div>
-        </form>
-      )}
+      {/* Search + Filter + Sort */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <SearchBox value={q} onChange={setQ} placeholder="Клиент, телефон, № договора" />
+          <FilterButton
+            active={minDays > 0 || showMin}
+            onClick={() => setShowMin((v) => !v)}
+            label="Просрочка от N дней"
+          />
+          <SortButton
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: "risk", label: "По риску" },
+              { value: "sum", label: "По сумме" },
+              { value: "days", label: "По дням просрочки" },
+              { value: "name", label: "По клиенту" },
+            ]}
+          />
+        </div>
 
-      <div className="card divide-y divide-emerald-100/70 dark:divide-emerald-900/40">
-        {rows.length === 0 ? (
-          <p className="p-6 text-center text-sm text-slate-500">Должников в этой категории нет</p>
-        ) : (
-          rows.map(({ contract: c, latest, latestPromise, broken }) => (
-            <div key={c.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-slate-900 dark:text-emerald-50">{c.clientName}</span>
-                  <span className="text-xs text-slate-400">{prefix}{c.number}</span>
-                  {c.isOverdue && (
-                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-                      {c.daysOverdue} дн.
-                    </span>
-                  )}
-                  {broken && (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                      Сорвано обещание
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-slate-500">
-                  {c.productName} · <a href={`tel:${c.clientPhone}`} className="underline">{c.clientPhone}</a>
-                </div>
-                {latest && (
-                  <div className="mt-0.5 text-[11px] text-slate-500">
-                    Последний контакт ({CONTACT_TYPE_LABELS[latest.type] ?? latest.type}, {formatIsoDateRu(latest.createdAt)}): {latest.text || "—"}
-                  </div>
-                )}
-                {latestPromise?.promiseDate && (
-                  <div className="text-[11px] text-amber-700 dark:text-amber-300">
-                    Обещание до {formatIsoDateRu(latestPromise.promiseDate)}
-                    {latestPromise.promiseAmount ? ` · ${formatRub(latestPromise.promiseAmount)}` : ""}
-                  </div>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                <span className="mr-1 text-sm font-bold text-rose-600">
-                  {formatRub(c.overdueAmount || c.nextDueAmount)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setContactContract(c);
-                    setContactType("CALL");
-                  }}
-                  className="btn-sec px-2.5 py-1 text-xs"
-                >
-                  Контакт
-                </button>
-                <button
-                  type="button"
-                  onClick={() => queueWhatsapp(c)}
-                  className="btn-sec px-2.5 py-1 text-xs"
-                >
-                  WhatsApp
-                </button>
-                {snapshot.canTakePayments && (
-                  <button
-                    type="button"
-                    onClick={() => startPaymentFor(c.id, c.overdueAmount || c.nextDueAmount)}
-                    className="btn px-2.5 py-1 text-xs"
-                  >
-                    Оплата
-                  </button>
-                )}
-              </div>
-            </div>
-          ))
+        {showMin && (
+          <div className="card flex flex-wrap items-center gap-2 !p-3 text-sm">
+            <span className="muted">Просрочка от</span>
+            <input
+              type="number"
+              min={0}
+              value={minDays || ""}
+              onChange={(e) => setMinDays(Math.max(0, parseInt(e.target.value, 10) || 0))}
+              className="input w-24"
+              aria-label="Дней просрочки"
+            />
+            <span className="muted">дней</span>
+            {minDays > 0 && (
+              <button type="button" className="btn-sec btn-sm rounded-full" onClick={() => setMinDays(0)}>
+                Сбросить
+              </button>
+            )}
+          </div>
         )}
+
+        <PillRow>
+          {tabs.map(([k, l]) => (
+            <Pill key={k} active={subTab === k} onClick={() => setSubTab(k)} count={counts[k]}>
+              {l}
+            </Pill>
+          ))}
+        </PillRow>
+
+        <ListCard>
+          {rows.length === 0 ? (
+            <ListEmpty>
+              {subTab === "all" ? "Просрочек нет — все платят по графику" : "В этой вкладке записей нет"}
+            </ListEmpty>
+          ) : (
+            <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
+              {rows.map((r) => {
+                const amt = subTab === "today" ? r.c.nextDueAmount : r.c.overdueAmount;
+                const num = prefix + r.c.number;
+                return (
+                  <div key={r.c.id} className="py-3 pl-4 pr-1">
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => openContractDetail(r.c.id)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <Avatar name={r.c.clientName} tone={r.c.overdueAmount > 0 ? "red" : "default"} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px] font-semibold text-[#0d2118] dark:text-white">
+                            {r.c.clientName}
+                          </span>
+                          <span className="muted mt-0.5 block truncate text-sm">
+                            <span className="font-medium text-[#148f47] dark:text-emerald-400">{num}</span>
+                            {r.c.daysOverdue > 0 ? ` · просрочка ${r.c.daysOverdue} дн.` : " · платёж сегодня"}
+                            {r.latestPromise?.promiseDate
+                              ? (r.brokenPromise ? " · нарушил " : " · обещал ") + formatIsoDateRu(r.latestPromise.promiseDate)
+                              : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-[15px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                            {rub(amt)}
+                          </span>
+                          <span className="muted block text-xs">
+                            {subTab === "today" ? "к оплате" : "просрочено"}
+                          </span>
+                        </span>
+                      </button>
+                      <RowMenu
+                        label={"Действия: " + r.c.clientName}
+                        title={r.c.clientName}
+                        subtitle={num + " · " + r.phoneFmt}
+                        note={r.lastLog?.text || undefined}
+                        items={[
+                          { label: "Открыть договор", icon: "📄", onClick: () => openContractDetail(r.c.id) },
+                          { label: "Карточка клиента", icon: "👤", onClick: () => openClientDetail(r.c.clientId) },
+                          { label: "Открыть чат WhatsApp", href: "https://wa.me/" + r.phoneDigits, external: true, icon: "💬" },
+                          { label: "Записать контакт / обещание", icon: "📝", onClick: () => setContactContract(r.c) },
+                        ]}
+                      />
+                    </div>
+                    <div className="mt-2 flex items-center gap-2 pl-[52px]">
+                      <a href={"tel:+" + r.phoneDigits} className={iconBtn} aria-label={"Позвонить " + r.c.clientName} title="Позвонить">
+                        ✆
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void onQueueWhatsApp(r.c)}
+                        className={iconBtn + " !text-xs font-bold"}
+                        title="Отправить напоминание в WhatsApp"
+                      >
+                        WA
+                      </button>
+                      <button
+                        type="button"
+                        className="h-9 rounded-full bg-[#e6f3ec] px-3.5 text-sm font-medium text-[#148f47] transition hover:bg-[#d5ecdf] dark:bg-emerald-950/70 dark:text-emerald-300"
+                        onClick={() => setContactContract(r.c)}
+                      >
+                        Контакт
+                      </button>
+                      {snapshot.canTakePayments && (
+                        <button
+                          type="button"
+                          onClick={() => startPaymentFor(r.c.id, amt)}
+                          className="btn btn-sm !h-9 !rounded-full"
+                        >
+                          Оплата
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <ListFooter
+            left={<>Всего: {rows.length}</>}
+            right={<span className="text-rose-600 dark:text-rose-400">{rub(sumShown)}</span>}
+          />
+        </ListCard>
       </div>
+
+      {/* Contact / Promise modal */}
+      {contactContract && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#06160f]/45 px-3 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setContactContract(null);
+          }}
+        >
+          <form onSubmit={onSaveContact} className="card w-full max-w-md space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#0d2118] dark:text-white">
+                  Контакт: {contactContract.clientName}
+                </h2>
+                <p className="muted text-xs">
+                  {prefix}
+                  {contactContract.number}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setContactContract(null)}
+                className="btn-sec btn-sm rounded-full px-3"
+              >
+                ✕
+              </button>
+            </div>
+            <label className="block">
+              <span className="label">Тип контакта</span>
+              <select
+                value={contactType}
+                onChange={(e) => setContactType(e.target.value as OfflineContactType)}
+                className="input"
+              >
+                <option value="PROMISE">Обещал оплатить</option>
+                <option value="CALL">Звонок</option>
+                <option value="MESSAGE">Сообщение</option>
+                <option value="VISIT">Встреча</option>
+                <option value="NOTE">Заметка</option>
+              </select>
+            </label>
+            {contactType === "PROMISE" && (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="label">Дата обещания</span>
+                  <input type="date" value={promiseDate} onChange={(e) => setPromiseDate(e.target.value)} className="input" />
+                </label>
+                <label className="block">
+                  <span className="label">Сумма, ₽</span>
+                  <input
+                    inputMode="decimal"
+                    value={promiseAmountStr}
+                    onChange={(e) => setPromiseAmountStr(e.target.value)}
+                    placeholder="Необязательно"
+                    className="input"
+                  />
+                </label>
+              </div>
+            )}
+            <label className="block">
+              <span className="label">Комментарий</span>
+              <textarea
+                rows={2}
+                value={contactText}
+                onChange={(e) => setContactText(e.target.value)}
+                placeholder="О чём договорились"
+                className="input"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setContactContract(null)} className="btn-sec rounded-full px-4">
+                Отмена
+              </button>
+              <button type="submit" className="btn rounded-full px-5">
+                Сохранить
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

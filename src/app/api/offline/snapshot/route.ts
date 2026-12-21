@@ -12,6 +12,7 @@ import {
 } from "@/lib/access";
 import { isEvolutionConfigured } from "@/lib/evolutionApi";
 import { overdueInfo } from "@/lib/money";
+import { monthKey, monthLabel } from "@/lib/stats";
 import { todayDate, toISODate } from "@/lib/dates";
 import type { OfflineContactType, OfflineSnapshot } from "@/lib/offlineSyncPure";
 
@@ -379,10 +380,51 @@ export async function GET(req: Request) {
     }
   }
 
+  // Last 12 months collected & net profit series (matching /dashboard BarChart)
+  const monthKeys: string[] = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1));
+    monthKeys.push(monthKey(d));
+  }
+  const monthMap = new Map(monthKeys.map((k) => [k, { collected: 0, margin: 0, expenses: 0 }]));
+  const contractProfitRatio = new Map<string, number>();
+  for (const c of contracts) {
+    const effectiveTotal = Math.max(1, c.total - c.payoffDiscount);
+    const totalProfit = c.markup + Math.max(0, c.price - c.purchasePrice);
+    contractProfitRatio.set(c.id, totalProfit / effectiveTotal);
+  }
+  for (const p of recentPayments) {
+    const k = monthKey(p.date);
+    const bucket = monthMap.get(k);
+    if (bucket) {
+      bucket.collected += p.amount;
+      bucket.margin += Math.round(p.amount * (contractProfitRatio.get(p.contractId) ?? 0));
+    }
+  }
+  for (const t of cashboxTxs) {
+    if (t.type !== "EXPENSE") continue;
+    const k = monthKey(t.date);
+    const bucket = monthMap.get(k);
+    if (bucket) {
+      bucket.expenses += Math.abs(t.amount);
+    }
+  }
+  const monthlySeries = monthKeys.map((k) => {
+    const b = monthMap.get(k)!;
+    return {
+      key: k,
+      label: monthLabel(k),
+      collected: b.collected,
+      net: financeAllowed ? b.margin - b.expenses : 0,
+    };
+  });
+
   const defaultTariff = tariffs.find((t) => t.isDefault) ?? tariffs[0];
 
   const coreData = {
     orgId: u.orgId,
+    user: { name: u.name, role: u.role },
+    monthlySeries,
     orgName: u.org.name,
     canTakePayments: canTakePayments(u),
     org: {

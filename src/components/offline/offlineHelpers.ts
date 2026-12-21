@@ -7,6 +7,7 @@ import type {
 import { formatRub } from "@/lib/money";
 
 export interface OfflineContractPrefill {
+  clientId?: string;
   price?: string;
   down?: string;
   months?: string;
@@ -26,11 +27,23 @@ export interface OfflineViewCtx {
   showNotice: (kind: "ok" | "err", text: string) => void;
   startPaymentFor: (contractId: string, amountKopecks?: number) => void;
   openContractWithPrefill: (prefill: OfflineContractPrefill) => void;
+  openClientDetail: (clientId: string) => void;
+  openContractDetail: (contractId: string) => void;
+  openNewClientForm: () => void;
+  openNewPaymentForm: () => void;
   triggerSyncNow: () => Promise<void>;
   triggerRefreshSnapshot: () => Promise<void>;
   triggerClearCache: () => Promise<void>;
   printContract: (contract: OfflineContract) => void;
   downloadCsv: (kind: "full" | "clients" | "contracts" | "payments" | "debtors") => void;
+}
+
+export const MONTHS_RU_SHORT = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+
+export function monthLabelRu(key: string): string {
+  const m = parseInt(key.slice(5, 7), 10);
+  if (!Number.isFinite(m) || m < 1 || m > 12) return key;
+  return MONTHS_RU_SHORT[m - 1] + " " + key.slice(2, 4);
 }
 
 export function formatSyncTimestamp(iso: string | null | undefined): string {
@@ -62,6 +75,50 @@ export function todayLocalIso(): string {
 
 export function monthIso(iso: string): string {
   return iso.slice(0, 7);
+}
+
+export function formatPhoneRu(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && (digits[0] === "7" || digits[0] === "8")) {
+    return `+7 ${digits.slice(1, 4)} ${digits.slice(4, 7)}-${digits.slice(7, 9)}-${digits.slice(9, 11)}`;
+  }
+  return raw;
+}
+
+export function calcAgeYears(birthIso: string | null | undefined): number | null {
+  if (!birthIso) return null;
+  const d = new Date(birthIso);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age -= 1;
+  return age >= 0 && age < 130 ? age : null;
+}
+
+export function daysDeltaLabel(dueIso: string, todayIso: string): { text: string; overdue: boolean } {
+  const dueMs = Date.parse(dueIso.slice(0, 10) + "T00:00:00Z");
+  const todayMs = Date.parse(todayIso.slice(0, 10) + "T00:00:00Z");
+  if (Number.isNaN(dueMs) || Number.isNaN(todayMs)) return { text: "", overdue: false };
+  const diff = Math.round((dueMs - todayMs) / 86400000);
+  if (diff < 0) return { text: `просрочка ${Math.abs(diff)} дн.`, overdue: true };
+  if (diff === 0) return { text: "сегодня", overdue: false };
+  if (diff === 1) return { text: "завтра", overdue: false };
+  return { text: `через ${diff} дн.`, overdue: false };
+}
+
+export function lastEditedLabelFor(
+  snapshot: OfflineSnapshot,
+  entity: "Client" | "Contract" | "Payment",
+  entityId: string,
+): string | null {
+  const log = (snapshot.auditLogs ?? []).find(
+    (a) => a.entity === entity && a.entityId === entityId,
+  );
+  if (!log) return null;
+  const actor = log.userName || snapshot.user?.name || "Система";
+  return `Последнее изменение: ${actor} · ${formatSyncTimestamp(log.createdAt)}`;
 }
 
 export function queueItemLabel(item: OfflineQueueItem): string {

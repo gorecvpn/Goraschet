@@ -287,7 +287,21 @@ export interface OfflineTariff {
   allowOverride: boolean;
 }
 
+export interface OfflineMonthlyPoint {
+  key: string;
+  label: string;
+  collected: number;
+  net: number;
+}
+
+export interface OfflineUserMeta {
+  name: string;
+  role: string;
+}
+
 export interface OfflineSnapshot {
+  user?: OfflineUserMeta;
+  monthlySeries?: OfflineMonthlyPoint[];
   orgId: string;
   orgName: string;
   canTakePayments: boolean;
