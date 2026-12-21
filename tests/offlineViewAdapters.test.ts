@@ -6,6 +6,7 @@ import {
   buildContractRowsFromSnapshot,
   buildDashboardViewPropsFromSnapshot,
   buildDebtorDataFromSnapshot,
+  buildPaymentDeskFromSnapshot,
   buildPaymentReceiptFromSnapshot,
   buildPaymentRowsFromSnapshot,
 } from "../src/lib/offlineViewAdapters";
@@ -281,5 +282,66 @@ describe("offlineViewAdapters (unified online/offline view props)", () => {
 
     // Unknown payment returns null
     expect(buildPaymentReceiptFromSnapshot(snap, "missing-id", fixedNow)).toBeNull();
+  });
+
+  it("buildPaymentDeskFromSnapshot sorts overdue -> dueToday -> upcoming and builds schedule preview", () => {
+    const snap = makeSnapshot();
+    snap.contracts.push(
+      {
+        id: "co-today",
+        number: 102,
+        clientId: "cl-1",
+        clientName: "Борис Сегодня",
+        clientPhone: "79001112233",
+        productName: "Ноутбук",
+        status: "ACTIVE",
+        totalAmount: 3000000,
+        paidAmount: 0,
+        remainingAmount: 3000000,
+        monthlyPayment: 1000000,
+        nextDueDate: "2026-12-21",
+        nextDueAmount: 1000000,
+        isOverdue: false,
+        overdueAmount: 0,
+        daysOverdue: 0,
+        schedule: [
+          { dueDate: "2026-12-21", amount: 1000000, paidAmount: 0 },
+          { dueDate: "2027-01-21", amount: 1000000, paidAmount: 0 },
+        ],
+      },
+      {
+        id: "co-future",
+        number: 103,
+        clientId: "cl-1",
+        clientName: "Виктор Будущий",
+        clientPhone: "79004445566",
+        productName: "Планшет",
+        status: "ACTIVE",
+        totalAmount: 2000000,
+        paidAmount: 0,
+        remainingAmount: 2000000,
+        monthlyPayment: 500000,
+        nextDueDate: "2027-03-21",
+        nextDueAmount: 500000,
+        isOverdue: false,
+        overdueAmount: 0,
+        daysOverdue: 0,
+        schedule: [
+          { dueDate: "2027-03-21", amount: 500000, paidAmount: 0 },
+          { dueDate: "2027-04-21", amount: 500000, paidAmount: 0 },
+        ],
+      },
+    );
+    const desk = buildPaymentDeskFromSnapshot(snap, "2026-12-21");
+    expect(desk.map((d) => d.id)).toEqual(["co-2", "co-1", "co-today", "co-future"]);
+    expect(desk[0].overdue).toBeGreaterThan(0);
+    expect(desk[2].dueToday).toBe(true);
+    expect(desk[2].nearest).toBe(1000000);
+    expect(desk[3].upcoming).toEqual([
+      { date: "2027-03-21", left: 500000 },
+      { date: "2027-04-21", left: 500000 },
+    ]);
+    expect(desk[3].search).toContain("планшет");
+    expect(desk[3].search).toContain("79004445566");
   });
 });

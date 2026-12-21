@@ -12,10 +12,12 @@ import { PaymentsList } from "@/components/lists/PaymentsList";
 import { PaymentsCalendar } from "@/components/PaymentsCalendar";
 import {
   buildCalendarItemsFromSnapshot,
+  buildPaymentDeskFromSnapshot,
   buildPaymentReceiptFromSnapshot,
   buildPaymentRowsFromSnapshot,
 } from "@/lib/offlineViewAdapters";
 import { PaymentReceiptView } from "@/components/views/PaymentReceiptView";
+import { PaymentCashierView, type CashierDone, type CashierOfflineInput } from "@/components/views/PaymentCashierView";
 import {
   CASH_TX_LABELS,
   formatIsoDateRu,
@@ -28,30 +30,33 @@ type PayView = "table" | "calendar";
 export function OfflinePaymentsTab({
   ctx,
   preselectedContractId,
-  preselectedAmount,
   forceOpenForm,
   initialView,
   initialCalMonth,
   initialReceiptId,
   onClearReceipt,
+  closeCashierTick,
   onPreselectConsumed,
 }: {
   ctx: OfflineViewCtx;
   preselectedContractId: string | null;
-  preselectedAmount: number | null;
+  preselectedAmount?: number | null;
   forceOpenForm?: boolean;
   initialView?: PayView;
   initialCalMonth?: string;
   initialReceiptId?: string | null;
   onClearReceipt?: () => void;
+  closeCashierTick?: number;
   onPreselectConsumed: () => void;
 }) {
-  const { snapshot, enqueueOp, showNotice, downloadCsv } = ctx;
+  const { snapshot, enqueueOp, downloadCsv } = ctx;
   const prefix = snapshot.org?.contractPrefix ?? "№";
   const today = todayLocalIso();
   const monthStart = today.slice(0, 8) + "01";
 
-  const [showForm, setShowForm] = useState(Boolean(forceOpenForm || preselectedContractId));
+  const [showCashier, setShowCashier] = useState(Boolean(forceOpenForm || preselectedContractId));
+  const [cashierInitial, setCashierInitial] = useState<string | undefined>(preselectedContractId ?? undefined);
+  const [cashierKey, setCashierKey] = useState(0);
   const [view, setView] = useState<PayView>(initialView ?? "table");
   const [fromDate, setFromDate] = useState(monthStart);
   const [toDate, setToDate] = useState(today);
@@ -60,7 +65,15 @@ export function OfflinePaymentsTab({
   const [receiptId, setReceiptId] = useState<string | null>(initialReceiptId ?? null);
 
   useEffect(() => {
+    if (closeCashierTick) {
+      setShowCashier(false);
+      setCashierInitial(undefined);
+    }
+  }, [closeCashierTick]);
+
+  useEffect(() => {
     setReceiptId(initialReceiptId ?? null);
+    if (initialReceiptId) setShowCashier(false);
   }, [initialReceiptId]);
 
   useEffect(() => {
@@ -73,67 +86,59 @@ export function OfflinePaymentsTab({
     }
   }, [initialCalMonth]);
 
-  // Payment form state
-  const [contractId, setContractId] = useState(preselectedContractId ?? "");
-  const [cashboxId, setCashboxId] = useState(snapshot.cashboxes[0]?.id ?? "");
-  const [amountStr, setAmountStr] = useState(
-    preselectedAmount && preselectedAmount > 0 ? String(Math.round(preselectedAmount / 100)) : "",
-  );
-  const [paidAt, setPaidAt] = useState(today);
-  const [comment, setComment] = useState("");
+  useEffect(() => {
+    if (preselectedContractId) {
+      setCashierInitial(preselectedContractId);
+      setCashierKey((k) => k + 1);
+      setShowCashier(true);
+      onPreselectConsumed();
+    } else if (forceOpenForm) {
+      setCashierInitial(undefined);
+      setCashierKey((k) => k + 1);
+      setShowCashier(true);
+      onPreselectConsumed();
+    }
+  }, [preselectedContractId, forceOpenForm, onPreselectConsumed]);
 
-  const activeContracts = useMemo(
-    () => snapshot.contracts.filter((c) => c.status === "ACTIVE"),
-    [snapshot.contracts],
-  );
   const contractById = useMemo(
     () => new Map(snapshot.contracts.map((c) => [c.id, c])),
     [snapshot.contracts],
   );
+  const deskContracts = useMemo(
+    () => buildPaymentDeskFromSnapshot(snapshot, today),
+    [snapshot, today],
+  );
+  const cashboxes = useMemo(
+    () => snapshot.cashboxes.map((b) => ({ id: b.id, name: b.name })),
+    [snapshot.cashboxes],
+  );
 
-  useEffect(() => {
-    if (preselectedContractId) {
-      setContractId(preselectedContractId);
-      if (preselectedAmount && preselectedAmount > 0) {
-        setAmountStr(String(Math.round(preselectedAmount / 100)));
-      }
-      setShowForm(true);
-      onPreselectConsumed();
-    } else if (forceOpenForm) {
-      setShowForm(true);
-      onPreselectConsumed();
-    }
-  }, [preselectedContractId, preselectedAmount, forceOpenForm, onPreselectConsumed]);
-
-  const selectedContract = contractById.get(contractId) ?? null;
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    try {
-      const amount = parseRub(amountStr);
-      const box = snapshot.cashboxes.find((b) => b.id === cashboxId);
-      const op = createOfflinePaymentOp({
-        contractId,
-        cashboxId,
-        amount,
-        paidAt,
-        comment,
-        contractNumber: selectedContract?.number,
-        clientName: selectedContract?.clientName,
-        cashboxName: box?.name,
-      });
-      const ok = await enqueueOp(
-        op,
-        "Оплата " + formatRub(amount) + " по договору " + prefix + (selectedContract?.number ?? "") + " сохранена",
-      );
-      if (ok) {
-        setAmountStr("");
-        setComment("");
-        setShowForm(false);
-      }
-    } catch (err) {
-      showNotice("err", err instanceof Error ? err.message : "Ошибка сохранения оплаты");
-    }
+  async function handleOfflinePayment(input: CashierOfflineInput): Promise<CashierDone | null> {
+    const c = contractById.get(input.contractId);
+    const box = snapshot.cashboxes.find((b) => b.id === input.cashboxId);
+    const op = createOfflinePaymentOp({
+      contractId: input.contractId,
+      cashboxId: input.cashboxId,
+      amount: input.amount,
+      paidAt: input.paidAt,
+      comment: input.comment,
+      contractNumber: c?.number,
+      clientName: c?.clientName,
+      cashboxName: box?.name,
+    });
+    const ok = await enqueueOp(
+      op,
+      "Оплата " + formatRub(input.amount) + " по договору " + prefix + (c?.number ?? "") + " сохранена",
+    );
+    if (!ok) return null;
+    setCashierInitial(undefined);
+    return {
+      paymentId: "local-pay-" + op.opId,
+      contractId: input.contractId,
+      amount: input.amount,
+      clientName: c?.clientName ?? "",
+      contractLabel: prefix + (c?.number ?? ""),
+    };
   }
 
   const rows = useMemo(
@@ -238,6 +243,23 @@ export function OfflinePaymentsTab({
     return <PaymentReceiptView data={receiptData} onBack={closeReceipt} />;
   }
 
+  if (showCashier && snapshot.canTakePayments) {
+    return (
+      <PaymentCashierView
+        key={cashierKey}
+        contracts={deskContracts}
+        initial={cashierInitial}
+        cashboxes={cashboxes}
+        today={today}
+        onSubmitOffline={handleOfflinePayment}
+        onCloseOffline={() => {
+          setShowCashier(false);
+          setCashierInitial(undefined);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -248,10 +270,14 @@ export function OfflinePaymentsTab({
             {snapshot.canTakePayments && (
               <button
                 type="button"
-                onClick={() => setShowForm((v) => !v)}
+                onClick={() => {
+                  setCashierInitial(undefined);
+                  setCashierKey((k) => k + 1);
+                  setShowCashier(true);
+                }}
                 className="btn rounded-full px-4"
               >
-                {showForm ? "Скрыть" : "+ Принять оплату"}
+                + Принять оплату
               </button>
             )}
             <button
@@ -264,107 +290,6 @@ export function OfflinePaymentsTab({
           </>
         }
       />
-
-      {showForm && snapshot.canTakePayments && (
-        <form onSubmit={onSubmit} className="card space-y-3">
-          <h2 className="text-base font-bold text-[#0d2118] dark:text-white">Приём оплаты</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block sm:col-span-2">
-              <span className="label">Договор *</span>
-              <select
-                value={contractId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setContractId(id);
-                  const c = contractById.get(id);
-                  if (c && !amountStr) {
-                    const suggested = c.overdueAmount > 0 ? c.overdueAmount : c.nextDueAmount || c.remainingAmount;
-                    if (suggested > 0) setAmountStr(String(Math.round(suggested / 100)));
-                  }
-                }}
-                className="input"
-                required
-              >
-                <option value="">Выберите договор</option>
-                {activeContracts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {prefix}
-                    {c.number} · {c.clientName} · {c.productName} (ост. {formatRub(c.remainingAmount)})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {selectedContract && (
-              <div className="sm:col-span-2 flex flex-wrap gap-2">
-                {selectedContract.nextDueAmount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAmountStr(String(Math.round(selectedContract.nextDueAmount / 100)))}
-                    className="btn-sec btn-sm rounded-full"
-                  >
-                    Ближайший: {formatRub(selectedContract.nextDueAmount)}
-                  </button>
-                )}
-                {selectedContract.overdueAmount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAmountStr(String(Math.round(selectedContract.overdueAmount / 100)))}
-                    className="btn-sec btn-sm rounded-full text-rose-600"
-                  >
-                    Просрочка: {formatRub(selectedContract.overdueAmount)}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setAmountStr(String(Math.round(selectedContract.remainingAmount / 100)))}
-                  className="btn-sec btn-sm rounded-full"
-                >
-                  Весь остаток: {formatRub(selectedContract.remainingAmount)}
-                </button>
-              </div>
-            )}
-
-            <label className="block">
-              <span className="label">Сумма, ₽ *</span>
-              <input
-                inputMode="decimal"
-                value={amountStr}
-                onChange={(e) => setAmountStr(e.target.value)}
-                className="input"
-                placeholder="5000"
-                required
-              />
-            </label>
-            <label className="block">
-              <span className="label">Касса *</span>
-              <select value={cashboxId} onChange={(e) => setCashboxId(e.target.value)} className="input" required>
-                {snapshot.cashboxes.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">Дата</span>
-              <input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className="input" required />
-            </label>
-            <label className="block">
-              <span className="label">Комментарий</span>
-              <input value={comment} onChange={(e) => setComment(e.target.value)} className="input" placeholder="Необязательно" />
-            </label>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowForm(false)} className="btn-sec rounded-full px-4">
-              Отмена
-            </button>
-            <button type="submit" className="btn rounded-full px-5">
-              Принять оплату
-            </button>
-          </div>
-        </form>
-      )}
 
       {view === "calendar" ? (
         <div className="space-y-3">

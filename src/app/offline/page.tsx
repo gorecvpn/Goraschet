@@ -139,6 +139,7 @@ export default function OfflinePage() {
   const [presetPayContractId, setPresetPayContractId] = useState<string | null>(null);
   const [presetPayAmount, setPresetPayAmount] = useState<number | null>(null);
   const [forceOpenPayForm, setForceOpenPayForm] = useState(false);
+  const [paymentsListTick, setPaymentsListTick] = useState(0);
   const [paymentsView, setPaymentsView] = useState<"table" | "calendar">("table");
   const [paymentsCalMonth, setPaymentsCalMonth] = useState<string | undefined>(undefined);
   const [debtorsInitialTab, setDebtorsInitialTab] = useState<string>("all");
@@ -405,6 +406,7 @@ export default function OfflinePage() {
 
   const navigateTab = useCallback((next: OfflineTabId) => {
     setTargetPaymentReceiptId(null);
+    if (next === "payment") { setForceOpenPayForm(false); setPresetPayContractId(null); setPaymentsListTick((t) => t + 1); }
     setTab(next === "more" ? "settings" : next);
     setMenuOpen(false);
     if (typeof window !== "undefined") {
@@ -1102,6 +1104,7 @@ export default function OfflinePage() {
                   initialView={paymentsView}
                   initialCalMonth={paymentsCalMonth}
                   initialReceiptId={targetPaymentReceiptId}
+                  closeCashierTick={paymentsListTick}
                   onClearReceipt={() => setTargetPaymentReceiptId(null)}
                   onPreselectConsumed={() => {
                     setPresetPayContractId(null);

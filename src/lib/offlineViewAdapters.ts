@@ -6,6 +6,8 @@ import type { ContractRow } from "../components/lists/ContractsList";
 import type { PaymentRow } from "../components/lists/PaymentsList";
 import type { PaymentReceiptData } from "../components/views/PaymentReceiptView";
 import { formatDateTime } from "./dates";
+import { overdueInfo } from "./money";
+import type { DeskContract } from "../components/PaymentDesk";
 import type { CalendarScheduleItem } from "../components/PaymentsCalendar";
 import type { DebtorRow } from "../components/lists/DebtorsList";
 import { availableToWithdrawBreakdown } from "./stats";
@@ -507,4 +509,37 @@ export function buildPaymentReceiptFromSnapshot(
     remainingAmount,
     generatedAtLabel: formatDateTime(now),
   };
+}
+
+/**
+ * Очередь договоров для «Касса: принять оплату» из локального снимка — та же логика,
+ * что на онлайн-странице /payments/new: просрочка (сумма × дни), потом «сегодня», потом по ближайшей дате.
+ */
+export function buildPaymentDeskFromSnapshot(snapshot: OfflineSnapshot, todayIso: string): DeskContract[] {
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  const today = new Date(todayIso.slice(0, 10) + "T00:00:00.000Z");
+  const opts: (DeskContract & { sort: number })[] = snapshot.contracts
+    .filter((c) => c.status === "ACTIVE")
+    .map((c) => {
+      const sched = (c.schedule ?? [])
+        .map((s, idx) => ({ idx, dueDate: new Date(s.dueDate.slice(0, 10) + "T00:00:00.000Z"), amount: s.amount, paidAmount: s.paidAmount }))
+        .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime() || a.idx - b.idx);
+      const label = prefix + c.number + " · " + c.productName;
+      if (sched.length > 0) {
+        const i = overdueInfo(sched, today);
+        const dueToday = !!i.nextDue && i.nextDue.dueDate.getTime() === today.getTime();
+        const nearest = i.overdueAmount + (dueToday || i.overdueAmount === 0 ? i.nextDue?.amount ?? 0 : 0);
+        const upcoming = sched.filter((s) => s.paidAmount < s.amount).slice(0, 4).map((s) => ({ date: s.dueDate.toISOString().slice(0, 10), left: s.amount - s.paidAmount }));
+        const sort = i.overdueAmount > 0 ? 3e15 + i.overdueAmount * Math.max(1, i.overdueDays) : dueToday ? 2e15 : 1e15 - (i.nextDue?.dueDate.getTime() ?? 9e14) / 1000;
+        return { id: c.id, label, client: c.clientName, phone: c.clientPhone, search: (label + " " + c.clientName + " " + c.clientPhone).toLowerCase(), overdue: i.overdueAmount, overdueDays: i.overdueDays, dueToday, nearest, remaining: i.remaining, upcoming, sort };
+      }
+      // старый снимок без графика — используем агрегаты договора
+      const dueToday = !!c.nextDueDate && c.nextDueDate.slice(0, 10) === todayIso.slice(0, 10) && !c.isOverdue;
+      const nearest = c.overdueAmount > 0 ? c.overdueAmount : c.nextDueAmount || 0;
+      const sort = c.overdueAmount > 0 ? 3e15 + c.overdueAmount * Math.max(1, c.daysOverdue) : dueToday ? 2e15 : 1e15 - (c.nextDueDate ? new Date(c.nextDueDate.slice(0, 10) + "T00:00:00.000Z").getTime() : 9e14) / 1000;
+      const upcoming = c.nextDueDate && c.nextDueAmount > 0 ? [{ date: c.nextDueDate.slice(0, 10), left: c.nextDueAmount }] : [];
+      return { id: c.id, label, client: c.clientName, phone: c.clientPhone, search: (label + " " + c.clientName + " " + c.clientPhone).toLowerCase(), overdue: c.overdueAmount, overdueDays: c.daysOverdue, dueToday, nearest, remaining: c.remainingAmount, upcoming, sort };
+    });
+  opts.sort((a, b) => b.sort - a.sort || b.label.localeCompare(a.label, "ru", { numeric: true }));
+  return opts;
 }
