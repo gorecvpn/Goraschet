@@ -6,7 +6,7 @@ import Link from "next/link";
 import { PwaLockGate } from "@/components/pwa/PwaLockGate";
 import {
   clearOfflineData,
-  enqueueOfflinePayment,
+  enqueueOfflineOp,
   listOfflineQueue,
   loadOfflineSnapshot,
   markOfflineOpError,
@@ -18,19 +18,27 @@ import {
   saveOfflineSnapshot,
 } from "@/lib/offlineDb";
 import {
-  applyPendingPaymentsToCashboxes,
-  applyPendingPaymentsToContracts,
+  applyOfflineQueueToSnapshot,
+  createOfflineBlacklistAddOp,
+  createOfflineCashboxTxOp,
+  createOfflineClientCreateOp,
+  createOfflineClientUpdateOp,
+  createOfflineContractCreateOp,
   createOfflinePaymentOp,
+  createOfflineTelegramBackupOp,
+  createOfflineWhatsappReminderOp,
   isInstalledPwa,
   reconcileSyncResults,
+  type OfflineClient,
   type OfflineContract,
   type OfflineQueueItem,
   type OfflineSnapshot,
   type OfflineSyncResultItem,
 } from "@/lib/offlineSyncPure";
+import { buildOfflineContractPrintHtml, buildOfflineCsvExport } from "@/lib/offlineExports";
 import { calcContract, formatRub, parsePercentBp, parseRub, type MarkupBaseT } from "@/lib/money";
 
-type TabId = "debtors" | "contracts" | "clients" | "payment" | "calculator";
+type TabId = "debtors" | "contracts" | "clients" | "payment" | "calculator" | "more";
 
 function formatSyncTimestamp(iso: string | null | undefined): string {
   if (!iso) return "нет данных";
@@ -59,6 +67,27 @@ function todayLocalIso(): string {
   return `${y}-${m}-${day}`;
 }
 
+function queueItemLabel(item: OfflineQueueItem): string {
+  switch (item.type) {
+    case "payment":
+      return `Оплата · Договор №${item.meta?.contractNumber ?? item.payload.contractId.slice(0, 6)} · ${formatRub(item.payload.amount)}`;
+    case "client_create":
+      return `Новый клиент · ${item.payload.fullName} (${item.payload.phone})`;
+    case "client_update":
+      return `Изменение клиента · ${item.meta?.clientName ?? item.payload.fullName ?? item.payload.clientId.slice(0, 8)}`;
+    case "contract_create":
+      return `Новый договор · ${item.payload.productName} · ${formatRub(item.payload.price)}`;
+    case "cashbox_tx":
+      return `${item.payload.direction === "IN" ? "Приход" : "Расход"} по кассе · ${formatRub(item.payload.amount)}`;
+    case "blacklist_add":
+      return `Чёрный список · ${item.payload.fullName || item.payload.phone}`;
+    case "whatsapp_reminder":
+      return `WhatsApp напоминание · ${item.payload.clientName || item.payload.clientPhone}`;
+    case "telegram_backup":
+      return "Бэкап базы в Telegram";
+  }
+}
+
 export default function OfflinePage() {
   const [pwaChecked, setPwaChecked] = useState(false);
   const [isPwa, setIsPwa] = useState(false);
@@ -78,6 +107,45 @@ export default function OfflinePage() {
   const [payDate, setPayDate] = useState(todayLocalIso);
   const [payComment, setPayComment] = useState("");
 
+  // Cashbox tx form state
+  const [showCashTxForm, setShowCashTxForm] = useState(false);
+  const [txCashboxId, setTxCashboxId] = useState("");
+  const [txDirection, setTxDirection] = useState<"IN" | "OUT">("OUT");
+  const [txAmountRub, setTxAmountRub] = useState("");
+  const [txDate, setTxDate] = useState(todayLocalIso);
+  const [txNote, setTxNote] = useState("");
+
+  // Client create & edit state
+  const [showClientForm, setShowClientForm] = useState(false);
+  const [clFullName, setClFullName] = useState("");
+  const [clPhone, setClPhone] = useState("");
+  const [clAddress, setClAddress] = useState("");
+  const [clNote, setClNote] = useState("");
+
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
+  const [editClName, setEditClName] = useState("");
+  const [editClPhone, setEditClPhone] = useState("");
+  const [editClAddress, setEditClAddress] = useState("");
+  const [editClNote, setEditClNote] = useState("");
+
+  // Contract create form state
+  const [showContractForm, setShowContractForm] = useState(false);
+  const [ctClientId, setCtClientId] = useState("");
+  const [ctProduct, setCtProduct] = useState("");
+  const [ctPrice, setCtPrice] = useState("");
+  const [ctDown, setCtDown] = useState("0");
+  const [ctMarkupPct, setCtMarkupPct] = useState("15");
+  const [ctMonths, setCtMonths] = useState("6");
+  const [ctBase, setCtBase] = useState<MarkupBaseT>("REMAINDER");
+  const [ctStartDate, setCtStartDate] = useState(todayLocalIso);
+  const [ctCashboxId, setCtCashboxId] = useState("");
+  const [ctNote, setCtNote] = useState("");
+
+  // Blacklist add form state
+  const [blName, setBlName] = useState("");
+  const [blPhone, setBlPhone] = useState("");
+  const [blReason, setBlReason] = useState("");
+
   // Murabaha offline calculator state
   const [calcPrice, setCalcPrice] = useState("50000");
   const [calcDown, setCalcDown] = useState("10000");
@@ -93,7 +161,13 @@ export default function OfflinePage() {
     setSnapshot(snap);
     setQueue(q);
     if (snap && snap.cashboxes.length > 0) {
-      setPayCashboxId((prev) => (prev && snap.cashboxes.some((b) => b.id === prev) ? prev : snap.cashboxes[0].id));
+      const firstId = snap.cashboxes[0].id;
+      setPayCashboxId((prev) => (prev && snap.cashboxes.some((b) => b.id === prev) ? prev : firstId));
+      setTxCashboxId((prev) => (prev && snap.cashboxes.some((b) => b.id === prev) ? prev : firstId));
+      setCtCashboxId((prev) => (prev && snap.cashboxes.some((b) => b.id === prev) ? prev : firstId));
+    }
+    if (snap?.org?.defaultMarkupBp != null) {
+      setCtMarkupPct((prev) => (prev === "15" ? String(snap.org!.defaultMarkupBp / 100) : prev));
     }
   }, []);
 
@@ -120,114 +194,135 @@ export default function OfflinePage() {
     };
   }, [reloadLocal]);
 
-  const contractsWithPending = useMemo(
-    () => applyPendingPaymentsToContracts(snapshot?.contracts ?? [], queue),
+  const effectiveSnapshot = useMemo(
+    () => (snapshot ? applyOfflineQueueToSnapshot(snapshot, queue) : null),
     [snapshot, queue],
   );
-  const cashboxesWithPending = useMemo(
-    () => applyPendingPaymentsToCashboxes(snapshot?.cashboxes ?? [], queue),
-    [snapshot, queue],
+
+  const clientsView = useMemo(() => effectiveSnapshot?.clients ?? [], [effectiveSnapshot]);
+  const contractsView = useMemo(() => effectiveSnapshot?.contracts ?? [], [effectiveSnapshot]);
+  const cashboxesView = useMemo(() => effectiveSnapshot?.cashboxes ?? [], [effectiveSnapshot]);
+  const blacklistView = useMemo(() => effectiveSnapshot?.blacklist ?? [], [effectiveSnapshot]);
+  const recentPaymentsView = useMemo(() => effectiveSnapshot?.recentPayments ?? [], [effectiveSnapshot]);
+  const cashTxsView = useMemo(() => effectiveSnapshot?.cashboxTransactions ?? [], [effectiveSnapshot]);
+
+  const activeContracts = useMemo(
+    () => contractsView.filter((c) => c.status === "ACTIVE" && c.remainingAmount > 0),
+    [contractsView],
+  );
+
+  const debtors = useMemo(
+    () =>
+      activeContracts
+        .filter((c) => c.isOverdue)
+        .sort((a, b) => b.daysOverdue - a.daysOverdue || b.overdueAmount - a.overdueAmount),
+    [activeContracts],
   );
 
   const qNorm = search.trim().toLowerCase();
-  const filteredDebtors = useMemo(
-    () =>
-      contractsWithPending
-        .filter((c) => c.status === "ACTIVE" && c.isOverdue)
-        .filter(
-          (c) =>
-            !qNorm ||
-            c.clientName.toLowerCase().includes(qNorm) ||
-            c.clientPhone.toLowerCase().includes(qNorm) ||
-            String(c.number).includes(qNorm) ||
-            c.productName.toLowerCase().includes(qNorm),
-        )
-        .sort((a, b) => b.daysOverdue - a.daysOverdue),
-    [contractsWithPending, qNorm],
-  );
 
-  const filteredContracts = useMemo(
-    () =>
-      contractsWithPending.filter(
-        (c) =>
-          !qNorm ||
-          c.clientName.toLowerCase().includes(qNorm) ||
-          c.clientPhone.toLowerCase().includes(qNorm) ||
-          String(c.number).includes(qNorm) ||
-          c.productName.toLowerCase().includes(qNorm),
-      ),
-    [contractsWithPending, qNorm],
-  );
+  const filteredDebtors = useMemo(() => {
+    if (!qNorm) return debtors;
+    return debtors.filter(
+      (c) =>
+        c.clientName.toLowerCase().includes(qNorm) ||
+        c.clientPhone.toLowerCase().includes(qNorm) ||
+        c.productName.toLowerCase().includes(qNorm) ||
+        String(c.number).includes(qNorm),
+    );
+  }, [debtors, qNorm]);
 
-  const activeContracts = useMemo(
-    () => contractsWithPending.filter((c) => c.status === "ACTIVE" && c.remainingAmount > 0),
-    [contractsWithPending],
-  );
+  const filteredContracts = useMemo(() => {
+    if (!qNorm) return contractsView;
+    return contractsView.filter(
+      (c) =>
+        c.clientName.toLowerCase().includes(qNorm) ||
+        c.clientPhone.toLowerCase().includes(qNorm) ||
+        c.productName.toLowerCase().includes(qNorm) ||
+        String(c.number).includes(qNorm),
+    );
+  }, [contractsView, qNorm]);
 
-  const filteredActiveForPay = useMemo(
-    () =>
-      activeContracts.filter(
-        (c) =>
-          !qNorm ||
-          c.clientName.toLowerCase().includes(qNorm) ||
-          c.clientPhone.toLowerCase().includes(qNorm) ||
-          String(c.number).includes(qNorm) ||
-          c.productName.toLowerCase().includes(qNorm),
-      ),
-    [activeContracts, qNorm],
-  );
+  const filteredClients = useMemo(() => {
+    if (!qNorm) return clientsView;
+    return clientsView.filter(
+      (c) =>
+        c.fullName.toLowerCase().includes(qNorm) ||
+        c.phone.toLowerCase().includes(qNorm) ||
+        (c.address ?? "").toLowerCase().includes(qNorm),
+    );
+  }, [clientsView, qNorm]);
 
-  const filteredClients = useMemo(
-    () =>
-      (snapshot?.clients ?? []).filter(
-        (c) =>
-          !qNorm ||
-          c.fullName.toLowerCase().includes(qNorm) ||
-          c.phone.toLowerCase().includes(qNorm),
-      ),
-    [snapshot, qNorm],
-  );
-
-  const selectedContract: OfflineContract | undefined = useMemo(
-    () => activeContracts.find((c) => c.id === payContractId),
-    [activeContracts, payContractId],
-  );
+  const pendingOps = useMemo(() => queue.filter((i) => i.status === "pending"), [queue]);
+  const errorOps = useMemo(() => queue.filter((i) => i.status === "error"), [queue]);
 
   const calcResult = useMemo(() => {
     try {
       const price = parseRub(calcPrice);
-      const downPayment = parseRub(calcDown || "0");
-      const markupBp = parsePercentBp(calcMarkupPct || "0");
-      const termMonths = parseInt(calcMonths, 10);
-      if (!Number.isFinite(termMonths) || termMonths < 1) return { error: "Укажите срок от 1 до 120 месяцев" };
-      const res = calcContract({
-        price,
-        downPayment,
-        termMonths,
-        markupBp,
-        period: "TERM",
-        base: calcBase,
-        roundTo: 100,
-      });
-      return { res };
+      const downPayment = parseRub(calcDown);
+      const markupBp = parsePercentBp(calcMarkupPct);
+      const termMonths = Number.parseInt(calcMonths, 10);
+      return {
+        res: calcContract({
+          price,
+          downPayment,
+          termMonths,
+          markupBp,
+          base: calcBase,
+          roundTo: snapshot?.org?.roundTo ?? 100,
+        }),
+      };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Проверьте параметры расчёта" };
     }
-  }, [calcPrice, calcDown, calcMarkupPct, calcMonths, calcBase]);
+  }, [calcPrice, calcDown, calcMarkupPct, calcMonths, calcBase, snapshot?.org?.roundTo]);
+
+  const contractPreview = useMemo(() => {
+    try {
+      const price = parseRub(ctPrice);
+      const downPayment = parseRub(ctDown || "0");
+      const markupBp = parsePercentBp(ctMarkupPct || "0");
+      const termMonths = Number.parseInt(ctMonths, 10);
+      return {
+        res: calcContract({
+          price,
+          downPayment,
+          termMonths,
+          markupBp,
+          base: ctBase,
+          roundTo: snapshot?.org?.roundTo ?? 100,
+        }),
+      };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "" };
+    }
+  }, [ctPrice, ctDown, ctMarkupPct, ctMonths, ctBase, snapshot?.org?.roundTo]);
+
+  const feedbackOk = (text: string) => {
+    setNotice({ kind: "ok", text });
+    playSuccessSound();
+    triggerHaptic();
+  };
 
   const handleRefreshSnapshot = useCallback(async () => {
-    if (!online) return;
+    if (!online) {
+      setNotice({ kind: "err", text: "Нет интернета — используются сохранённые локальные данные" });
+      return;
+    }
     setRefreshing(true);
     setNotice(null);
     try {
       const res = await fetch("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" });
-      if (!res.ok) throw new Error(res.status === 401 ? "Сессия истекла — войдите снова" : "Не удалось обновить базу");
+      if (!res.ok) {
+        setNotice({ kind: "err", text: "Не удалось обновить снимок (проверьте вход в аккаунт)" });
+        return;
+      }
       const data = (await res.json()) as OfflineSnapshot;
       await saveOfflineSnapshot(data);
       await reloadLocal();
-      setNotice({ kind: "ok", text: "Локальная база обновлена." });
-    } catch (e) {
-      setNotice({ kind: "err", text: e instanceof Error ? e.message : "Ошибка обновления базы" });
+      feedbackOk("Офлайн-данные обновлены с сервера");
+    } catch {
+      setNotice({ kind: "err", text: "Ошибка сети при обновлении снимка" });
     } finally {
       setRefreshing(false);
     }
@@ -235,736 +330,1194 @@ export default function OfflinePage() {
 
   const handleSyncNow = useCallback(async () => {
     if (!online) {
-      setNotice({ kind: "err", text: "Нет подключения к интернету." });
+      setNotice({ kind: "err", text: "Нет интернета — операции отправятся автоматически при появлении сети" });
       return;
     }
-    const pending = queue.filter((i) => i.status === "pending");
+    const q = await listOfflineQueue().catch(() => []);
+    const pending = q.filter((i) => i.status === "pending");
     if (pending.length === 0) {
-      setNotice({ kind: "ok", text: "Очередь синхронизации пуста." });
+      setNotice({ kind: "ok", text: "Очередь пуста — все операции синхронизированы" });
       return;
     }
-    setSyncing(true);
-    setNotice(null);
-    try {
-      const locked = await withCrossTabSyncLock(async () => {
-      const res = await fetch("/api/offline/sync", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operations: pending.map((op) => ({
-            opId: op.opId,
-            type: op.type,
-            createdAt: op.createdAt,
-            payload: op.payload,
-          })),
-        }),
-      });
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errBody?.error || `Ошибка синхронизации (HTTP ${res.status})`);
-      }
-      const data = (await res.json()) as { results?: OfflineSyncResultItem[] };
-      const summary = reconcileSyncResults(pending, data.results ?? []);
-      if (summary.removedOpIds.length > 0) {
-        await removeOfflineOps(summary.removedOpIds);
-      }
-      for (const item of summary.remainingQueue) {
-        if (item.status === "error") {
-          await markOfflineOpError(item.opId, item.error || "Ошибка синхронизации");
-        }
-      }
-      if (summary.appliedCount > 0 || summary.duplicateCount > 0) {
-        const snapRes = await fetch("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
-        if (snapRes && snapRes.ok) {
-          const snapData = (await snapRes.json()) as OfflineSnapshot;
-          await saveOfflineSnapshot(snapData);
-        }
-      }
-      await reloadLocal();
-      return summary;
-      });
-      if (!locked) {
-        setNotice({ kind: "ok", text: "Синхронизация уже выполняется в другом окне." });
-        return;
-      }
-      const summary = locked;
-      if (summary.errorCount > 0) {
-        setNotice({
-          kind: "err",
-          text: `Проведено: ${summary.appliedCount}, дублей: ${summary.duplicateCount}, ошибок: ${summary.errorCount}.`,
+    const synced = await withCrossTabSyncLock(async () => {
+      setSyncing(true);
+      setNotice(null);
+      try {
+        const res = await fetch("/api/offline/sync", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operations: pending.map((op) => ({
+              opId: op.opId,
+              type: op.type,
+              createdAt: op.createdAt,
+              payload: op.payload,
+            })),
+          }),
         });
-      } else {
-        setNotice({
-          kind: "ok",
-          text: `Синхронизация завершена: проведено ${summary.appliedCount}${summary.duplicateCount ? `, пропущено дублей: ${summary.duplicateCount}` : ""}.`,
-        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+          setNotice({ kind: "err", text: errBody?.error || "Ошибка синхронизации с сервером" });
+          return;
+        }
+        const data = (await res.json()) as { ok?: boolean; results?: OfflineSyncResultItem[] };
+        if (!Array.isArray(data.results)) return;
+        const summary = reconcileSyncResults(pending, data.results);
+        if (summary.removedOpIds.length > 0) {
+          await removeOfflineOps(summary.removedOpIds);
+        }
+        for (const item of summary.remainingQueue) {
+          if (item.status === "error") {
+            await markOfflineOpError(item.opId, item.error || "Ошибка синхронизации");
+          }
+        }
+        if (summary.appliedCount > 0 || summary.duplicateCount > 0) {
+          const snapRes = await fetch("/api/offline/snapshot", { credentials: "same-origin", cache: "no-store" });
+          if (snapRes.ok) {
+            const fresh = (await snapRes.json()) as OfflineSnapshot;
+            await saveOfflineSnapshot(fresh);
+          }
+        }
+        await reloadLocal();
+        if (summary.errorCount > 0) {
+          setNotice({
+            kind: "err",
+            text: `Выполнено: ${summary.appliedCount + summary.duplicateCount}, ошибок: ${summary.errorCount}`,
+          });
+        } else {
+          feedbackOk(`Синхронизировано операций: ${summary.appliedCount + summary.duplicateCount}`);
+        }
+      } catch {
+        void registerBackgroundSync();
+        setNotice({ kind: "err", text: "Сеть прервалась — попробуем отправить снова при восстановлении связи" });
+      } finally {
+        setSyncing(false);
       }
-    } catch (e) {
-      setNotice({ kind: "err", text: e instanceof Error ? e.message : "Не удалось выполнить синхронизацию" });
-    } finally {
-      setSyncing(false);
+    });
+    if (synced === null) {
+      setNotice({ kind: "ok", text: "Синхронизация уже выполняется в другой вкладке" });
     }
-  }, [online, queue, reloadLocal]);
+  }, [online, reloadLocal]);
 
-  const handleQueuePayment = async (e: React.FormEvent) => {
+  const handleSelectForPayment = (contract: OfflineContract) => {
+    setPayContractId(contract.id);
+    const suggested = contract.overdueAmount > 0 ? contract.overdueAmount : contract.nextDueAmount || contract.monthlyPayment;
+    setPayAmountRub(suggested > 0 ? String(Math.round(suggested / 100)) : "");
+    setPayDate(todayLocalIso());
+    setPayComment("");
+    setTab("payment");
+    setNotice(null);
+    triggerHaptic();
+  };
+
+  const handleQueueWhatsappReminder = async (contract: OfflineContract) => {
+    try {
+      const prefix = snapshot?.org?.contractPrefix ?? "Д-";
+      const amountLabel = formatRub(contract.overdueAmount > 0 ? contract.overdueAmount : contract.nextDueAmount || contract.remainingAmount);
+      const text = `Здравствуйте, ${contract.clientName}! Напоминаем об оплате по договору №${prefix}${contract.number} (${contract.productName}) — сумма ${amountLabel}. ${snapshot?.orgName ?? "ГораСчёт"}`;
+      const op = createOfflineWhatsappReminderOp({
+        contractId: contract.id,
+        contractNumber: contract.number,
+        clientPhone: contract.clientPhone,
+        clientName: contract.clientName,
+        text,
+      });
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      await reloadLocal();
+      feedbackOk(`Напоминание в WhatsApp для ${contract.clientName} поставлено в очередь`);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Не удалось поставить напоминание в очередь" });
+    }
+  };
+
+  const handlePrintContract = (contract: OfflineContract) => {
+    if (!effectiveSnapshot) return;
+    const client = effectiveSnapshot.clients.find((c) => c.id === contract.clientId);
+    const html = buildOfflineContractPrintHtml({
+      org: effectiveSnapshot.org,
+      orgName: effectiveSnapshot.orgName,
+      contract,
+      client,
+    });
+    const w = window.open("", "_blank");
+    if (!w) {
+      setNotice({ kind: "err", text: "Разрешите всплывающие окна для печати договора" });
+      return;
+    }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+    triggerHaptic();
+  };
+
+  const handleExportCsv = () => {
+    if (!effectiveSnapshot) return;
+    const csv = buildOfflineCsvExport(effectiveSnapshot);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `goraschet-offline-${todayLocalIso()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    feedbackOk("Файл Excel (CSV) сформирован прямо на телефоне");
+  };
+
+  const handleQueueTelegramBackup = async () => {
+    try {
+      const op = createOfflineTelegramBackupOp();
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      await reloadLocal();
+      feedbackOk("Бэкап в Telegram поставлен в очередь — отправится при появлении интернета");
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Ошибка постановки в очередь" });
+    }
+  };
+
+  const handleSubmitOfflinePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
-    if (!selectedContract) {
-      setNotice({ kind: "err", text: "Выберите договор для приёма оплаты." });
-      return;
-    }
     try {
       const amount = parseRub(payAmountRub);
-      if (amount <= 0) throw new Error("Введите сумму больше нуля");
-      if (amount > selectedContract.remainingAmount) {
-        throw new Error(`Сумма больше остатка по договору (${formatRub(selectedContract.remainingAmount)})`);
-      }
-      const box = cashboxesWithPending.find((b) => b.id === payCashboxId);
+      const contract = contractsView.find((c) => c.id === payContractId);
+      const cashbox = cashboxesView.find((b) => b.id === payCashboxId);
       const op = createOfflinePaymentOp({
-        contractId: selectedContract.id,
+        contractId: payContractId,
         cashboxId: payCashboxId,
         amount,
         paidAt: payDate,
         comment: payComment,
-        contractNumber: selectedContract.number,
-        clientName: selectedContract.clientName,
-        cashboxName: box?.name,
+        contractNumber: contract?.number,
+        clientName: contract?.clientName,
+        cashboxName: cashbox?.name,
       });
-      await enqueueOfflinePayment(op);
-      playSuccessSound();
-      triggerHaptic(15);
+      await enqueueOfflineOp(op);
       void registerBackgroundSync();
       setPayAmountRub("");
       setPayComment("");
       await reloadLocal();
-      setNotice({
-        kind: "ok",
-        text: "Оплата сохранена локально. Отправится на сервер автоматически, как появится интернет.",
-      });
-    } catch (err) {
-      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Ошибка сохранения оплаты" });
-    }
-  };
-
-  const handleClearCache = async () => {
-    if (queue.length > 0) {
-      const ok = window.confirm(
-        `В очереди есть несинхронизированные оплаты (${queue.length}). Удалить кэш и очередь на этом телефоне?`,
+      feedbackOk(
+        online
+          ? "Оплата сохранена в очередь. Нажмите «Синхронизировать сейчас» или подождите автосинхронизацию."
+          : "Оплата сохранена на телефоне и автоматически отправится на сервер при появлении интернета.",
       );
-      if (!ok) return;
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Проверьте данные оплаты" });
     }
-    await clearOfflineData();
-    setSnapshot(null);
-    setQueue([]);
-    setPayContractId("");
-    setNotice({ kind: "ok", text: "Локальный кэш на телефоне очищен." });
   };
 
-  const openPaymentForContract = (c: OfflineContract) => {
-    setPayContractId(c.id);
-    const suggested = c.overdueAmount > 0 ? c.overdueAmount : c.nextDueAmount || c.monthlyPayment || c.remainingAmount;
-    if (suggested > 0) {
-      setPayAmountRub((suggested / 100).toFixed(suggested % 100 === 0 ? 0 : 2));
+  const handleSubmitCashboxTx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      const amount = parseRub(txAmountRub);
+      const box = cashboxesView.find((b) => b.id === txCashboxId);
+      const op = createOfflineCashboxTxOp({
+        cashboxId: txCashboxId,
+        cashboxName: box?.name,
+        direction: txDirection,
+        amount,
+        date: txDate,
+        note: txNote,
+      });
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      setTxAmountRub("");
+      setTxNote("");
+      setShowCashTxForm(false);
+      await reloadLocal();
+      feedbackOk(`${txDirection === "IN" ? "Приход" : "Расход"} по кассе сохранён локально и поставлен в очередь`);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Проверьте данные операции" });
     }
-    setTab("payment");
+  };
+
+  const handleSubmitCreateClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      const op = createOfflineClientCreateOp({
+        fullName: clFullName,
+        phone: clPhone,
+        address: clAddress,
+        note: clNote,
+      });
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      setClFullName("");
+      setClPhone("");
+      setClAddress("");
+      setClNote("");
+      setShowClientForm(false);
+      await reloadLocal();
+      feedbackOk(`Клиент «${op.payload.fullName}» добавлен офлайн — можно сразу оформлять договор`);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Проверьте данные клиента" });
+    }
+  };
+
+  const startEditClient = (client: OfflineClient) => {
+    setEditingClientId(client.id);
+    setEditClName(client.fullName);
+    setEditClPhone(client.phone);
+    setEditClAddress(client.address ?? "");
+    setEditClNote(client.note ?? "");
     setNotice(null);
   };
 
-  // До завершения клиентской проверки режима PWA показываем нейтральный каркас без чтения данных.
-  if (!pwaChecked) {
-    return (
-      <div className="min-h-screen bg-[#f4f7f5] p-4 dark:bg-[#0b1511]">
-        <div className="mx-auto max-w-xl pt-12 text-center text-sm text-[#567164]">Загрузка…</div>
-      </div>
-    );
-  }
+  const handleSubmitEditClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingClientId) return;
+    setNotice(null);
+    try {
+      const op = createOfflineClientUpdateOp({
+        clientId: editingClientId,
+        fullName: editClName,
+        phone: editClPhone,
+        address: editClAddress,
+        note: editClNote,
+      });
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      setEditingClientId(null);
+      await reloadLocal();
+      feedbackOk("Изменения клиента сохранены и поставлены в очередь синхронизации");
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Проверьте данные клиента" });
+    }
+  };
 
-  // СТРОГИЙ ЗАПРЕТ В ОБЫЧНОМ БРАУЗЕРЕ: не читаем и не показываем кэш, объясняем как установить PWA.
-  if (!isPwa) {
+  const handleSubmitCreateContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      const price = parseRub(ctPrice);
+      const downPayment = parseRub(ctDown || "0");
+      const markupBp = parsePercentBp(ctMarkupPct || "0");
+      const months = Number.parseInt(ctMonths, 10);
+      const client = clientsView.find((c) => c.id === ctClientId);
+      const box = cashboxesView.find((b) => b.id === ctCashboxId);
+      const op = createOfflineContractCreateOp({
+        clientId: ctClientId,
+        clientName: client?.fullName,
+        productName: ctProduct,
+        price,
+        downPayment,
+        markupBp,
+        months,
+        markupBase: ctBase,
+        startDate: ctStartDate,
+        cashboxId: downPayment > 0 ? ctCashboxId : undefined,
+        cashboxName: downPayment > 0 ? box?.name : undefined,
+        note: ctNote,
+      });
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      setCtProduct("");
+      setCtPrice("");
+      setCtDown("0");
+      setCtNote("");
+      setShowContractForm(false);
+      await reloadLocal();
+      feedbackOk(`Договор «${op.payload.productName}» оформлен офлайн — график создан, можно печатать PDF`);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Проверьте параметры договора" });
+    }
+  };
+
+  const handleSubmitBlacklist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      const op = createOfflineBlacklistAddOp({
+        fullName: blName,
+        phone: blPhone,
+        reason: blReason,
+      });
+      await enqueueOfflineOp(op);
+      void registerBackgroundSync();
+      setBlName("");
+      setBlPhone("");
+      setBlReason("");
+      await reloadLocal();
+      feedbackOk("Запись добавлена в ЧС (синхронизируется при подключении к сети)");
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Проверьте данные ЧС" });
+    }
+  };
+
+  const handleRetryOp = async (opId: string) => {
+    await resetOfflineOpToPending(opId);
+    await reloadLocal();
+    if (online) void handleSyncNow();
+  };
+
+  const handleDeleteOp = async (opId: string) => {
+    await removeOfflineOps([opId]);
+    await reloadLocal();
+  };
+
+  const handleClearCache = async () => {
+    await clearOfflineData();
+    await reloadLocal();
+    setNotice({ kind: "ok", text: "Офлайн-кэш и локальная очередь на телефоне полностью очищены" });
+  };
+
+  // В обычном браузере офлайн-режим отключён
+  if (pwaChecked && !isPwa) {
     return (
-      <div className="min-h-screen bg-[#f4f7f5] px-4 py-10 dark:bg-[#0b1511]">
-        <div className="mx-auto max-w-lg">
-          <div className="mb-5 flex items-center justify-center gap-2.5">
-            <img src="/icon.svg" alt="" className="h-9 w-9 rounded-xl shadow-sm" />
-            <span className="text-xl font-bold tracking-tight text-[#0d2118] dark:text-white">ГораСчёт</span>
-          </div>
+      <div className="min-h-screen bg-[#f3f6f4] px-4 py-10 dark:bg-[#081510]">
+        <div className="mx-auto max-w-md space-y-5">
           <div className="card space-y-4 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-xl text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-              📱
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-2xl font-extrabold text-white shadow-md">
+              ГС
             </div>
-            <h1 className="text-lg font-bold text-[#0f241b] dark:text-white">Офлайн-режим доступен только в PWA</h1>
+            <h1 className="text-xl font-extrabold text-[#0f241b] dark:text-white">
+              Офлайн-режим доступен в установленном приложении
+            </h1>
             <p className="text-sm leading-relaxed text-[#4a6659] dark:text-emerald-100/75">
-              Офлайн-режим работает только в установленном приложении (PWA). Добавьте ГораСчёт на главный экран телефона
-              («Поделиться» → «На экран Домой» или «Установить приложение»), чтобы работать без интернета.
+              Чтобы работать без интернета, установите ГораСчёт на экран «Домой» телефона:
             </p>
-            <div className="pt-2">
-              <Link href="/dashboard" className="btn w-full justify-center">
-                Вернуться на сайт
-              </Link>
+            <div className="space-y-2 rounded-2xl bg-emerald-50/70 p-4 text-left text-xs leading-relaxed text-[#1b3a2d] dark:bg-emerald-950/40 dark:text-emerald-100/85">
+              <p><strong>Android (Chrome):</strong> меню ⋮ → «Установить приложение» или «Добавить на главный экран».</p>
+              <p><strong>iPhone (Safari):</strong> кнопка «Поделиться» → «На экран «Домой»».</p>
             </div>
+            <Link href="/dashboard" className="btn w-full justify-center">
+              Вернуться в ГораСчёт
+            </Link>
           </div>
         </div>
       </div>
     );
   }
 
-  const pendingCount = queue.filter((i) => i.status === "pending").length;
-  const errorCount = queue.filter((i) => i.status === "error").length;
+  const prefix = effectiveSnapshot?.org?.contractPrefix ?? "Д-";
 
   return (
     <>
-    <PwaLockGate />
-    <div className="min-h-screen bg-[#f4f7f5] pb-12 dark:bg-[#0b1511]">
-      <header className="sticky top-0 z-30 border-b border-[#0f2d1e]/[0.07] bg-white/85 backdrop-blur-xl dark:border-emerald-400/12 dark:bg-[#101c17]/90">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <img src="/icon.svg" alt="" className="h-8 w-8 rounded-xl" />
-            <div>
-              <div className="text-base font-bold leading-none text-[#0d2118] dark:text-white">ГораСчёт · Офлайн</div>
-              {snapshot?.orgName && (
-                <div className="mt-0.5 text-[11px] text-[#567164] dark:text-emerald-100/60">{snapshot.orgName}</div>
+      <PwaLockGate />
+      <div className="min-h-screen bg-[#f3f6f4] pb-20 dark:bg-[#081510]">
+        {/* Верхняя шапка в стиле ГораСчёта */}
+        <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/85 backdrop-blur-xl dark:border-emerald-200/10 dark:bg-[#0b1d16]/85">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-sm font-extrabold text-white shadow-sm">
+                ГС
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold text-[#0f241b] dark:text-white">
+                  {effectiveSnapshot?.orgName || "ГораСчёт"} · Офлайн
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-[#4a6659] dark:text-emerald-200/70">
+                  <span className={"h-2 w-2 rounded-full " + (online ? "bg-emerald-500" : "bg-amber-500")} />
+                  <span>{online ? "Онлайн" : "Нет интернета (авиарежим)"}</span>
+                  <span>·</span>
+                  <span>Снимок: {formatSyncTimestamp(effectiveSnapshot?.syncedAt)}</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {online && (
+                <Link href="/dashboard" className="btn-secondary text-xs">
+                  В кабинет
+                </Link>
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold " +
-                (online
-                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
-                  : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200")
-              }
-            >
-              <span className={"h-2 w-2 rounded-full " + (online ? "bg-emerald-500" : "bg-amber-500")} />
-              {online ? "В сети" : "Без интернета"}
-            </span>
-            {online && (
-              <Link href="/dashboard" className="btn-sec btn-sm rounded-full">
-                На главную
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={handleClearCache}
-              className="btn-sec btn-sm rounded-full text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
-            >
-              Очистить кэш на телефоне
-            </button>
-          </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-4xl space-y-4 px-4 pt-4">
-        {/* Статус локальной базы и очереди */}
-        <div className="card space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-medium text-[#567164] dark:text-emerald-100/65">
-                База сохранена: <strong className="text-[#0f241b] dark:text-white">{formatSyncTimestamp(snapshot?.syncedAt)}</strong>
-              </div>
-              <div className="mt-1 flex flex-wrap gap-3 text-xs text-[#567164] dark:text-emerald-100/65">
-                <span>Клиенты: {snapshot?.clients.length ?? 0}</span>
-                <span>Договоры: {contractsWithPending.length}</span>
-                <span>Должники: {filteredDebtors.length}</span>
-                <span>
-                  В очереди:{" "}
-                  <strong className={pendingCount > 0 || errorCount > 0 ? "text-amber-700 dark:text-amber-300" : ""}>
-                    {pendingCount}
-                  </strong>
-                  {errorCount > 0 ? ` (ошибок: ${errorCount})` : ""}
-                </span>
+        <main className="mx-auto max-w-4xl space-y-4 px-4 pt-4">
+          {/* Сводные карточки */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="card !p-3.5">
+              <div className="text-[11px] font-medium text-[#567164] dark:text-emerald-200/65">Просрочки</div>
+              <div className="mt-1 text-lg font-extrabold text-rose-600 dark:text-rose-400">{debtors.length}</div>
+            </div>
+            <div className="card !p-3.5">
+              <div className="text-[11px] font-medium text-[#567164] dark:text-emerald-200/65">Договоры</div>
+              <div className="mt-1 text-lg font-extrabold text-[#0f241b] dark:text-white">{contractsView.length}</div>
+            </div>
+            <div className="card !p-3.5">
+              <div className="text-[11px] font-medium text-[#567164] dark:text-emerald-200/65">Клиенты</div>
+              <div className="mt-1 text-lg font-extrabold text-[#0f241b] dark:text-white">{clientsView.length}</div>
+            </div>
+            <div className="card !p-3.5">
+              <div className="text-[11px] font-medium text-[#567164] dark:text-emerald-200/65">В очереди</div>
+              <div className="mt-1 text-lg font-extrabold text-emerald-700 dark:text-emerald-300">
+                {pendingOps.length}
+                {errorOps.length > 0 && (
+                  <span className="ml-1 text-xs text-rose-600">({errorOps.length} ош.)</span>
+                )}
               </div>
             </div>
-            {online && (
-              <div className="flex flex-wrap gap-2">
-                {pendingCount > 0 && (
-                  <button type="button" onClick={handleSyncNow} disabled={syncing} className="btn btn-sm">
-                    {syncing ? "Синхронизация…" : `Синхронизировать сейчас (${pendingCount})`}
-                  </button>
-                )}
-                <button type="button" onClick={handleRefreshSnapshot} disabled={refreshing} className="btn-sec btn-sm">
-                  {refreshing ? "Обновление…" : "Обновить базу"}
-                </button>
-              </div>
+          </div>
+
+          {/* Панель синхронизации */}
+          <div className="flex flex-wrap items-center gap-2">
+            {online && pendingOps.length > 0 && (
+              <button type="button" onClick={handleSyncNow} disabled={syncing} className="btn text-xs">
+                {syncing ? "Синхронизация…" : `Синхронизировать сейчас (${pendingOps.length})`}
+              </button>
             )}
+            {online && (
+              <button type="button" onClick={handleRefreshSnapshot} disabled={refreshing} className="btn-secondary text-xs">
+                {refreshing ? "Обновляем…" : "Обновить данные"}
+              </button>
+            )}
+            <button type="button" onClick={handleExportCsv} disabled={!effectiveSnapshot} className="btn-secondary text-xs">
+              Экспорт Excel (CSV)
+            </button>
           </div>
 
           {notice && (
             <div
               className={
-                "rounded-2xl px-3.5 py-2.5 text-xs font-medium " +
+                "rounded-2xl px-4 py-3 text-xs font-medium " +
                 (notice.kind === "ok"
-                  ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200"
-                  : "bg-rose-50 text-rose-900 dark:bg-rose-950/50 dark:text-rose-200")
+                  ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                  : "bg-rose-50 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200")
               }
             >
               {notice.text}
             </div>
           )}
-        </div>
 
-        {/* Очередь синхронизации */}
-        {queue.length > 0 && (
-          <div className="card space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">
-                Очередь синхронизации ({queue.length})
-              </h2>
-            </div>
-            <div className="space-y-2">
-              {queue.map((op) => (
-                <div
-                  key={op.opId}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#0f2d1e]/[0.08] bg-[#f8fbf9] px-3.5 py-2.5 text-xs dark:border-emerald-400/12 dark:bg-[#0d1814]"
-                >
-                  <div>
-                    <div className="font-semibold text-[#0f241b] dark:text-white">
-                      {formatRub(op.payload.amount)}
-                      {op.meta?.contractNumber != null ? ` · Договор №${op.meta.contractNumber}` : ""}
-                      {op.meta?.clientName ? ` — ${op.meta.clientName}` : ""}
-                    </div>
-                    <div className="mt-0.5 text-[#567164] dark:text-emerald-100/65">
-                      Дата: {formatIsoDateRu(op.payload.paidAt)}
-                      {op.meta?.cashboxName ? ` · Касса: ${op.meta.cashboxName}` : ""}
-                      {op.payload.comment ? ` · ${op.payload.comment}` : ""}
-                    </div>
-                    {op.status === "error" && op.error && (
-                      <div className="mt-1 font-medium text-rose-600 dark:text-rose-400">Ошибка: {op.error}</div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={
-                        "rounded-full px-2.5 py-0.5 text-[11px] font-semibold " +
-                        (op.status === "error"
-                          ? "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200"
-                          : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200")
-                      }
-                    >
-                      {op.status === "error" ? "Ошибка" : "Ожидает"}
-                    </span>
-                    {op.status === "error" && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await resetOfflineOpToPending(op.opId);
-                            await reloadLocal();
-                          }}
-                          className="btn-sec btn-sm"
-                        >
-                          Повторить
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await removeOfflineOps([op.opId]);
-                            await reloadLocal();
-                          }}
-                          className="btn-sec btn-sm text-rose-700 dark:text-rose-300"
-                        >
-                          Удалить
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+          {/* Прокручиваемые вкладки */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {(
+              [
+                { id: "debtors", label: `Должники (${debtors.length})` },
+                { id: "contracts", label: "Договоры" },
+                { id: "clients", label: "Клиенты" },
+                { id: "payment", label: "Оплаты и кассы" },
+                { id: "calculator", label: "Калькулятор" },
+                { id: "more", label: pendingOps.length + errorOps.length > 0 ? `Ещё (${pendingOps.length + errorOps.length})` : "Ещё" },
+              ] as { id: TabId; label: string }[]
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setTab(t.id);
+                  setNotice(null);
+                }}
+                className={
+                  "shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold transition " +
+                  (tab === t.id
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "bg-white text-[#234335] hover:bg-emerald-50 dark:bg-[#10261d] dark:text-emerald-100/80")
+                }
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
-        )}
 
-        {/* Вкладки */}
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              ["debtors", `Должники (${filteredDebtors.length})`],
-              ["contracts", `Договоры (${filteredContracts.length})`],
-              ["clients", `Клиенты (${filteredClients.length})`],
-              ["payment", "Принять оплату"],
-              ["calculator", "Калькулятор"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={
-                "rounded-full px-4 py-2 text-xs font-semibold transition " +
-                (tab === id
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "border border-[#0f2d1e]/[0.08] bg-white text-[#355245] hover:bg-emerald-50 dark:border-emerald-400/15 dark:bg-[#121f1a] dark:text-emerald-100/80")
-              }
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Поиск (для всех вкладок кроме калькулятора) */}
-        {tab !== "calculator" && (
-          <div>
+          {/* Поиск для списков */}
+          {(tab === "debtors" || tab === "contracts" || tab === "clients") && (
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Поиск по клиенту, телефону, номеру договора или товару…"
+              placeholder="Поиск по ФИО, телефону, товару или № договора…"
               className="input"
             />
-          </div>
-        )}
+          )}
 
-        {/* Вкладка: Должники */}
-        {tab === "debtors" && (
-          <div className="space-y-2.5">
-            {!snapshot ? (
-              <div className="card text-center text-sm text-[#567164]">
-                Локальная база ещё не загружена. Подключите интернет и нажмите «Обновить базу».
-              </div>
-            ) : filteredDebtors.length === 0 ? (
-              <div className="card text-center text-sm text-[#567164]">Просроченных договоров не найдено.</div>
-            ) : (
-              filteredDebtors.map((c) => (
-                <div key={c.id} className="card flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-[#0f241b] dark:text-white">{c.clientName}</span>
-                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-900/40 dark:text-rose-200">
-                        Просрочка {c.daysOverdue} дн. · {formatRub(c.overdueAmount)}
+          {/* Вкладка: Должники */}
+          {tab === "debtors" && (
+            <div className="space-y-2.5">
+              {filteredDebtors.length === 0 ? (
+                <div className="card text-center text-sm text-[#567164] dark:text-emerald-200/70">
+                  {effectiveSnapshot ? "Просроченных договоров нет" : "Нет локального снимка — откройте приложение с интернетом"}
+                </div>
+              ) : (
+                filteredDebtors.map((c) => (
+                  <div key={c.id} className="card !p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#0f241b] dark:text-white">
+                          {c.clientName}{" "}
+                          <span className="text-xs font-normal text-[#567164] dark:text-emerald-200/65">
+                            №{prefix}{c.number}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[#4a6659] dark:text-emerald-200/75">
+                          {c.productName} · {c.clientPhone}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                        {c.daysOverdue} дн.
                       </span>
                     </div>
-                    <div className="mt-1 text-xs text-[#567164] dark:text-emerald-100/65">
-                      Договор №{c.number} · {c.productName} · {c.clientPhone}
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#567164] dark:text-emerald-100/65">
-                      Остаток: <strong className="text-[#0f241b] dark:text-white">{formatRub(c.remainingAmount)}</strong> из {formatRub(c.totalAmount)}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        Просрочка: <strong className="text-rose-600 dark:text-rose-400">{formatRub(c.overdueAmount)}</strong>
+                        {" · "}Остаток: <strong>{formatRub(c.remainingAmount)}</strong>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleQueueWhatsappReminder(c)}
+                          className="btn-secondary !px-3 !py-1.5 text-xs"
+                        >
+                          WhatsApp (в очередь)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectForPayment(c)}
+                          className="btn !px-3 !py-1.5 text-xs"
+                        >
+                          Принять оплату
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  {snapshot.canTakePayments && (
-                    <button type="button" onClick={() => openPaymentForContract(c)} className="btn btn-sm">
-                      Принять оплату
-                    </button>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        )}
+                ))
+              )}
+            </div>
+          )}
 
-        {/* Вкладка: Договоры */}
-        {tab === "contracts" && (
-          <div className="space-y-2.5">
-            {!snapshot ? (
-              <div className="card text-center text-sm text-[#567164]">
-                Локальная база ещё не загружена. Подключите интернет и нажмите «Обновить базу».
+          {/* Вкладка: Договоры */}
+          {tab === "contracts" && (
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowContractForm((v) => !v)}
+                  className="btn text-xs"
+                >
+                  {showContractForm ? "Скрыть форму" : "+ Новый договор (офлайн)"}
+                </button>
               </div>
-            ) : filteredContracts.length === 0 ? (
-              <div className="card text-center text-sm text-[#567164]">Договоров не найдено.</div>
-            ) : (
-              filteredContracts.map((c) => (
-                <div key={c.id} className="card flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-[#0f241b] dark:text-white">
-                        №{c.number} · {c.clientName}
-                      </span>
+
+              {showContractForm && (
+                <form onSubmit={handleSubmitCreateContract} className="card space-y-3">
+                  <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Новый договор мурабахи (офлайн)</h2>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label">Клиент</label>
+                      <select
+                        value={ctClientId}
+                        onChange={(e) => setCtClientId(e.target.value)}
+                        className="input"
+                        required
+                      >
+                        <option value="">Выберите клиента…</option>
+                        {clientsView.map((cl) => (
+                          <option key={cl.id} value={cl.id}>
+                            {cl.fullName} ({cl.phone}){cl.id.startsWith("local-") ? " [новый офлайн]" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label">Товар</label>
+                      <input
+                        type="text"
+                        value={ctProduct}
+                        onChange={(e) => setCtProduct(e.target.value)}
+                        placeholder="iPhone 16 Pro / Холодильник…"
+                        className="input"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="label">Цена товара (₽)</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={ctPrice}
+                        onChange={(e) => setCtPrice(e.target.value)}
+                        className="input"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="label">Первый взнос (₽)</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={ctDown}
+                        onChange={(e) => setCtDown(e.target.value)}
+                        className="input"
+                      />
+                    </div>
+                    <div>
+                      <label className="label">Наценка (%)</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={ctMarkupPct}
+                        onChange={(e) => setCtMarkupPct(e.target.value)}
+                        className="input"
+                      />
+                    </div>
+                    <div>
+                      <label className="label">Срок (месяцев)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={120}
+                        value={ctMonths}
+                        onChange={(e) => setCtMonths(e.target.value)}
+                        className="input"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="label">База наценки</label>
+                      <select value={ctBase} onChange={(e) => setCtBase(e.target.value as MarkupBaseT)} className="input">
+                        <option value="REMAINDER">От остатка</option>
+                        <option value="PRICE">От цены товара</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label">Дата договора</label>
+                      <input type="date" value={ctStartDate} onChange={(e) => setCtStartDate(e.target.value)} className="input" required />
+                    </div>
+                    <div>
+                      <label className="label">Касса (если есть первый взнос)</label>
+                      <select value={ctCashboxId} onChange={(e) => setCtCashboxId(e.target.value)} className="input">
+                        {cashboxesView.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({formatRub(b.balance)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label">Примечание</label>
+                      <input type="text" value={ctNote} onChange={(e) => setCtNote(e.target.value)} className="input" />
+                    </div>
+                  </div>
+                  {"res" in contractPreview && contractPreview.res && (
+                    <div className="grid grid-cols-3 gap-2 rounded-2xl bg-emerald-50/80 p-3 text-xs dark:bg-emerald-950/40">
+                      <div>
+                        <div className="text-[#567164]">Итого</div>
+                        <div className="font-bold text-[#0f241b] dark:text-white">{formatRub(contractPreview.res.total)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[#567164]">Наценка</div>
+                        <div className="font-bold text-emerald-700 dark:text-emerald-300">{formatRub(contractPreview.res.markup)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[#567164]">В месяц</div>
+                        <div className="font-bold text-[#0f241b] dark:text-white">{formatRub(contractPreview.res.monthly)}</div>
+                      </div>
+                    </div>
+                  )}
+                  <button type="submit" className="btn w-full justify-center">
+                    Сохранить договор офлайн
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-2.5">
+                {filteredContracts.map((c) => (
+                  <div key={c.id} className="card !p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#0f241b] dark:text-white">
+                          №{prefix}{c.number} · {c.clientName}
+                          {c.id.startsWith("local-") && (
+                            <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              в очереди
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#4a6659] dark:text-emerald-200/75">
+                          {c.productName} · {c.clientPhone}
+                        </div>
+                      </div>
                       <span
                         className={
-                          "rounded-full px-2 py-0.5 text-[11px] font-semibold " +
+                          "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold " +
                           (c.status === "CLOSED"
-                            ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            ? "bg-emerald-100 text-emerald-800"
                             : c.isOverdue
-                              ? "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200"
-                              : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300")
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-emerald-50 text-emerald-800")
                         }
                       >
-                        {c.status === "CLOSED" ? "Закрыт" : c.isOverdue ? `Просрочка ${c.daysOverdue} дн.` : "Активен"}
+                        {c.status === "CLOSED" ? "Закрыт" : c.isOverdue ? `Просрочка ${c.daysOverdue} дн.` : "Активный"}
                       </span>
                     </div>
-                    <div className="mt-1 text-xs text-[#567164] dark:text-emerald-100/65">
-                      {c.productName} · {c.clientPhone}
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#567164] dark:text-emerald-100/65">
-                      Оплачено {formatRub(c.paidAmount)} · Остаток:{" "}
-                      <strong className="text-[#0f241b] dark:text-white">{formatRub(c.remainingAmount)}</strong>
-                      {c.nextDueDate ? ` · Следующий: ${formatIsoDateRu(c.nextDueDate)} (${formatRub(c.nextDueAmount)})` : ""}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="text-[#355346] dark:text-emerald-100/80">
+                        Итого: <strong>{formatRub(c.totalAmount)}</strong> · Остаток:{" "}
+                        <strong>{formatRub(c.remainingAmount)}</strong>
+                        {c.nextDueDate ? ` · След.: ${formatIsoDateRu(c.nextDueDate)}` : ""}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintContract(c)}
+                          className="btn-secondary !px-3 !py-1.5 text-xs"
+                        >
+                          PDF / Печать
+                        </button>
+                        {c.status === "ACTIVE" && c.remainingAmount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectForPayment(c)}
+                            className="btn !px-3 !py-1.5 text-xs"
+                          >
+                            Оплатить
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  {snapshot.canTakePayments && c.status === "ACTIVE" && c.remainingAmount > 0 && (
-                    <button type="button" onClick={() => openPaymentForContract(c)} className="btn btn-sm">
-                      Принять оплату
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Вкладка: Клиенты */}
+          {tab === "clients" && (
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setShowClientForm((v) => !v)} className="btn text-xs">
+                  {showClientForm ? "Скрыть форму" : "+ Новый клиент (офлайн)"}
+                </button>
+              </div>
+
+              {showClientForm && (
+                <form onSubmit={handleSubmitCreateClient} className="card space-y-3">
+                  <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Новый клиент (офлайн)</h2>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label">ФИО</label>
+                      <input type="text" value={clFullName} onChange={(e) => setClFullName(e.target.value)} className="input" required />
+                    </div>
+                    <div>
+                      <label className="label">Телефон</label>
+                      <input type="tel" value={clPhone} onChange={(e) => setClPhone(e.target.value)} placeholder="+7 999 000-00-00" className="input" required />
+                    </div>
+                    <div>
+                      <label className="label">Адрес (необязательно)</label>
+                      <input type="text" value={clAddress} onChange={(e) => setClAddress(e.target.value)} className="input" />
+                    </div>
+                    <div>
+                      <label className="label">Заметка (необязательно)</label>
+                      <input type="text" value={clNote} onChange={(e) => setClNote(e.target.value)} className="input" />
+                    </div>
+                  </div>
+                  <button type="submit" className="btn w-full justify-center">
+                    Сохранить клиента офлайн
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-2.5">
+                {filteredClients.map((cl) => (
+                  <div key={cl.id} className="card !p-4">
+                    {editingClientId === cl.id ? (
+                      <form onSubmit={handleSubmitEditClient} className="space-y-2.5">
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <input type="text" value={editClName} onChange={(e) => setEditClName(e.target.value)} className="input" placeholder="ФИО" required />
+                          <input type="tel" value={editClPhone} onChange={(e) => setEditClPhone(e.target.value)} className="input" placeholder="Телефон" required />
+                          <input type="text" value={editClAddress} onChange={(e) => setEditClAddress(e.target.value)} className="input" placeholder="Адрес" />
+                          <input type="text" value={editClNote} onChange={(e) => setEditClNote(e.target.value)} className="input" placeholder="Заметка" />
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="submit" className="btn text-xs">Сохранить</button>
+                          <button type="button" onClick={() => setEditingClientId(null)} className="btn-secondary text-xs">Отмена</button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#0f241b] dark:text-white">
+                            {cl.fullName}
+                            {cl.id.startsWith("local-") && (
+                              <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                в очереди
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#4a6659] dark:text-emerald-200/75">{cl.phone}</div>
+                          {cl.address && <div className="mt-0.5 text-xs text-[#567164]">{cl.address}</div>}
+                          {cl.note && <div className="mt-0.5 text-xs italic text-[#567164]">{cl.note}</div>}
+                        </div>
+                        <button type="button" onClick={() => startEditClient(cl)} className="btn-secondary !px-3 !py-1.5 text-xs">
+                          Изменить
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Вкладка: Оплаты и кассы */}
+          {tab === "payment" && (
+            <div className="space-y-4">
+              {/* Кассы */}
+              <div className="card space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Кассы</h2>
+                  <button type="button" onClick={() => setShowCashTxForm((v) => !v)} className="btn-secondary !px-3 !py-1.5 text-xs">
+                    {showCashTxForm ? "Скрыть" : "+ Приход / Расход"}
+                  </button>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {cashboxesView.map((b) => (
+                    <div key={b.id} className="rounded-2xl bg-emerald-50/70 p-3 dark:bg-emerald-950/35">
+                      <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">{b.name}</div>
+                      <div className="mt-0.5 text-base font-extrabold text-[#0f241b] dark:text-white">{formatRub(b.balance)}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {showCashTxForm && (
+                  <form onSubmit={handleSubmitCashboxTx} className="space-y-3 border-t border-emerald-900/10 pt-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="label">Тип операции</label>
+                        <select value={txDirection} onChange={(e) => setTxDirection(e.target.value as "IN" | "OUT")} className="input">
+                          <option value="OUT">Расход из кассы</option>
+                          <option value="IN">Приход / внесение (владелец)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label">Касса</label>
+                        <select value={txCashboxId} onChange={(e) => setTxCashboxId(e.target.value)} className="input" required>
+                          {cashboxesView.map((b) => (
+                            <option key={b.id} value={b.id}>{b.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label">Сумма (₽)</label>
+                        <input type="text" inputMode="decimal" value={txAmountRub} onChange={(e) => setTxAmountRub(e.target.value)} className="input" required />
+                      </div>
+                      <div>
+                        <label className="label">Дата</label>
+                        <input type="date" value={txDate} onChange={(e) => setTxDate(e.target.value)} className="input" required />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="label">Комментарий</label>
+                      <input type="text" value={txNote} onChange={(e) => setTxNote(e.target.value)} placeholder="Аренда / пополнение…" className="input" />
+                    </div>
+                    <button type="submit" className="btn w-full justify-center">
+                      Сохранить операцию по кассе
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Приём оплаты по договору */}
+              <div className="card space-y-4">
+                <h2 className="text-base font-bold text-[#0f241b] dark:text-white">Принять оплату по договору</h2>
+                {effectiveSnapshot && !effectiveSnapshot.canTakePayments ? (
+                  <p className="text-xs text-[#567164]">У вашей роли нет прав на приём оплат.</p>
+                ) : (
+                  <form onSubmit={handleSubmitOfflinePayment} className="space-y-3">
+                    <div>
+                      <label className="label">Договор</label>
+                      <select value={payContractId} onChange={(e) => setPayContractId(e.target.value)} className="input" required>
+                        <option value="">Выберите договор…</option>
+                        {activeContracts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            №{prefix}{c.number} · {c.clientName} · {c.productName} (остаток {formatRub(c.remainingAmount)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="label">Касса</label>
+                        <select value={payCashboxId} onChange={(e) => setPayCashboxId(e.target.value)} className="input" required>
+                          {cashboxesView.map((b) => (
+                            <option key={b.id} value={b.id}>{b.name} ({formatRub(b.balance)})</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label">Сумма оплаты (₽)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={payAmountRub}
+                          onChange={(e) => setPayAmountRub(e.target.value)}
+                          placeholder="5000"
+                          className="input"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="label">Дата оплаты</label>
+                        <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input" required />
+                      </div>
+                      <div>
+                        <label className="label">Комментарий</label>
+                        <input type="text" value={payComment} onChange={(e) => setPayComment(e.target.value)} placeholder="Наличные / перевод" className="input" maxLength={500} />
+                      </div>
+                    </div>
+                    <button type="submit" className="btn w-full justify-center">
+                      Сохранить оплату в очередь
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Последние оплаты */}
+              {recentPaymentsView.length > 0 && (
+                <div className="card space-y-2.5">
+                  <h3 className="text-sm font-bold text-[#0f241b] dark:text-white">Последние оплаты</h3>
+                  <div className="divide-y divide-emerald-900/10 text-xs">
+                    {recentPaymentsView.slice(0, 15).map((p) => (
+                      <div key={p.id} className="flex items-center justify-between gap-2 py-2">
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-[#0f241b] dark:text-white">
+                            №{prefix}{p.contractNumber} · {p.clientName}
+                          </div>
+                          <div className="text-[11px] text-[#567164]">
+                            {formatIsoDateRu(p.date)}{p.cashboxName ? ` · ${p.cashboxName}` : ""}
+                          </div>
+                        </div>
+                        <div className="shrink-0 font-bold text-emerald-700 dark:text-emerald-300">+{formatRub(p.amount)}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Последние операции по кассе */}
+              {cashTxsView.length > 0 && (
+                <div className="card space-y-2.5">
+                  <h3 className="text-sm font-bold text-[#0f241b] dark:text-white">Последние движения по кассам</h3>
+                  <div className="divide-y divide-emerald-900/10 text-xs">
+                    {cashTxsView.slice(0, 15).map((t) => (
+                      <div key={t.id} className="flex items-center justify-between gap-2 py-2">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[#0f241b] dark:text-white">{t.note || t.type}</div>
+                          <div className="text-[11px] text-[#567164]">{formatIsoDateRu(t.date)}</div>
+                        </div>
+                        <div className={"shrink-0 font-bold " + (t.amount >= 0 ? "text-emerald-700" : "text-rose-600")}>
+                          {t.amount >= 0 ? "+" : ""}{formatRub(t.amount)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Вкладка: Калькулятор (мурабаха, 100% офлайн) */}
+          {tab === "calculator" && (
+            <div className="card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#0f241b] dark:text-white">Калькулятор рассрочки</h2>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCalcBase("REMAINDER")}
+                    className={
+                      "rounded-full px-3 py-1 text-xs font-semibold transition " +
+                      (calcBase === "REMAINDER"
+                        ? "bg-emerald-600 text-white"
+                        : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200")
+                    }
+                  >
+                    от остатка
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalcBase("PRICE")}
+                    className={
+                      "rounded-full px-3 py-1 text-xs font-semibold transition " +
+                      (calcBase === "PRICE"
+                        ? "bg-emerald-600 text-white"
+                        : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200")
+                    }
+                  >
+                    от цены
+                  </button>
+                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200">
+                    за весь срок
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="label">Цена товара (₽)</label>
+                  <input type="text" inputMode="decimal" value={calcPrice} onChange={(e) => setCalcPrice(e.target.value)} className="input" />
+                </div>
+                <div>
+                  <label className="label">Первый взнос (₽)</label>
+                  <input type="text" inputMode="decimal" value={calcDown} onChange={(e) => setCalcDown(e.target.value)} className="input" />
+                </div>
+                <div>
+                  <label className="label">Наценка (%)</label>
+                  <input type="text" inputMode="decimal" value={calcMarkupPct} onChange={(e) => setCalcMarkupPct(e.target.value)} className="input" />
+                </div>
+                <div>
+                  <label className="label">Срок (месяцев)</label>
+                  <input type="number" min={1} max={120} value={calcMonths} onChange={(e) => setCalcMonths(e.target.value)} className="input" />
+                </div>
+              </div>
+
+              {"error" in calcResult ? (
+                <div className="rounded-2xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+                  {calcResult.error}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid gap-3 rounded-2xl bg-emerald-50/70 p-4 sm:grid-cols-3 dark:bg-emerald-950/35">
+                    <div>
+                      <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">Итоговая сумма</div>
+                      <div className="mt-1 text-lg font-bold text-[#0f241b] dark:text-white">{formatRub(calcResult.res.total)}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">Наценка</div>
+                      <div className="mt-1 text-lg font-bold text-emerald-700 dark:text-emerald-300">{formatRub(calcResult.res.markup)}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">Ежемесячный платёж</div>
+                      <div className="mt-1 text-lg font-bold text-[#0f241b] dark:text-white">{formatRub(calcResult.res.monthly)}</div>
+                      {calcResult.res.lastPayment !== calcResult.res.monthly && (
+                        <div className="mt-0.5 text-[11px] text-[#567164] dark:text-emerald-200/65">
+                          Последний: {formatRub(calcResult.res.lastPayment)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCtPrice(calcPrice);
+                      setCtDown(calcDown);
+                      setCtMarkupPct(calcMarkupPct);
+                      setCtMonths(calcMonths);
+                      setCtBase(calcBase);
+                      setShowContractForm(true);
+                      setTab("contracts");
+                    }}
+                    className="btn w-full justify-center text-xs"
+                  >
+                    Оформить договор с этими параметрами
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Вкладка: Ещё (ЧС, Экспорт, Бэкап Telegram, Очередь, Очистка кэша) */}
+          {tab === "more" && (
+            <div className="space-y-4">
+              {/* Быстрые офлайн-инструменты */}
+              <div className="card space-y-3">
+                <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Экспорт и резервное копирование</h2>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={handleExportCsv} disabled={!effectiveSnapshot} className="btn text-xs">
+                    Скачать Excel (CSV) офлайн
+                  </button>
+                  <button type="button" onClick={handleQueueTelegramBackup} className="btn-secondary text-xs">
+                    Отправить бэкап в Telegram (в очередь)
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#567164] dark:text-emerald-200/70">
+                  CSV-выгрузка создаётся полностью на устройстве без интернета. Бэкап в Telegram и напоминания WhatsApp отправляются автоматически, как только появится сеть.
+                </p>
+              </div>
+
+              {/* Чёрный список (ЧС) */}
+              <div className="card space-y-3">
+                <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Чёрный список ({blacklistView.length})</h2>
+                <form onSubmit={handleSubmitBlacklist} className="grid gap-2.5 sm:grid-cols-3">
+                  <input type="text" value={blName} onChange={(e) => setBlName(e.target.value)} placeholder="ФИО" className="input" />
+                  <input type="tel" value={blPhone} onChange={(e) => setBlPhone(e.target.value)} placeholder="Телефон *" className="input" required />
+                  <input type="text" value={blReason} onChange={(e) => setBlReason(e.target.value)} placeholder="Причина *" className="input" required />
+                  <button type="submit" className="btn sm:col-span-3 justify-center text-xs">
+                    Добавить в ЧС (офлайн)
+                  </button>
+                </form>
+                {blacklistView.length > 0 && (
+                  <div className="divide-y divide-emerald-900/10 text-xs">
+                    {blacklistView.slice(0, 30).map((b) => (
+                      <div key={b.id} className="py-2">
+                        <div className="font-semibold text-[#0f241b] dark:text-white">
+                          {b.fullName || "Без ФИО"} · {b.phone || "—"}
+                        </div>
+                        <div className="text-[#567164]">{b.reason}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Локальная очередь операций */}
+              <div className="card space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Очередь синхронизации ({queue.length})</h2>
+                  {online && pendingOps.length > 0 && (
+                    <button type="button" onClick={handleSyncNow} disabled={syncing} className="btn !px-3 !py-1.5 text-xs">
+                      {syncing ? "Отправка…" : "Отправить"}
                     </button>
                   )}
                 </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Вкладка: Клиенты */}
-        {tab === "clients" && (
-          <div className="space-y-2">
-            {!snapshot ? (
-              <div className="card text-center text-sm text-[#567164]">
-                Локальная база ещё не загружена. Подключите интернет и нажмите «Обновить базу».
-              </div>
-            ) : filteredClients.length === 0 ? (
-              <div className="card text-center text-sm text-[#567164]">Клиентов не найдено.</div>
-            ) : (
-              filteredClients.map((cl) => (
-                <div key={cl.id} className="card flex items-center justify-between gap-3 py-3.5">
-                  <div>
-                    <div className="font-semibold text-[#0f241b] dark:text-white">{cl.fullName}</div>
-                    <div className="text-xs text-[#567164] dark:text-emerald-100/65">{cl.phone}</div>
-                  </div>
-                  <a href={`tel:${cl.phone}`} className="btn-sec btn-sm rounded-full">
-                    Позвонить
-                  </a>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Вкладка: Принять оплату */}
-        {tab === "payment" && (
-          <div className="card space-y-4">
-            <h2 className="text-base font-bold text-[#0f241b] dark:text-white">Принять оплату (офлайн-очередь)</h2>
-            {!snapshot ? (
-              <div className="text-sm text-[#567164]">
-                Сначала загрузите локальную базу, когда появится интернет.
-              </div>
-            ) : !snapshot.canTakePayments ? (
-              <div className="text-sm text-[#567164]">У вашей роли нет прав на приём оплат.</div>
-            ) : (
-              <form onSubmit={handleQueuePayment} className="space-y-3.5">
-                <div>
-                  <label className="label">Договор</label>
-                  <select
-                    value={payContractId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setPayContractId(id);
-                      const found = activeContracts.find((x) => x.id === id);
-                      if (found) {
-                        const suggested = found.overdueAmount > 0 ? found.overdueAmount : found.nextDueAmount || found.monthlyPayment;
-                        if (suggested > 0) setPayAmountRub((suggested / 100).toFixed(suggested % 100 === 0 ? 0 : 2));
-                      }
-                    }}
-                    className="input"
-                    required
-                  >
-                    <option value="">Выберите договор…</option>
-                    {filteredActiveForPay.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        №{c.number} · {c.clientName} ({c.productName}) — остаток {formatRub(c.remainingAmount)}
-                      </option>
+                {queue.length === 0 ? (
+                  <p className="text-xs text-[#567164]">Очередь пуста — все действия синхронизированы.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {queue.map((item) => (
+                      <div
+                        key={item.opId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-900/10 bg-white/80 p-3 text-xs dark:bg-[#0e221a]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#0f241b] dark:text-white">{queueItemLabel(item)}</div>
+                          <div className="text-[11px] text-[#567164]">
+                            {formatSyncTimestamp(item.createdAt)} ·{" "}
+                            <span className={item.status === "error" ? "font-semibold text-rose-600" : "text-emerald-700"}>
+                              {item.status === "error" ? `Ошибка: ${item.error || "сбой"}` : "Ожидает отправки"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex gap-1.5">
+                          {item.status === "error" && (
+                            <button type="button" onClick={() => handleRetryOp(item.opId)} className="btn-secondary !px-2.5 !py-1 text-[11px]">
+                              Повторить
+                            </button>
+                          )}
+                          <button type="button" onClick={() => handleDeleteOp(item.opId)} className="btn-secondary !px-2.5 !py-1 text-[11px] text-rose-600">
+                            Удалить
+                          </button>
+                        </div>
+                      </div>
                     ))}
-                  </select>
-                </div>
-
-                {selectedContract && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950 dark:bg-emerald-950/35 dark:text-emerald-100">
-                    <span>Остаток: <strong>{formatRub(selectedContract.remainingAmount)}</strong></span>
-                    {selectedContract.monthlyPayment > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setPayAmountRub((selectedContract.monthlyPayment / 100).toFixed(0))}
-                        className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-emerald-800 shadow-sm dark:bg-[#10231b] dark:text-emerald-200"
-                      >
-                        Платёж: {formatRub(selectedContract.monthlyPayment)}
-                      </button>
-                    )}
-                    {selectedContract.overdueAmount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setPayAmountRub((selectedContract.overdueAmount / 100).toFixed(0))}
-                        className="rounded-full bg-rose-100 px-2.5 py-0.5 font-semibold text-rose-800 dark:bg-rose-900/50 dark:text-rose-200"
-                      >
-                        Просрочка: {formatRub(selectedContract.overdueAmount)}
-                      </button>
-                    )}
                   </div>
                 )}
+              </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="label">Сумма (₽)</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={payAmountRub}
-                      onChange={(e) => setPayAmountRub(e.target.value)}
-                      placeholder="Например, 5000"
-                      className="input"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="label">Касса</label>
-                    <select
-                      value={payCashboxId}
-                      onChange={(e) => setPayCashboxId(e.target.value)}
-                      className="input"
-                      required
-                    >
-                      {cashboxesWithPending.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name} ({formatRub(b.balance)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="label">Дата оплаты</label>
-                    <input
-                      type="date"
-                      value={payDate}
-                      onChange={(e) => setPayDate(e.target.value)}
-                      className="input"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="label">Комментарий (необязательно)</label>
-                    <input
-                      type="text"
-                      value={payComment}
-                      onChange={(e) => setPayComment(e.target.value)}
-                      placeholder="Наличные / перевод"
-                      className="input"
-                      maxLength={500}
-                    />
-                  </div>
-                </div>
-
-                <button type="submit" className="btn w-full justify-center">
-                  Сохранить оплату в очередь
+              {/* Очистка кэша */}
+              <div className="card space-y-2">
+                <h2 className="text-sm font-bold text-[#0f241b] dark:text-white">Безопасность устройства</h2>
+                <p className="text-xs text-[#567164]">
+                  При выходе из аккаунта кэш стирается автоматически. Вы также можете очистить его вручную прямо сейчас.
+                </p>
+                <button type="button" onClick={handleClearCache} className="btn-secondary text-xs text-rose-600">
+                  Очистить кэш на телефоне
                 </button>
-              </form>
-            )}
-          </div>
-        )}
-
-        {/* Вкладка: Калькулятор (мурабаха, 100% офлайн) */}
-        {tab === "calculator" && (
-          <div className="card space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-[#0f241b] dark:text-white">Калькулятор рассрочки</h2>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCalcBase("REMAINDER")}
-                  className={
-                    "rounded-full px-3 py-1 text-xs font-semibold transition " +
-                    (calcBase === "REMAINDER"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200")
-                  }
-                >
-                  от остатка
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalcBase("PRICE")}
-                  className={
-                    "rounded-full px-3 py-1 text-xs font-semibold transition " +
-                    (calcBase === "PRICE"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200")
-                  }
-                >
-                  от цены
-                </button>
-                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200">
-                  за весь срок
-                </span>
               </div>
             </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="label">Цена товара (₽)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={calcPrice}
-                  onChange={(e) => setCalcPrice(e.target.value)}
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="label">Первый взнос (₽)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={calcDown}
-                  onChange={(e) => setCalcDown(e.target.value)}
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="label">Наценка (%)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={calcMarkupPct}
-                  onChange={(e) => setCalcMarkupPct(e.target.value)}
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="label">Срок (месяцев)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={120}
-                  value={calcMonths}
-                  onChange={(e) => setCalcMonths(e.target.value)}
-                  className="input"
-                />
-              </div>
-            </div>
-
-            {"error" in calcResult ? (
-              <div className="rounded-2xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-                {calcResult.error}
-              </div>
-            ) : (
-              <div className="grid gap-3 rounded-2xl bg-emerald-50/70 p-4 sm:grid-cols-3 dark:bg-emerald-950/35">
-                <div>
-                  <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">Итоговая сумма</div>
-                  <div className="mt-1 text-lg font-bold text-[#0f241b] dark:text-white">
-                    {formatRub(calcResult.res.total)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">Наценка</div>
-                  <div className="mt-1 text-lg font-bold text-emerald-700 dark:text-emerald-300">
-                    {formatRub(calcResult.res.markup)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-[#4a6659] dark:text-emerald-200/70">Ежемесячный платёж</div>
-                  <div className="mt-1 text-lg font-bold text-[#0f241b] dark:text-white">
-                    {formatRub(calcResult.res.monthly)}
-                  </div>
-                  {calcResult.res.lastPayment !== calcResult.res.monthly && (
-                    <div className="mt-0.5 text-[11px] text-[#567164] dark:text-emerald-200/65">
-                      Последний: {formatRub(calcResult.res.lastPayment)}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-    </div>
+          )}
+        </main>
+      </div>
     </>
   );
 }

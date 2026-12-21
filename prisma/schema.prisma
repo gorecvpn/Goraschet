@@ -333,12 +333,14 @@ model Client {
   /// Telegram Chat ID клиента для автоматических напоминаний ботом компании
   telegramChatId String?
   publicToken    String       @unique @default(uuid())
+  clientOpId     String?
   createdAt      DateTime     @default(now())
 
   contracts Contract[]
   messages  ClientMessage[]
   photos    ClientPhoto[]
 
+  @@unique([orgId, clientOpId])
   @@index([orgId, phone])
 }
 
@@ -646,6 +648,7 @@ model Contract {
   payoffDiscount Int            @default(0)
   closedAt       DateTime?
   notes          String?
+  clientOpId     String?
   createdAt      DateTime       @default(now())
 
   schedule    ScheduleItem[]
@@ -659,6 +662,7 @@ model Contract {
   photos       ContractPhoto[]
 
   @@unique([orgId, number])
+  @@unique([orgId, clientOpId])
   @@index([orgId, status])
 }
 
@@ -735,8 +739,10 @@ model CashTransaction {
   transferId String?
   userId     String?
   user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  clientOpId String?
   createdAt  DateTime     @default(now())
 
+  @@unique([orgId, clientOpId])
   @@index([orgId, date])
 }
 
@@ -784,9 +790,11 @@ model BlacklistEntry {
   passport  String?
   reason    String
   amountDue Int?
-  consent   Boolean      @default(false)
-  createdAt DateTime     @default(now())
+  consent    Boolean      @default(false)
+  clientOpId String?
+  createdAt  DateTime     @default(now())
 
+  @@unique([orgId, clientOpId])
   @@index([phone])
   @@index([passport])
 }

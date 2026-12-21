@@ -27,7 +27,7 @@ import {
 } from "@/lib/offlineSyncPure";
 
 const SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const PWA_CACHE_NAME = "goraschet-pwa-v3";
+const PWA_CACHE_NAME = "goraschet-pwa-v4";
 
 async function warmOfflineShellCache(): Promise<void> {
   if (typeof caches === "undefined") return;
@@ -317,7 +317,7 @@ export function OfflineSyncProvider({ orgId }: { orgId: string }) {
   if (!online) {
     label = pendingCount > 0 ? `Нет интернета · в очереди: ${pendingCount} — офлайн-режим` : "Нет интернета — открыть офлайн-режим";
   } else if (syncing) {
-    label = `Синхронизация оплат (${pendingCount})…`;
+    label = `Синхронизация операций (${pendingCount})…`;
   } else if (pendingCount > 0) {
     label = `Ожидают синхронизации: ${pendingCount}`;
   } else if (errorCount > 0) {

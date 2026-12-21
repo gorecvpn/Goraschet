@@ -4,7 +4,7 @@
 // 3) Поддерживает Web Push (Android Chrome + iOS 16.4+ PWA) и клики по уведомлениям.
 // 4) Плавное самообновление: при наличии активного SW ждёт команды SKIP_WAITING от UI.
 // 5) Никогда не кэширует /api/* и не-GET запросы.
-const CACHE = "goraschet-pwa-v3";
+const CACHE = "goraschet-pwa-v4";
 const BASE_PRECACHE = ["/manifest.webmanifest", "/icon.svg"];
 
 async function precacheOfflineShell(cache) {

@@ -76,7 +76,7 @@ export async function loadOfflineSnapshot(): Promise<OfflineSnapshot | null> {
   return data;
 }
 
-export async function enqueueOfflinePayment(op: OfflineQueueItem): Promise<void> {
+export async function enqueueOfflineOp(op: OfflineQueueItem): Promise<void> {
   if (!hasIndexedDB()) throw new Error("Локальное хранилище недоступно в этом браузере");
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
@@ -245,3 +245,6 @@ export async function registerBackgroundSync(): Promise<void> {
     // Background Sync не поддерживается или отклонён — остаётся online-событие и backoff
   }
 }
+
+/** Псевдоним для обратной совместимости */
+export const enqueueOfflinePayment = enqueueOfflineOp;

@@ -98,7 +98,7 @@ describe("Offline payment queue creation & validation", () => {
     const c = createOfflinePaymentOp({ opId: "other-id", contractId: "c1", cashboxId: "b1", amount: 30000, paidAt: "2026-12-21" });
     const deduped = dedupeQueueByOpId([a, b, c]);
     expect(deduped).toHaveLength(2);
-    expect(deduped[0].payload.amount).toBe(10000);
+    expect(deduped[0].type === "payment" ? deduped[0].payload.amount : 0).toBe(10000);
     expect(deduped[1].opId).toBe("other-id");
   });
 });

@@ -68,9 +68,9 @@ describe("Vivid emerald ГС icon assets", () => {
 });
 
 describe("Service Worker v3", () => {
-  it("bumps cache to goraschet-pwa-v3 and keeps push badge + SKIP_WAITING + Background Sync", () => {
+  it("bumps cache to goraschet-pwa-v4 and keeps push badge + SKIP_WAITING + Background Sync", () => {
     const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v3"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v4"');
     expect(sw).toContain("setAppBadge");
     expect(sw).toContain("SKIP_WAITING");
     expect(sw).toContain("goraschet-offline-sync");

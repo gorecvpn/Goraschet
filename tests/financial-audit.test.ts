@@ -44,6 +44,7 @@ function makeFullContract(overrides: Partial<FullContract> = {}): FullContract {
     startDate: start,
     firstDueDate: parseDate("2026-02-10"),
     closedAt: null,
+    clientOpId: null,
     notes: null,
     guarantors: [],
     createdAt: start,
