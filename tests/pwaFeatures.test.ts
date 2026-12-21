@@ -162,7 +162,7 @@ describe("Feature 3: Service Worker, Cache-Control & Logout invariants", () => {
 
   it("sw.js handles push, notificationclick, SKIP_WAITING, and unconditional skipWaiting", () => {
     const sw = readFileSync(join(root, "public/sw.js"), "utf8");
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v13"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v14"');
     expect(sw).toContain('self.addEventListener("push"');
     expect(sw).toContain('self.addEventListener("notificationclick"');
     expect(sw).toContain('event.data.type === "SKIP_WAITING"');

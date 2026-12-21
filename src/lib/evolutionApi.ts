@@ -415,3 +415,49 @@ export async function sendEvolutionText(
   }
   return { ok: true };
 }
+
+/**
+ * Отправляет документ (PDF) через Evolution API v2.3.8 от имени инстанса организации.
+ * POST /message/sendMedia/{instance}: для document имя файла передаётся в поле `fileName`.
+ */
+export async function sendEvolutionDocument(
+  orgId: string,
+  phone: string,
+  doc: { buffer: Uint8Array | Buffer; fileName: string; mimetype?: string; caption?: string }
+): Promise<{ ok: boolean; error?: string; notConnected?: boolean }> {
+  if (!isEvolutionConfigured()) {
+    return { ok: false, notConnected: true, error: "Встроенный WhatsApp-шлюз не настроен на сервере" };
+  }
+  const digits = normalizeEvolutionPhone(phone);
+  if (!digits) {
+    return { ok: false, error: "Некорректный номер телефона получателя" };
+  }
+  const name = orgInstanceName(orgId);
+  const res = await evoFetch(`/message/sendMedia/${encodeURIComponent(name)}`, {
+    method: "POST",
+    body: {
+      number: digits,
+      mediatype: "document",
+      mimetype: doc.mimetype ?? "application/pdf",
+      fileName: doc.fileName,
+      caption: doc.caption ?? "",
+      media: Buffer.from(doc.buffer).toString("base64"),
+    },
+    timeoutMs: 45000,
+  });
+
+  if (!res.ok) {
+    if (res.status === 404 || (res.status === 400 && /not connected|close|Connection Closed/i.test(res.rawText))) {
+      return {
+        ok: false,
+        notConnected: true,
+        error: "WhatsApp компании не подключён. Отсканируйте QR-код в настройках.",
+      };
+    }
+    return {
+      ok: false,
+      error: `Встроенный WhatsApp ответил HTTP ${res.status}${res.rawText ? ": " + res.rawText.slice(0, 120) : ""}`,
+    };
+  }
+  return { ok: true };
+}

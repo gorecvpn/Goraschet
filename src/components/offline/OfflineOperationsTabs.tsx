@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import { AboutView } from "@/components/views/AboutView";
 import { SearchBox } from "@/components/lists/ListKit";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import {
@@ -565,19 +566,6 @@ export function OfflineDeveloperTab() {
   );
 }
 
-export function OfflineAboutTab({ ctx }: { ctx: OfflineViewCtx }) {
-  return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-emerald-50">О приложении</h1>
-        <p className="text-xs text-slate-500">ГораСчёт — учёт исламской рассрочки (мурабаха)</p>
-      </div>
-      <div className="card space-y-2 p-4 text-xs text-slate-600 dark:text-emerald-100/80">
-        <div><strong>Приложение:</strong> ГораСчёт PWA</div>
-        <div><strong>Организация:</strong> {ctx.snapshot.orgName}</div>
-        <div><strong>Снимок данных:</strong> {formatSyncTimestamp(ctx.snapshot.syncedAt)}</div>
-        <div><strong>Поддержка:</strong> goraschet.ru</div>
-      </div>
-    </div>
-  );
+export function OfflineAboutTab({}: { ctx?: OfflineViewCtx }) {
+  return <AboutView />;
 }
