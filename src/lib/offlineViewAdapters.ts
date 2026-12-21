@@ -4,6 +4,8 @@ import type { DashboardViewProps, DashboardRiskyDebtor, DashboardDueTodayItem } 
 import type { ClientRow } from "../components/lists/ClientsList";
 import type { ContractRow } from "../components/lists/ContractsList";
 import type { PaymentRow } from "../components/lists/PaymentsList";
+import type { PaymentReceiptData } from "../components/views/PaymentReceiptView";
+import { formatDateTime } from "./dates";
 import type { CalendarScheduleItem } from "../components/PaymentsCalendar";
 import type { DebtorRow } from "../components/lists/DebtorsList";
 import { availableToWithdrawBreakdown } from "./stats";
@@ -455,5 +457,54 @@ export function buildDebtorDataFromSnapshot(snapshot: OfflineSnapshot, todayIso:
       { label: "90+ дн.", sum: b4 },
     ],
     totalOverdue,
+  };
+}
+
+export function buildPaymentReceiptFromSnapshot(
+  snapshot: OfflineSnapshot,
+  paymentId: string,
+  now: Date = new Date(),
+): PaymentReceiptData | null {
+  const p = (snapshot.recentPayments ?? []).find((item) => item.id === paymentId);
+  if (!p) return null;
+
+  const prefix = snapshot.org?.contractPrefix ?? "№";
+  const orgName = snapshot.org?.name || snapshot.orgName || "ГораСчёт";
+  const contract = snapshot.contracts.find((c) => c.id === p.contractId) ?? null;
+  const client = contract ? snapshot.clients.find((cl) => cl.id === contract.clientId) ?? null : null;
+  const audit = (snapshot.auditLogs ?? []).find(
+    (a) => (a.entity === "Payment" || a.entity === "payment") && a.entityId === p.id,
+  );
+
+  const kindLabel =
+    PAYMENT_KIND_LABEL[p.kind as keyof typeof PAYMENT_KIND_LABEL] ?? "Платёж";
+  const receiverName =
+    p.userName ??
+    audit?.userName ??
+    (p.id.startsWith("local-pay-") ? snapshot.user?.name ?? null : null) ??
+    "—";
+  const remainingAmount = contract
+    ? contract.status === "ACTIVE"
+      ? contract.remainingAmount
+      : 0
+    : 0;
+
+  return {
+    id: p.id,
+    receiptNumber: p.id.slice(-8).toUpperCase(),
+    orgName,
+    amount: p.amount,
+    contractId: p.contractId,
+    contractNumberLabel: prefix + (contract?.number ?? p.contractNumber),
+    contractStartDateLabel: contract?.startDate ? formatIsoDateRu(contract.startDate) : "",
+    clientName: contract?.clientName ?? client?.fullName ?? p.clientName,
+    clientPhone: contract?.clientPhone ?? client?.phone ?? "",
+    productName: contract?.productName ?? "—",
+    paymentKindLabel: kindLabel,
+    paymentDateLabel: formatIsoDateRu(p.date),
+    cashboxName: p.cashboxName ?? "—",
+    receiverName,
+    remainingAmount,
+    generatedAtLabel: formatDateTime(now),
   };
 }

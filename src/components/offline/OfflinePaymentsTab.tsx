@@ -12,8 +12,10 @@ import { PaymentsList } from "@/components/lists/PaymentsList";
 import { PaymentsCalendar } from "@/components/PaymentsCalendar";
 import {
   buildCalendarItemsFromSnapshot,
+  buildPaymentReceiptFromSnapshot,
   buildPaymentRowsFromSnapshot,
 } from "@/lib/offlineViewAdapters";
+import { PaymentReceiptView } from "@/components/views/PaymentReceiptView";
 import {
   CASH_TX_LABELS,
   formatIsoDateRu,
@@ -30,6 +32,8 @@ export function OfflinePaymentsTab({
   forceOpenForm,
   initialView,
   initialCalMonth,
+  initialReceiptId,
+  onClearReceipt,
   onPreselectConsumed,
 }: {
   ctx: OfflineViewCtx;
@@ -38,6 +42,8 @@ export function OfflinePaymentsTab({
   forceOpenForm?: boolean;
   initialView?: PayView;
   initialCalMonth?: string;
+  initialReceiptId?: string | null;
+  onClearReceipt?: () => void;
   onPreselectConsumed: () => void;
 }) {
   const { snapshot, enqueueOp, showNotice, downloadCsv } = ctx;
@@ -51,6 +57,11 @@ export function OfflinePaymentsTab({
   const [toDate, setToDate] = useState(today);
   const [cashboxFilter, setCashboxFilter] = useState("");
   const [calMonth, setCalMonth] = useState(initialCalMonth ?? today.slice(0, 7));
+  const [receiptId, setReceiptId] = useState<string | null>(initialReceiptId ?? null);
+
+  useEffect(() => {
+    setReceiptId(initialReceiptId ?? null);
+  }, [initialReceiptId]);
 
   useEffect(() => {
     if (initialView) setView(initialView);
@@ -201,6 +212,31 @@ export function OfflinePaymentsTab({
       </div>
     </div>
   );
+
+  if (receiptId) {
+    const receiptData = buildPaymentReceiptFromSnapshot(snapshot, receiptId);
+    const closeReceipt = () => {
+      setReceiptId(null);
+      onClearReceipt?.();
+    };
+    if (!receiptData) {
+      return (
+        <div className="space-y-4">
+          <div className="no-print flex flex-wrap gap-2">
+            <button type="button" onClick={closeReceipt} className="btn-sec">
+              ← К оплатам
+            </button>
+          </div>
+          <Card>
+            <div className="py-6 text-center text-sm text-[#4a6658] dark:text-emerald-200/70">
+              Квитанция не найдена в локальном снимке. Обновите данные при подключении к сети.
+            </div>
+          </Card>
+        </div>
+      );
+    }
+    return <PaymentReceiptView data={receiptData} onBack={closeReceipt} />;
+  }
 
   return (
     <div className="space-y-4">

@@ -6,6 +6,7 @@ import {
   buildContractRowsFromSnapshot,
   buildDashboardViewPropsFromSnapshot,
   buildDebtorDataFromSnapshot,
+  buildPaymentReceiptFromSnapshot,
   buildPaymentRowsFromSnapshot,
 } from "../src/lib/offlineViewAdapters";
 
@@ -231,5 +232,54 @@ describe("offlineViewAdapters (unified online/offline view props)", () => {
     expect(r1.inBroken).toBe(true);
     expect(r1.inToday).toBe(true);
     expect(r2.inNoContact).toBe(true);
+  });
+
+  it("builds PaymentReceiptData for both server and local offline payments", () => {
+    const snap = makeSnapshot();
+    const fixedNow = new Date("2026-12-21T10:15:00Z");
+
+    const receipt = buildPaymentReceiptFromSnapshot(snap, "pay-1", fixedNow);
+    expect(receipt).not.toBeNull();
+    expect(receipt!.orgName).toBe("Тест Рассрочка");
+    expect(receipt!.receiptNumber).toBe("PAY-1");
+    expect(receipt!.amount).toBe(2000000);
+    expect(receipt!.contractNumberLabel).toBe("Д-101");
+    expect(receipt!.contractStartDateLabel).toBe("01.10.2026");
+    expect(receipt!.clientName).toBe("Ахмед Алиев");
+    expect(receipt!.clientPhone).toBe("79991112233");
+    expect(receipt!.productName).toBe("iPhone 16");
+    expect(receipt!.paymentKindLabel).toBe("Платёж");
+    expect(receipt!.paymentDateLabel).toBe("10.12.2026");
+    expect(receipt!.cashboxName).toBe("Основная касса");
+    expect(receipt!.receiverName).toBe("Исмаил");
+    expect(receipt!.remainingAmount).toBe(8000000);
+
+    // Local offline payment uses snapshot.user.name when userName is omitted
+    const snapWithLocal = {
+      ...snap,
+      recentPayments: [
+        {
+          id: "local-pay-12345678abcd",
+          contractId: "co-1",
+          contractNumber: 101,
+          clientName: "Ахмед Алиев",
+          amount: 500000,
+          date: "2026-12-21",
+          cashboxId: "cb-1",
+          cashboxName: "Основная касса",
+          kind: "DOWN_PAYMENT",
+          note: null,
+        },
+        ...(snap.recentPayments ?? []),
+      ],
+    };
+    const localReceipt = buildPaymentReceiptFromSnapshot(snapWithLocal, "local-pay-12345678abcd", fixedNow);
+    expect(localReceipt).not.toBeNull();
+    expect(localReceipt!.receiptNumber).toBe("5678ABCD");
+    expect(localReceipt!.paymentKindLabel).toBe("Первый взнос");
+    expect(localReceipt!.receiverName).toBe("Исмаил Исмаилов");
+
+    // Unknown payment returns null
+    expect(buildPaymentReceiptFromSnapshot(snap, "missing-id", fixedNow)).toBeNull();
   });
 });

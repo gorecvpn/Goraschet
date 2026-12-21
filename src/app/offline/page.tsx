@@ -146,6 +146,7 @@ export default function OfflinePage() {
   const [targetClientId, setTargetClientId] = useState<string | null>(null);
   const [forceNewClient, setForceNewClient] = useState(false);
   const [targetContractId, setTargetContractId] = useState<string | null>(null);
+  const [targetPaymentReceiptId, setTargetPaymentReceiptId] = useState<string | null>(null);
 
   const showNotice = useCallback((kind: "ok" | "err", text: string) => {
     setNotice({ kind, text });
@@ -403,6 +404,7 @@ export default function OfflinePage() {
   );
 
   const navigateTab = useCallback((next: OfflineTabId) => {
+    setTargetPaymentReceiptId(null);
     setTab(next === "more" ? "settings" : next);
     setMenuOpen(false);
     if (typeof window !== "undefined") {
@@ -431,6 +433,7 @@ export default function OfflinePage() {
   );
 
   const startPaymentFor = useCallback((contractId: string, amountKopecks?: number) => {
+    setTargetPaymentReceiptId(null);
     setPresetPayContractId(contractId);
     setPresetPayAmount(amountKopecks ?? null);
     setForceOpenPayForm(true);
@@ -440,9 +443,20 @@ export default function OfflinePage() {
   }, []);
 
   const openNewPaymentForm = useCallback(() => {
+    setTargetPaymentReceiptId(null);
     setPresetPayContractId(null);
     setPresetPayAmount(null);
     setForceOpenPayForm(true);
+    setTab("payment");
+    setMenuOpen(false);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  const openPaymentReceipt = useCallback((paymentId: string) => {
+    setForceOpenPayForm(false);
+    setPresetPayContractId(null);
+    setPresetPayAmount(null);
+    setTargetPaymentReceiptId(paymentId);
     setTab("payment");
     setMenuOpen(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -719,9 +733,16 @@ export default function OfflinePage() {
           }
           return;
         }
+        const receiptMatch = /^\/payments\/([^/]+)\/receipt$/.exec(path);
+        if (receiptMatch) {
+          const id = decodeURIComponent(receiptMatch[1]);
+          if (id) openPaymentReceipt(id);
+          return;
+        }
         if (path === "/payments" || path.startsWith("/payments/")) {
           const v = sp.get("view");
           const m = sp.get("month");
+          setTargetPaymentReceiptId(null);
           setPaymentsView(v === "calendar" ? "calendar" : "table");
           if (m && /^\d{4}-\d{2}$/.test(m)) setPaymentsCalMonth(m);
           navigateTab("payment");
@@ -752,6 +773,7 @@ export default function OfflinePage() {
       openContractWithPrefill,
       openNewClientForm,
       openNewPaymentForm,
+      openPaymentReceipt,
       printContract,
       startPaymentFor,
     ],
@@ -1079,6 +1101,8 @@ export default function OfflinePage() {
                   forceOpenForm={forceOpenPayForm}
                   initialView={paymentsView}
                   initialCalMonth={paymentsCalMonth}
+                  initialReceiptId={targetPaymentReceiptId}
+                  onClearReceipt={() => setTargetPaymentReceiptId(null)}
                   onPreselectConsumed={() => {
                     setPresetPayContractId(null);
                     setPresetPayAmount(null);

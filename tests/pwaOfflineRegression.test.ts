@@ -223,8 +223,8 @@ describe("A-to-Z offline optimistic queue projection", () => {
 describe("service worker v9 offline resilience & immediate activation", () => {
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
   it("uses timeouts, RSC handling and expanded cached cabinet pages", () => {
-    expect(sw).toContain('const CACHE = "goraschet-pwa-v11"');
-    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v11"');
+    expect(sw).toContain('const CACHE = "goraschet-pwa-v12"');
+    expect(sw).toContain('const PAGES_CACHE = "goraschet-pages-v12"');
     expect(sw).toContain("AbortController");
     expect(sw).toContain('req.headers.get("RSC")');
     expect(sw).toContain("CLEAR_PAGES_CACHE");
@@ -294,5 +294,20 @@ describe("service worker v9 offline resilience & immediate activation", () => {
     expect(sharedDashSrc).toContain("BarChart");
     expect(sharedDashSrc).toContain("ForecastChart");
     expect(sharedDashSrc).toContain('accent="mint"');
+  });
+
+  it("shares one PaymentReceiptView between online /payments/[id]/receipt and /offline", () => {
+    const onlineReceipt = fs.readFileSync(path.join(ROOT, "src/app/(app)/payments/[id]/receipt/page.tsx"), "utf8");
+    const offlinePayTab = fs.readFileSync(path.join(ROOT, "src/components/offline/OfflinePaymentsTab.tsx"), "utf8");
+    const offlinePage = fs.readFileSync(path.join(ROOT, "src/app/offline/page.tsx"), "utf8");
+    const receiptView = fs.readFileSync(path.join(ROOT, "src/components/views/PaymentReceiptView.tsx"), "utf8");
+    expect(onlineReceipt).toContain("PaymentReceiptView");
+    expect(offlinePayTab).toContain("PaymentReceiptView");
+    expect(offlinePayTab).toContain("buildPaymentReceiptFromSnapshot");
+    expect(offlinePage).toContain("openPaymentReceipt");
+    expect(offlinePage).toContain("/receipt");
+    expect(receiptView).toContain("Отправить в WhatsApp");
+    expect(receiptView).toContain("К договору");
+    expect(receiptView).toContain("PrintButton");
   });
 });

@@ -153,6 +153,7 @@ export interface OfflineRecentPayment {
   date: string;
   cashboxId?: string | null;
   cashboxName: string | null;
+  userName?: string | null;
   kind: string;
   note?: string | null;
 }
@@ -1430,6 +1431,7 @@ export function applyOfflineQueueToSnapshot(
           date: op.payload.paidAt,
           cashboxId: op.payload.cashboxId,
           cashboxName: box?.name ?? op.meta?.cashboxName ?? null,
+          userName: snapshot.user?.name ?? null,
           kind: "REGULAR",
           note: op.payload.comment ?? null,
         });

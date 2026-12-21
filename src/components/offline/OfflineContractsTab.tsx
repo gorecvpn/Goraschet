@@ -13,6 +13,7 @@ import {
   type MarkupBaseT,
   type MarkupPeriodT,
 } from "@/lib/money";
+import { AppLink } from "@/components/AppNavigationContext";
 import { Badge, Money, PageHeader } from "@/components/ui";
 import { Avatar, ListCard, ListEmpty } from "@/components/lists/ListKit";
 import { ContractsList } from "@/components/lists/ContractsList";
@@ -527,7 +528,11 @@ export function OfflineContractsTab({
             ) : (
               <div className="divide-y divide-[#0f2d1e]/[0.06] dark:divide-emerald-400/10">
                 {detailPayments.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <AppLink
+                    key={p.id}
+                    href={"/payments/" + p.id + "/receipt"}
+                    className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#f4fbf7] dark:hover:bg-emerald-950/30"
+                  >
                     <div>
                       <div className="text-sm font-semibold text-[#0d2118] dark:text-white">
                         {formatIsoDateRu(p.date)}
@@ -539,10 +544,10 @@ export function OfflineContractsTab({
                         +{formatRub(p.amount)}
                       </div>
                       <div className="muted text-[11px]">
-                        {p.kind === "DOWN_PAYMENT" ? "первый взнос" : p.kind === "EARLY_PAYOFF" ? "досрочное" : "платёж"}
+                        {p.kind === "DOWN_PAYMENT" ? "первый взнос" : p.kind === "EARLY_PAYOFF" ? "досрочное" : "платёж"} · чек ›
                       </div>
                     </div>
-                  </div>
+                  </AppLink>
                 ))}
               </div>
             )}
